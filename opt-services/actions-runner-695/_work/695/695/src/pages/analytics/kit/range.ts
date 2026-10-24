@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import moment from 'moment';
 import { useSearchParams } from 'react-router-dom';
 import { DateFilterTypes, handleDate } from '@/components/custom/date-dropdown/constant';
 
@@ -19,6 +20,19 @@ export const RANGE_TYPES: Record<string, string> = {
   month: 'This Month',
   'last-month': 'Last Month',
 };
+/* "Last 7 Days" is today and the six days before it (7 calendar days), and
+   "Last 30 Days" today and the 29 before. The app-wide date dropdown counts
+   7 / 30 days back from today and so spans 8 / 31 days; Analytics wraps it
+   here rather than changing it for every other screen. */
+const DAYS_BACK: Record<string, number> = { 'Last 7 Days': 6, 'Last 30 Days': 29 };
+
+/** The dates of a named range, as Analytics counts them. */
+export const analyticsDates = (type: string): RangeValue => {
+  const v = handleDate(type);
+  const back = DAYS_BACK[type];
+  return back === undefined ? v : { ...v, from: moment().subtract(back, 'days').startOf('day').format('YYYY-MM-DD') };
+};
+
 const TYPE_TO_KEY = Object.fromEntries(Object.entries(RANGE_TYPES).map(([k, v]) => [v, k]));
 
 export interface RangeValue {
@@ -37,7 +51,7 @@ export const useAnalyticsRange = (defaultKey = 'today') => {
     if (key === 'custom' && customFrom && customTo) {
       return { ...handleDate('Today'), from: customFrom, to: customTo };
     }
-    return handleDate(RANGE_TYPES[key] || RANGE_TYPES[defaultKey]);
+    return analyticsDates(RANGE_TYPES[key] || RANGE_TYPES[defaultKey]);
   }, [key, customFrom, customTo, defaultKey]);
 
   const label = key === 'custom' ? `${customFrom} to ${customTo}` : RANGE_TYPES[key] || RANGE_TYPES[defaultKey];

@@ -40,11 +40,9 @@ const TodayFigures = () => {
           { label: 'Leads captured', icon: 'note', value: fmtN(f.leads), sub: ranged('Today'), to: '/analytics/captain/leads' },
         ]}
       />
-      {f.reasons.length ? (
-        <Panel title="Why conversations were handed over today">
-          <HBars items={f.reasons} />
-        </Panel>
-      ) : null}
+      <Panel title="Why conversations were handed over today">
+        {f.reasons.length ? <HBars items={f.reasons} /> : <EmptyState title="No hand-overs today" />}
+      </Panel>
     </>
   );
 };

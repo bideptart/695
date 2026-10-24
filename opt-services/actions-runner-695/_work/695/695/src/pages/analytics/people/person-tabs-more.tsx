@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { useTimeOff } from '@/hooks/use-workforce';
+import { useAgentDay } from '@/hooks/use-agent-day';
 import { bandForMos } from '@/lib/call-quality';
 import { defaultLedgerFilters, ledgerBody, readLedger, type LedgerRow } from '@/lib/fax-ledger';
 import {
@@ -29,7 +30,7 @@ import { serverReportQuery } from '../speed';
 import { smsDateFilter, smsDirection, smsFailed, smsTime } from '../data/sms-figures';
 import { useAnalyticsTargets } from '../data/targets';
 import { StackBars } from '../kit/charts';
-import { fmtN, fmtP, hhmm, mmss, pct } from '../kit/format';
+import { fmtN, fmtP, hhmm, mmss, ofShare, pct } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Panel, Pill, SampleNote, SkelBlock } from '../kit/ui';
 import { ITEM_BY_ID } from '../nav';
@@ -37,6 +38,7 @@ import CallDetails from '../phone/call-details';
 import { ActPill, AdhMeter, BUCKET_COLOUR, Timeline, blockSegs, dayText, hrs, pct1, type TimelineRow } from '../workforce/parts';
 import { scheduleIndex, timeOffTest, useWfBreaks, useWfSchedules, useWfSummary } from '../workforce/data';
 import { usePersonCallRows } from './data';
+import { dutyHistoryRow } from './person-tabs';
 import type { PersonCtx } from './person-ctx';
 import { NeedsBackend, NeedsNote, Sources, clockOf } from './parts';
 import { CoachingPanel, MonitoredBy, PersonInbox, TopicsPanel } from './person-tabs-extra';
@@ -90,12 +92,21 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
   const days = useMemo(() => datesBetween(from, to).filter((d) => d <= clock.today), [from, to, clock.today]);
   const single = days.length === 1;
   const day = days[0];
+  /* Duty history for the one day shown: drawn even when no schedule is published. */
+  const intervals = useAgentDay('intervals', { date_from: day || '', date_to: day || '', timezone: clock.tz, user_uuids: [uuid] }, { enabled: single && Boolean(day) });
+  const daySched = single && day ? index.get(`${uuid}|${day}`) : undefined;
   const lanes: TimelineRow[] = useMemo(() => {
     if (!single || !day) return [];
     const sched = index.get(`${uuid}|${day}`);
     const row = mineRows.find((r) => r.date === day);
     const out: TimelineRow[] = [];
     if (sched?.published) out.push({ key: 's', label: 'Scheduled', sub: 'published', lines: [{ segs: blockSegs(sched.blocks, codes), name: 'Scheduled' }] });
+    if (!sched?.published) {
+      /* No published schedule: the duty history still shows when they were on duty and on break; nothing is judged. */
+      const dayBreaks = myBreaks.filter((b) => clockDate(b.started, clock.tz) === day);
+      const duty = dutyHistoryRow(intervals.rows || [], dayBreaks, uuid, clock.tz);
+      if (duty) out.push({ key: 's', label: 'Scheduled', sub: 'none published', lines: [{ segs: [], name: 'Scheduled' }] }, duty);
+    }
     if (sched?.published && row)
       out.push({
         key: 'd',
@@ -114,7 +125,7 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
         ],
       });
     return out;
-  }, [single, day, index, uuid, mineRows, codes, clock.today, clock.nowMin]);
+  }, [single, day, index, uuid, mineRows, codes, clock.today, clock.nowMin, clock.tz, myBreaks, intervals.rows]);
 
   useExportRows(
     own ? 'my-exceptions' : 'person-exceptions',
@@ -141,7 +152,12 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
       />
       {single && day ? (
         <Panel title={`${dayText(day, clock.today)}: schedule and duty`}>
-          {lanes.length ? <Timeline rows={lanes} nowMin={day === clock.today ? clock.nowMin : null} /> : <p className="ab-muted" style={{ margin: 0 }}>No published schedule for {first} on this day.</p>}
+          {lanes.length ? <Timeline rows={lanes} nowMin={day === clock.today ? clock.nowMin : null} /> : null}
+          {!daySched?.published ? (
+            <p className="ab-muted" style={{ margin: lanes.length ? '8px 0 0' : 0 }}>
+              No published schedule for {first} on this day{lanes.length ? ', so adherence is not judged. Duty is drawn from the duty history.' : '.'}
+            </p>
+          ) : null}
         </Panel>
       ) : (
         <Panel title="Day by day" flush>
@@ -406,14 +422,23 @@ export const QualityTab = ({ ctx }: { ctx: PersonCtx }) => {
           { label: 'Poor calls', value: calls.isPending ? 'Loading' : fmtN(poor), sub: `MOS below ${targets.mosPoor.toFixed(1)}`, tone: poor ? 'warn' : '' },
           ...(ccOn
             ? [
-                { label: 'AI-scored calls', value: ai.isPending ? 'Loading' : fmtN(scored.length), sub: 'evaluated interactions' },
-                { label: 'Predicted CSAT', value: ai.isPending ? 'Loading' : csat.length ? `${(csat.reduce((a, b) => a + b, 0) / csat.length).toFixed(1)} / 4` : 'None', sub: '0 very dissatisfied, 4 very satisfied' },
+                { label: 'AI-scored calls', value: ai.isPending ? 'Loading' : fmtN(scored.length), sub: scored.length ? 'evaluated interactions' : 'No AI-scored calls in these dates' },
+                {
+                  label: 'Predicted CSAT',
+                  value: ai.isPending ? 'Loading' : csat.length ? `${(csat.reduce((a, b) => a + b, 0) / csat.length).toFixed(1)} / 4` : 'Not measured',
+                  sub: csat.length ? `of ${fmtN(csat.length)} judged ${csat.length === 1 ? 'call' : 'calls'} · 0 to 4` : 'No AI-scored calls',
+                },
                 {
                   label: 'Escalation needed',
-                  value: ai.isPending ? 'Loading' : fmtN(scored.filter((r) => r.escalation_needed).length),
+                  value: ai.isPending ? 'Loading' : scored.length ? fmtN(scored.filter((r) => r.escalation_needed).length) : 'Not measured',
+                  sub: scored.length ? `of ${fmtN(scored.length)} judged ${scored.length === 1 ? 'call' : 'calls'}` : 'No AI-scored calls',
                   tone: scored.some((r) => r.escalation_needed) ? ('warn' as const) : ('' as const),
                 },
-                { label: 'Policy followed', value: ai.isPending ? 'Loading' : fmtP(pct(policyKnown.filter((r) => r.policy_adherence).length, policyKnown.length), 0, 'Not judged') },
+                {
+                  label: 'Policy followed',
+                  value: ai.isPending ? 'Loading' : fmtP(pct(policyKnown.filter((r) => r.policy_adherence).length, policyKnown.length), 0, 'Not measured'),
+                  sub: policyKnown.length ? `of ${fmtN(policyKnown.length)} judged ${policyKnown.length === 1 ? 'call' : 'calls'}` : 'No AI-scored calls',
+                },
               ]
             : []),
         ]}
@@ -866,7 +891,7 @@ export const CaptainTab = ({ ctx }: { ctx: PersonCtx }) => {
         items={[
           { label: 'Copilot requests', icon: 'brain', value: fmtN(p?.requests || 0), sub: `${fmtN(p?.failed || 0)} failed` },
           { label: 'Cards shown', icon: 'spark', value: fmtN(p?.cards_shown || 0), sub: 'live suggestions on calls' },
-          { label: 'Marked helpful', icon: 'check', value: fmtN(p?.cards_up || 0), sub: `${fmtP(pct(p?.cards_up || 0, p?.cards_shown || 0), 0, 'none shown')} of shown` },
+          { label: 'Marked helpful', icon: 'check', value: fmtN(p?.cards_up || 0), sub: ofShare(p?.cards_up || 0, p?.cards_shown || 0, 'of shown', 'none shown yet') },
           { label: 'Rewrites', icon: 'note', value: fmtN(p?.by_action?.rewrite || 0) },
           { label: 'Questions asked', icon: 'chat', value: fmtN(ask), sub: 'on calls and in Messenger' },
           { label: 'Last used', icon: 'clock', value: p?.last_at ? moment(p.last_at).format('D MMM, HH:mm') : 'Not in these dates' },
@@ -965,6 +990,8 @@ export const MeetingsTab = ({ ctx }: { ctx: PersonCtx }) => {
   }, [listed, rows, ctx.range.value.from, ctx.range.value.to]);
   const recorded = listed ? rows.filter((r) => Boolean(Number(r.recorded) || r.recorded === true)).length : Number(host?.recorded) || 0;
   const people = listed ? rows.reduce((s, r) => s + (Number(r.participants) || 0), 0) : Number(host?.participants) || 0;
+  /* A head count the server sent (or no meetings at all, which is 0); older servers send no participants. */
+  const peopleCounted = listed ? !rows.length || rows.some((r) => r.participants != null) : !host || host.participants != null;
   useExportRows(
     own ? 'my-meetings' : 'person-meetings',
     listed ? ['Started', 'Title', 'Minutes', 'Participants', 'Recorded'] : ['Hosted', 'Minutes', 'Recorded'],
@@ -984,7 +1011,7 @@ export const MeetingsTab = ({ ctx }: { ctx: PersonCtx }) => {
         items={[
           { label: 'Hosted', icon: 'video', value: fmtN(host?.meetings ?? rows.length), sub: 'meetings they hosted' },
           { label: 'Meeting time', icon: 'clock', value: hhmm((Number(host?.minutes) || 0) * 60), sub: 'in meetings they hosted' },
-          { label: 'Participants', icon: 'users', value: people ? fmtN(people) : 'Not counted', sub: people && (host?.meetings || rows.length) ? `${(people / (host?.meetings || rows.length)).toFixed(1)} a meeting` : '' },
+          { label: 'Participants', icon: 'users', value: peopleCounted ? fmtN(people) : 'Not counted', sub: people && (host?.meetings || rows.length) ? `${(people / (host?.meetings || rows.length)).toFixed(1)} a meeting` : '' },
           { label: 'Recorded', icon: 'rec', value: fmtN(recorded) },
         ]}
       />

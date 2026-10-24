@@ -117,8 +117,6 @@ const TimeOffPage = () => {
       <Panel title={isAgent ? 'My requests' : 'Requests'} flush>
         {list.isPending ? (
           <EmptyState title="Loading requests" icon="clock" />
-        ) : !sorted.length ? (
-          <EmptyState title="No time-off requests" icon="sun" />
         ) : (
           <div className="ab-tw">
             <table className="ab-table wf-tbl">
@@ -136,6 +134,14 @@ const TimeOffPage = () => {
                 </tr>
               </thead>
               <tbody>
+                {/* No requests: the columns stay, with one row that says so. */}
+                {!sorted.length ? (
+                  <tr>
+                    <td colSpan={(isAgent ? 0 : 1) + 7 + (canDecide ? 1 : 0)} className="ab-muted" style={{ textAlign: 'center', padding: '18px 12px' }}>
+                      No time-off requests
+                    </td>
+                  </tr>
+                ) : null}
                 {sorted.map((r, i) => (
                   <tr key={r.id || i} data-request={r.id}>
                     {isAgent ? null : (

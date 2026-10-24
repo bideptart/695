@@ -29,6 +29,9 @@ import { clampPlace, limitsFor, placeOf, withPlace, type Place, type WidgetLimit
 import type { Block } from './use-boards';
 import './dash-edit.css';
 
+/** What a board with no widgets says, shown and while being edited. */
+const EMPTY_BOARD = 'This dashboard is empty until widgets are added.';
+
 /**
  * A board's tiles on the 12-column grid, and, in edit mode, the editor:
  *
@@ -397,7 +400,7 @@ export const Board = ({
 
   if (!entries.length && !editing)
     return (
-      <EmptyState title="This dashboard is empty" icon="grid">
+      <EmptyState title={EMPTY_BOARD} icon="grid">
         Choose Edit, then Add widget.
       </EmptyState>
     );
@@ -422,6 +425,12 @@ export const Board = ({
       onDragEnd={onDragEnd}
       onDragCancel={onDragCancel}
     >
+      {/* Editing a board with nothing on it yet: the same words, above the Add tile. */}
+      {editing && !entries.length ? (
+        <p className="ab-small ab-muted ab-dx-empty" role="status">
+          {EMPTY_BOARD} Choose Add {sectionLabel} widget.
+        </p>
+      ) : null}
       <SortableContext items={shownKeys} strategy={() => null} disabled={!editing}>
         <div
           ref={grid.ref}

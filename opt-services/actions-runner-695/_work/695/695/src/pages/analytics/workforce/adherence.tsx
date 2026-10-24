@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useAgentDuty } from '@/hooks/use-agent-duty';
 import {
   BUCKET_LABEL,
   EXCEPTION_TYPES,
@@ -21,6 +22,7 @@ import { Delta, EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, TabBar, Who 
 import { useAnalyticsAccess } from '../access';
 import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsTargets } from '../data/targets';
+import { useViewerReach } from '../reach';
 import { scheduleIndex, timeOffTest, useWfClock, useWfCodes, useWfLive, useWfNames, useWfSchedules, useWfSummary } from './data';
 import { ActPill, AdhMeter, BUCKET_COLOUR, Note, SwatchLegend, Timeline, actColour, blockSegs, dayText, hrs, pct1, WfTag } from './parts';
 
@@ -77,13 +79,24 @@ const AdherencePage = () => {
   const all = useMemo(() => adherenceTotals(rows, isTimeOff), [rows, isTimeOff]);
   const before = useMemo(() => (range.compare && !prev.isPending ? adherenceTotals(prev.rows as SummaryRowLike[], prevIsTimeOff) : null), [range.compare, prev.isPending, prev.rows, prevIsTimeOff]);
 
+  /* Everyone on the company's queues in reach is listed, as Real-time adherence lists them:
+     a person with no schedule and no duty history in these days has no summary row. */
+  const viewer = useViewerReach();
+  const duty = useAgentDuty();
   const people = useMemo(() => {
     const by = new Map<string, SummaryRowLike[]>();
     rows.forEach((r) => by.set(r.user_uuid, [...(by.get(r.user_uuid) || []), r]));
+    if (!isAgent && viewer.level !== 'own' && !summary.isPending) Object.keys(duty.byUser || {}).forEach((k) => viewer.has(k) && !by.has(k) && by.set(k, []));
     return [...by.entries()]
-      .map(([uuid, list]) => ({ uuid, name: nameOf(uuid, list[0]?.name), t: adherenceTotals(list, isTimeOff), noShow: list.some((r) => r.no_activity) }))
+      .map(([uuid, list]) => ({
+        uuid,
+        name: nameOf(uuid, list[0]?.name || (duty.byUser || {})[uuid]?.name),
+        t: adherenceTotals(list, isTimeOff),
+        noShow: list.some((r) => r.no_activity),
+        noHistory: !list.length,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows, isTimeOff, nameOf]);
+  }, [rows, isTimeOff, nameOf, isAgent, viewer, duty.byUser, summary.isPending]);
 
   const days = useMemo(() => datesBetween(from, to).filter((d) => d <= clock.today), [from, to, clock.today]);
   const byDay = useMemo(
@@ -246,6 +259,11 @@ const AdherencePage = () => {
                         <>
                           {' '}
                           <Pill tone="crit">not signed in</Pill>
+                        </>
+                      ) : p.noHistory ? (
+                        <>
+                          {' '}
+                          <Pill tone="mute">no duty in these days</Pill>
                         </>
                       ) : null}
                     </td>
@@ -438,7 +456,8 @@ const AdherencePage = () => {
         </>
       )}
       <Note>
-        Source: {summary.sources?.adherence || 'the agent-day summary'}. A day without a published schedule says “Needs schedules”; drafts never count. Write and publish schedules under{' '}
+        Source: {summary.sources?.adherence || 'the agent-day summary'}
+        {/needs schedules/i.test(String(summary.sources?.adherence || '')) ? '' : '. A day without a published schedule says “Needs schedules”'}; drafts never count. Write and publish schedules under{' '}
         {isAgent ? 'your supervisor’s schedule editor' : 'Edit schedules & time off'}.
       </Note>
       {summary.isError ? <Note>The adherence figures could not be loaded{summary.error?.message ? `: ${summary.error.message}` : ''}.</Note> : null}

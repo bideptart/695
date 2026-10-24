@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ic } from '@/components/mcm/icons';
@@ -263,6 +263,18 @@ export const ScheduleDrawer = ({
     onError: (error: any) => setErrors((e) => ({ ...e, form: errorText(error, 'The schedule could not be saved.') })),
   });
 
+  /* The drawer body scrolls under a fixed footer, so a failed Create names the
+     fields beside the button and moves to the first one. */
+  const fieldRefs = {
+    name: useRef<HTMLInputElement>(null),
+    reportType: useRef<HTMLSelectElement>(null),
+    recipients: useRef<HTMLInputElement>(null),
+    webhook: useRef<HTMLInputElement>(null),
+  };
+  const FIELD_WORDS: Record<string, string> = { name: 'Name', reportType: 'Report', recipients: 'Send to', webhook: 'Webhook' };
+  const missing = Object.keys(FIELD_WORDS).filter((k) => errors[k]);
+  const clearError = (k: string) => setErrors((e) => (e[k] ? { ...e, [k]: '' } : e));
+
   const submit = () => {
     /* An address still in the box is what somebody means by pressing Save. */
     const list = draft.trim() ? addRecipient() : recipients;
@@ -273,7 +285,15 @@ export const ScheduleDrawer = ({
     else if (!list.length) next.recipients = 'Add at least one e-mail address';
     if (webhookOn && webhookProblem(webhook)) next.webhook = webhookProblem(webhook);
     setErrors(next);
-    if (Object.keys(next).length || !list) return;
+    if (Object.keys(next).length || !list) {
+      const firstBad = (Object.keys(FIELD_WORDS) as (keyof typeof fieldRefs)[]).find((k) => next[k]);
+      const el = firstBad ? fieldRefs[firstBad].current : null;
+      if (el) {
+        el.focus();
+        el.scrollIntoView?.({ block: 'center' });
+      }
+      return;
+    }
     save.mutate({
       ...(isEdit ? { uuid: schedule!.uuid } : {}),
       name: name.trim(),
@@ -312,12 +332,32 @@ export const ScheduleDrawer = ({
         <div className="ab-drw-b">
           <label className="ab-form-row">
             <span>Name</span>
-            <input value={name} maxLength={120} aria-label="Name" placeholder="Weekly queue performance" onChange={(e) => setName(e.target.value)} />
+            <input
+              ref={fieldRefs.name}
+              value={name}
+              maxLength={120}
+              aria-label="Name"
+              aria-invalid={errors.name ? true : undefined}
+              placeholder="Weekly queue performance"
+              onChange={(e) => {
+                setName(e.target.value);
+                clearError('name');
+              }}
+            />
             {errors.name ? <em className="ab-form-err">{errors.name}</em> : null}
           </label>
           <label className="ab-form-row">
             <span>Report</span>
-            <select value={reportType} onChange={(e) => setReportType(e.target.value)} aria-label="Report">
+            <select
+              ref={fieldRefs.reportType}
+              value={reportType}
+              onChange={(e) => {
+                setReportType(e.target.value);
+                clearError('reportType');
+              }}
+              aria-label="Report"
+              aria-invalid={errors.reportType ? true : undefined}
+            >
               <option value="">Choose a report</option>
               {lostType ? <option value={lostType}>{lostType} (you can no longer choose this)</option> : null}
               {typeList.map(([value, label]) => (
@@ -392,11 +432,16 @@ export const ScheduleDrawer = ({
             <span>Send to</span>
             <div className="ab-form-inline">
               <input
+                ref={fieldRefs.recipients}
                 type="email"
                 value={draft}
                 placeholder="name@company.com"
                 aria-label="E-mail address to add"
-                onChange={(e) => setDraft(e.target.value)}
+                aria-invalid={errors.recipients ? true : undefined}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  clearError('recipients');
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ',') {
                     e.preventDefault();
@@ -467,7 +512,18 @@ export const ScheduleDrawer = ({
           {webhookOn ? (
             <label className="ab-form-row">
               <span>Webhook (optional)</span>
-              <input type="url" value={webhook} placeholder="https://hooks.example.com/reports" aria-label="Webhook URL" onChange={(e) => setWebhook(e.target.value)} />
+              <input
+                ref={fieldRefs.webhook}
+                type="url"
+                value={webhook}
+                placeholder="https://hooks.example.com/reports"
+                aria-label="Webhook URL"
+                aria-invalid={errors.webhook ? true : undefined}
+                onChange={(e) => {
+                  setWebhook(e.target.value);
+                  clearError('webhook');
+                }}
+              />
               {errors.webhook ? <em className="ab-form-err">{errors.webhook}</em> : null}
               <em className="ab-form-hint">A public https:// address. The server also posts the report’s link here each time it sends the e-mail; leave it empty for e-mail only.</em>
             </label>
@@ -500,6 +556,11 @@ export const ScheduleDrawer = ({
           ) : null}
         </div>
         <div className="ab-drw-f">
+          {missing.length ? (
+            <p className="ab-form-err ab-drw-fmsg" role="alert" data-testid="schedule-form-missing">
+              Fill in: {missing.map((k) => FIELD_WORDS[k]).join(', ')}
+            </p>
+          ) : null}
           <button type="button" className="ab-btn" onClick={onClose} disabled={save.isPending}>
             Cancel
           </button>

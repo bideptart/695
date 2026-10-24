@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsAccess } from '../access';
 import { ITEM_BY_ID } from '../nav';
 import { useAnalyticsTargets } from '../data/targets';
-import { fmtN, fmtP, hhmm, mmss } from '../kit/format';
+import { fmtN, fmtP, fmtTalk, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, PageHead, Panel, Pill, SkelBlock, Timer, Who } from '../kit/ui';
 import { STATE_LABEL, STATE_ORDER, STATE_TONE, isMemberOf, spanText, type StateKey } from '../phone/presence-model';
@@ -26,8 +26,12 @@ import './people.css';
 const PAGE = 50;
 
 type SortKey = 'status' | 'name' | 'calls' | 'missed' | 'occ' | 'adh';
-
-const SCOPE: Record<string, string> = { company: 'Whole company', location: 'Your offices', group: 'Your groups', self: 'Only you' };
+const SORT_KEYS: SortKey[] = ['status', 'name', 'calls', 'missed', 'occ', 'adh'];
+/** ?sort=calls-desc -> { k: 'calls', d: -1 }; anything else is the default (status, ascending). */
+const sortFromParam = (raw: string | null): { k: SortKey; d: 1 | -1 } => {
+  const [k, dir] = String(raw || '').split('-');
+  return SORT_KEYS.includes(k as SortKey) ? { k: k as SortKey, d: dir === 'desc' ? -1 : 1 } : { k: 'status', d: 1 };
+};
 
 /** What the person is doing now, in a line, from the call board, the duty list and presence. */
 export const doingNow = (r: PersonRow): { text: string; since: number | null } => {
@@ -113,11 +117,28 @@ const PeopleList = () => {
   const { rows, roster, groups, usage, codes } = floor;
   const nowMs = useNow();
 
-  const [q, setQ] = useState('');
-  const [office, setOffice] = useState('all');
-  const [status, setStatus] = useState<'all' | StateKey>('all');
-  const [group, setGroup] = useState('all');
-  const [sort, setSort] = useState<{ k: SortKey; d: 1 | -1 }>({ k: 'status', d: 1 });
+  /* The filters live in the address (q, office, status, group, sort; defaults
+     left out), so Save view and an export keep them and reopen on them. */
+  const [filterParams, setFilterParams] = useSearchParams();
+  const setParam = (key: string, value: string, fallback: string) => {
+    const p = new URLSearchParams(filterParams);
+    if (!value || value === fallback) p.delete(key);
+    else p.set(key, value);
+    setFilterParams(p, { replace: true });
+  };
+  const q = filterParams.get('q') || '';
+  const setQ = (v: string) => setParam('q', v, '');
+  const office = filterParams.get('office') || 'all';
+  const setOffice = (v: string) => setParam('office', v, 'all');
+  const status = (filterParams.get('status') || 'all') as 'all' | StateKey;
+  const setStatus = (v: 'all' | StateKey) => setParam('status', v, 'all');
+  const group = filterParams.get('group') || 'all';
+  const setGroup = (v: string) => setParam('group', v, 'all');
+  const sort = useMemo(() => sortFromParam(filterParams.get('sort')), [filterParams]);
+  const setSort = (next: { k: SortKey; d: 1 | -1 } | ((s: { k: SortKey; d: 1 | -1 }) => { k: SortKey; d: 1 | -1 })) => {
+    const v = typeof next === 'function' ? next(sort) : next;
+    setParam('sort', `${v.k}-${v.d === 1 ? 'asc' : 'desc'}`, 'status-asc');
+  };
   const [page, setPage] = useState(0);
 
   const offices = useMemo(() => {
@@ -133,9 +154,9 @@ const PeopleList = () => {
     const val: Record<SortKey, (r: PersonRow) => number | string> = {
       status: (r) => STATE_ORDER.indexOf(r.now.key),
       name: (r) => r.name.toLowerCase(),
-      calls: (r) => -(r.usage?.calls ?? -1),
-      missed: (r) => -(r.usage?.missed ?? -1),
-      occ: (r) => -(r.occupancy ?? -1),
+      calls: (r) => r.usage?.calls ?? -1,
+      missed: (r) => r.usage?.missed ?? -1,
+      occ: (r) => r.occupancy ?? -1,
       adh: (r) => (r.adherence == null ? 999 : r.adherence),
     };
     return rows
@@ -189,8 +210,18 @@ const PeopleList = () => {
   const capped = roster.data && roster.data.total > roster.data.rows.length;
   const rtaOpen = levelOf(ITEM_BY_ID['wf-rta']) !== 'none';
 
+  /* The arrow is the order the rows are in: ↑ lowest (or A) first, ↓ highest first.
+     A count opens highest first, a name or status A to Z. */
+  const FIRST_DOWN: SortKey[] = ['calls', 'missed', 'occ'];
+  const orderWords = (k: SortKey, d: 1 | -1) =>
+    k === 'name' ? (d === 1 ? 'A to Z' : 'Z to A') : k === 'status' ? (d === 1 ? 'in status order' : 'in reverse status order') : d === 1 ? 'lowest first' : 'highest first';
   const sorter = (k: SortKey, label: string) => (
-    <button type="button" onClick={() => setSort((s) => ({ k, d: s.k === k ? (s.d === 1 ? -1 : 1) : 1 }))} aria-label={`Sort by ${label}`}>
+    <button
+      type="button"
+      onClick={() => setSort((s) => ({ k, d: s.k === k ? (s.d === 1 ? -1 : 1) : FIRST_DOWN.includes(k) ? -1 : 1 }))}
+      aria-label={`Sort by ${label}`}
+      title={sort.k === k ? `Sorted ${orderWords(k, sort.d)}` : `Sort by ${label}`}
+    >
       {label}
       {sort.k === k ? (sort.d === 1 ? ' ↑' : ' ↓') : ''}
     </button>
@@ -207,7 +238,7 @@ const PeopleList = () => {
       {roster.isPending ? null : (
         <Kpis
           items={[
-            { label: 'People', icon: 'users', value: fmtN(rows.length), sub: capped ? `first ${fmtN(rows.length)} of ${fmtN(roster.data!.total)} in your scope` : SCOPE[reach] },
+            { label: 'People', icon: 'users', value: fmtN(rows.length), sub: capped ? `first ${fmtN(rows.length)} of ${fmtN(roster.data!.total)} in your scope` : roster.reach.text },
             { label: 'Online now', icon: 'check', value: `${fmtN(online)} of ${fmtN(rows.length)}`, sub: `${fmtN(free)} free to take a call` },
             { label: 'On a call', icon: 'phone', value: fmtN(onCall), sub: 'right now' },
             ...(wfOn
@@ -380,7 +411,7 @@ const PeopleList = () => {
                           {r.usage ? (
                             <>
                               <b>{fmtN(r.usage.calls)}</b>
-                              <small>{hhmm(r.usage.talk)} talk</small>
+                              <small>{fmtTalk(r.usage.talk)} talk</small>
                             </>
                           ) : (
                             <span className="ab-muted ab-small">{usage.on ? (usage.isError ? 'Not available' : '…') : 'Not counted'}</span>

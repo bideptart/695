@@ -8,7 +8,7 @@ import { callsDidsReport, callsRepeatCallersReport, callsSummaryReport } from '@
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { Donut, HBars, Heatmap, StackBars } from '../kit/charts';
-import { fmtN, fmtP, pct } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, pct } from '../kit/format';
 import { useAnalyticsRange, useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, Legend, PageHead, Panel, TabBar } from '../kit/ui';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../data/phone-data';
 import { useExportRows, useExportTable } from '../kit/head-actions';
 import CallsTable from './calls-table';
+import { withRange } from './history-link';
 
 const TABS = ['volume', 'calls', 'outcomes', 'repeat', 'numbers'] as const;
 type TabKey = (typeof TABS)[number];
@@ -130,7 +131,8 @@ const CallsKpis = ({
           value: show(t.missed),
           sub: 'nobody answered',
           tone: t.missed ? ('warn' as const) : ('' as const),
-          to: '/analytics/phone/history?tab=missed',
+          /* On the tile's own dates (the page opens on Today). */
+          to: withRange('/analytics/phone/history?tab=missed', loc.search, 'today'),
         },
       ]}
     />
@@ -153,19 +155,34 @@ const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
       values: days.map((d) => hours.map((h) => rows.find((x) => x.dow === d.dow && x.hour === h)?.count || 0)),
     };
   }, [data]);
-  const series = useMemo(
-    () =>
-      (data?.buckets || []).map((b) => ({
-        label: moment(b.start).format(range.interval === 'hour' ? 'HH:mm' : 'D MMM'),
-        in: b.in,
-        out: b.out,
-        internal: b.internal,
-      })),
-    [data, range.interval],
-  );
+  /* "Hour of day" over more than one day: the report sends one bucket per hour
+     of the whole range, so they are added into the 24 hours of a day (00-23),
+     as the option's name says. Today and Yesterday keep their own hours. */
+  const hourOfDay = range.interval === 'hour' && !range.isShort;
+  const series = useMemo(() => {
+    const buckets = data?.buckets || [];
+    if (hourOfDay) {
+      const hours = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, in: 0, out: 0, internal: 0 }));
+      buckets.forEach((b) => {
+        const m = moment(b.start);
+        if (!m.isValid()) return;
+        const slot = hours[m.hour()];
+        slot.in += Number(b.in) || 0;
+        slot.out += Number(b.out) || 0;
+        slot.internal += Number(b.internal) || 0;
+      });
+      return hours;
+    }
+    return buckets.map((b) => ({
+      label: moment(b.start).format(range.interval === 'hour' ? 'HH:mm' : 'D MMM'),
+      in: b.in,
+      out: b.out,
+      internal: b.internal,
+    }));
+  }, [data, range.interval, hourOfDay]);
   useExportRows(
-    `calls-by-${range.interval}`,
-    [range.interval === 'hour' ? 'Hour' : 'Day', 'Incoming', 'Outgoing', 'Internal'],
+    `calls-by-${hourOfDay ? 'hour-of-day' : range.interval}`,
+    [hourOfDay ? 'Hour of day' : range.interval === 'hour' ? 'Hour' : 'Day', 'Incoming', 'Outgoing', 'Internal'],
     data ? series.map((b) => [b.label, b.in, b.out, b.internal]) : null,
   );
   if (isPending) return <LoadingNote />;
@@ -177,7 +194,7 @@ const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
         <DirectionPanel inC={data.totals.in} outC={data.totals.out} internalC={data.totals.internal} />
       </div>
       {series.length > 1 ? (
-        <Panel title={range.interval === 'hour' ? 'Calls by hour' : 'Calls by day'}>
+        <Panel title={hourOfDay ? 'Calls by hour of day' : range.interval === 'hour' ? 'Calls by hour' : 'Calls by day'}>
           <StackBars
             data={series}
             keys={[
@@ -270,7 +287,7 @@ const RepeatServer = () => {
   useExportRows(
     'repeat-callers',
     ['Number', 'Name', 'Calls', 'Queues', 'Last outcome', 'Last call'],
-    data ? (data.rows || []).map((r) => [r.number, r.name || '', r.calls, (r.queues || []).join('; '), r.last_status || '', r.last_at || '']) : null,
+    data ? (data.rows || []).map((r) => [fmtPhone(r.number), r.name || '', r.calls, (r.queues || []).join('; '), r.last_status || '', r.last_at || '']) : null,
   );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
@@ -299,8 +316,8 @@ const RepeatServer = () => {
               {rows.map((r) => (
                 <tr key={r.number}>
                   <td>
-                    <b>{r.name || r.number}</b>
-                    {r.name ? <div className="ab-small ab-muted">{r.number}</div> : null}
+                    <b>{r.name || fmtPhone(r.number)}</b>
+                    {r.name ? <div className="ab-small ab-muted">{fmtPhone(r.number)}</div> : null}
                   </td>
                   <td className="n">{fmtN(r.calls)}</td>
                   <td>{(r.queues || []).join(', ') || 'No queue'}</td>
@@ -490,7 +507,7 @@ const PhoneCallsPage = () => {
             caps.has('calls-dids') ? <NumbersServer showCost={showCost} /> : <NumbersSample showCost={showCost} />
           ) : null}
           <p className="ab-small ab-muted">
-            Every call, with its recording, is in <Link to="/analytics/phone/history">Call history</Link>.
+            Every call, with its recording, is in <Link to={withRange('/analytics/phone/history', range.key === 'custom' ? `range=custom&from=${range.value.from}&to=${range.value.to}` : '', range.key)}>Call history</Link>.
           </p>
         </>
       )}

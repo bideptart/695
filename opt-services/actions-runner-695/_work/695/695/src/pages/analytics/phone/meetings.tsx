@@ -42,10 +42,10 @@ const ServerMeetings = ({ users }: { users: any[] }) => {
     <>
       <Kpis
         items={[
-          { label: 'Meetings', value: fmtN(data.total) },
-          { label: 'Meeting time', value: hhmm((Number(data.minutes) || 0) * 60) },
-          { label: 'Avg people per meeting', value: (Number(data.avg_participants) || 0).toFixed(1) },
-          { label: 'Recorded', value: fmtN(data.recorded) },
+          { label: 'Meetings', value: fmtN(data.total), sub: 'in this range' },
+          { label: 'Meeting time', value: hhmm((Number(data.minutes) || 0) * 60), sub: 'total of all meetings' },
+          { label: 'Avg people per meeting', value: (Number(data.avg_participants) || 0).toFixed(1), sub: 'people who joined, per meeting' },
+          { label: 'Recorded', value: fmtN(data.recorded), sub: `of ${fmtN(data.total)} ${Number(data.total) === 1 ? 'meeting' : 'meetings'} had a recording` },
         ]}
       />
       {days.length > 1 ? (

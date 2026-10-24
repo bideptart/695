@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Ic, type McmIconName } from '@/components/mcm/icons';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
+import { handleAlert } from '@/lib/utils';
 
 /*
  * "Contact" on a person's page: the ways the app really has to reach a
@@ -16,7 +17,10 @@ import { useConsoleDialer } from '@/pages/phone/console/dial-number';
  *                       Directory's Call uses (useConsoleDialer: refuses while
  *                       the phone is not registered, never starts a second
  *                       call to the same number);
- *   Email               a mailto: to the address on their user record.
+ *   Email               a mailto: to the address on their user record;
+ *   Copy e-mail address the same address to the clipboard, for a computer
+ *                       whose browser has no mail program for mailto: (it
+ *                       then opens nothing, or a blank window).
  *
  * Not offered, on purpose: Captain chat (that is for customers), and SMS: the
  * app has no compose screen that takes a recipient (Messenger's New SMS is a
@@ -155,6 +159,24 @@ export const ContactMenu = ({ uuid, name, ext, email, canChat }: ContactOptions)
             href={email ? `mailto:${email}` : undefined}
             onPick={close}
           />
+          {email ? (
+            <Item
+              icon="copy"
+              label="Copy e-mail address"
+              sub="If no mail program opens, paste it into your mail"
+              testId="contact-copy-email"
+              onPick={() => {
+                close();
+                const done = () => handleAlert({ text: `Copied ${email}`, type: 'success' });
+                const failed = () => handleAlert({ text: `Could not copy. The address is ${email}`, type: 'error' });
+                try {
+                  navigator.clipboard.writeText(email).then(done, failed);
+                } catch {
+                  failed();
+                }
+              }}
+            />
+          ) : null}
         </div>
       ) : null}
     </div>

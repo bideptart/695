@@ -118,6 +118,7 @@ const ServerCostView = () => {
           <StackBars
             data={days}
             format={(v) => money(v)}
+            whole={false}
             keys={[
               { key: 'calls', label: 'Calls' },
               { key: 'sms', label: 'SMS' },
@@ -269,6 +270,7 @@ const SampleCostView = () => {
           <StackBars
             data={v.days}
             format={(n) => money(n)}
+            whole={false}
             keys={[
               { key: 'calls', label: 'Calls' },
               { key: 'sms', label: 'SMS' },

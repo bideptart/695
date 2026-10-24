@@ -270,7 +270,8 @@ test('Contact: Chat in Messenger, Call and Email, each said in words; no SMS or 
   await page.getByTestId('person-contact').click();
   const menu = page.getByRole('menu', { name: 'Contact Grace Hopper' });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveCount(3);
+  /* Chat, Call, Email and Copy e-mail address (P52: for a browser with no mail program). */
+  await expect(menu.getByRole('menuitem')).toHaveCount(4);
   await expect(menu.getByTestId('contact-chat')).toContainText('Chat in Messenger');
   await expect(menu.getByTestId('contact-chat')).toContainText('A one-to-one team chat with Grace');
   await expect(menu.getByTestId('contact-chat')).toHaveAttribute('href', `/messenger?chatId=${OTHER_UUID}&chatType=chat`);

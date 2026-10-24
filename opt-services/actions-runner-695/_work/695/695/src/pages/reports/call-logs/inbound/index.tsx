@@ -24,7 +24,7 @@ import { useQueries } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 
-import { FORWARD_TYPES_ARR, handleStatus, STATUS_TYPE } from '../constant';
+import { FORWARD_TYPES_ARR, callStatusLabel, handleStatus, STATUS_TYPE } from '../constant';
 import SideDrawer from '@/components/custom/side-drawer';
 import IVRDetailsView from '@/components/activity-list/side-drawers/ivr-details-view';
 import DepartmentDetailsView from '@/components/activity-list/side-drawers/department-details-view';
@@ -358,10 +358,7 @@ const Inbound = () => {
       header: 'Status',
       cell: ({ row }: any) => {
         const data = row?.original;
-        const status =
-          data?.status === 'SUCCESS'
-            ? 'answered'
-            : data?.status?.toLowerCase()?.replaceAll('_', ' ') || '---';
+        const status = callStatusLabel(data);
         return (
           <div className="w-full flex">
             <div

@@ -18,7 +18,7 @@ import AudioModal from '@/pages/phone/audio-dialog';
 import { Loader2 } from 'lucide-react';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
 
-import { handleStatus } from '../constant';
+import { callStatusLabel, handleStatus } from '../constant';
 import SideDrawer from '@/components/custom/side-drawer';
 import IVRDetailsView from '@/components/activity-list/side-drawers/ivr-details-view';
 import DepartmentDetailsView from '@/components/activity-list/side-drawers/department-details-view';
@@ -262,10 +262,7 @@ const LocalCallList = () => {
       header: 'Status',
       cell: ({ row }: any) => {
         const data = row?.original;
-        const status =
-          data?.status === 'SUCCESS'
-            ? 'answered'
-            : data?.status?.toLowerCase()?.replaceAll('_', ' ') || '---';
+        const status = callStatusLabel(data);
         return (
           <div className="w-full flex">
             <div

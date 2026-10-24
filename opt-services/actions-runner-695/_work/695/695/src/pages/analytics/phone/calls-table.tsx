@@ -12,6 +12,7 @@ import { useAnalyticsTargets } from '../data/targets';
 import { fmtN, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { useAnalyticsRange } from '../kit/range';
+import { liveRefreshFor } from '../speed';
 import { EmptyState, Panel, Pill } from '../kit/ui';
 import CallDetails from './call-details';
 import { PersonLink, usePersonHref } from '../people/person-link';
@@ -34,13 +35,13 @@ import { DIR, Who, dirTone, fromExactRow, fromListRow, partyText, useNameOfExt, 
 
 export type CallChip = 'all' | 'in' | 'out' | 'missed' | 'voicemail' | 'internal';
 type SortKey = CallsListBody['sort'];
-const CHIPS: { key: CallChip; label: string; filter?: string; total?: 'calls' | 'in' | 'out' | 'internal' }[] = [
+const CHIPS: { key: CallChip; label: string; filter?: string; total?: 'calls' | 'in' | 'out' | 'internal' | 'missed' | 'voicemail' }[] = [
   { key: 'all', label: 'All', total: 'calls' },
   { key: 'in', label: 'Incoming', filter: 'Inbound', total: 'in' },
   { key: 'out', label: 'Outgoing', filter: 'Outbound', total: 'out' },
   { key: 'internal', label: 'Internal', total: 'internal' },
-  { key: 'missed', label: 'Missed', filter: 'Missed' },
-  { key: 'voicemail', label: 'Voicemail', filter: 'Voicemail' },
+  { key: 'missed', label: 'Missed', filter: 'Missed', total: 'missed' },
+  { key: 'voicemail', label: 'Voicemail', filter: 'Voicemail', total: 'voicemail' },
 ];
 const SIZES = [25, 50, 100];
 /* The most rows read from each list to build one page of "All" (external and
@@ -61,7 +62,7 @@ interface PageResult {
   /** Rows reachable by paging (less than total only when "All" merges two lists). */
   reachable: number;
   /** The exact list's totals for the range, with no chip or search: the tiles' figures. */
-  totals: { calls: number; in: number; out: number; internal: number } | null;
+  totals: { calls: number; in: number; out: number; internal: number; missed?: number; voicemail?: number } | null;
 }
 
 /* Today's lists ---------------------------------------------------------------- */
@@ -125,7 +126,17 @@ const loadExact = async (a: { body: Record<string, any>; chip: CallChip; search:
     rows: Array.isArray(res?.rows) ? res.rows : [],
     total,
     reachable: total,
-    totals: t ? { calls: Number(t.calls) || 0, in: Number(t.in) || 0, out: Number(t.out) || 0, internal: Number(t.internal) || 0 } : null,
+    totals: t
+      ? {
+          calls: Number(t.calls) || 0,
+          in: Number(t.in) || 0,
+          out: Number(t.out) || 0,
+          internal: Number(t.internal) || 0,
+          /* Not in the list's totals today (CONTRACT-calls-list.md); read when a server sends them. */
+          ...(t.missed !== undefined && t.missed !== null ? { missed: Number(t.missed) || 0 } : {}),
+          ...(t.voicemail !== undefined && t.voicemail !== null ? { voicemail: Number(t.voicemail) || 0 } : {}),
+        }
+      : null,
   };
 };
 
@@ -169,8 +180,11 @@ const CallsTable = ({
   title = 'All calls',
   exportName = 'calls',
   defaultRange,
+  chipCounts,
 }: {
   tileCalls?: number | null;
+  /** Counts for chips the list's own totals do not carry (Missed, Voicemail), for the same calls and dates. */
+  chipCounts?: Partial<Record<CallChip, number | null | undefined>>;
   /** One person's calls only (People › a person › Calls): report/calls/list narrowed by user_uuids. */
   userUuids?: string[];
   title?: string;
@@ -187,7 +201,20 @@ const CallsTable = ({
   const hrefFor = usePersonHref();
   const showCost = reach === 'company' || reach === 'location';
 
-  const [chip, setChip] = useState<CallChip>('all');
+  /* The chip lives in the address (?kind=), so an export or a saved view keeps it
+     and reopens on it; All is the default and is left out. */
+  const [kindParams, setKindParams] = useSearchParams();
+  const kindRaw = kindParams.get('kind') as CallChip | null;
+  const chip: CallChip = kindRaw && CHIPS.some((c) => c.key === kindRaw) ? kindRaw : 'all';
+  const setChip = useCallback(
+    (next: CallChip) => {
+      const p = new URLSearchParams(kindParams);
+      if (next === 'all') p.delete('kind');
+      else p.set('kind', next);
+      setKindParams(p, { replace: true });
+    },
+    [kindParams, setKindParams],
+  );
   const [size, setSize] = useState(25);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortKey>('time_desc');
@@ -220,6 +247,8 @@ const CallsTable = ({
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: false,
+    /* New calls arrive without a reload while the range holds today. */
+    ...liveRefreshFor(dates?.from, dates?.to),
   });
   /* A page from the other source (the capability list arrived late) is not shown. */
   const data = q.data && q.data.exact === exact ? q.data : undefined;
@@ -266,16 +295,17 @@ const CallsTable = ({
   const cellsOf = useCallback(
     (v: CallView) => [
       convertDateFormateApis(v.start, 'YYYY-MM-DD HH:mm:ss'),
-      DIR[v.dir].label,
+      DIR[v.kind].label,
       partyText(v.from),
       partyText(v.to),
       ...(people ? [] : [v.did]),
-      v.route ? `${v.route.type}: ${v.route.name}` : '',
-      ...(people ? [] : [partyText(v.agent)]),
+      /* The words the table shows, so a blank cell never stands for a value. */
+      v.route ? `${v.route.type}: ${v.route.name}` : 'Direct',
+      ...(people ? [] : [partyText(v.agent) || 'Nobody']),
       v.talk,
-      typeof v.wait === 'number' ? v.wait : '',
+      typeof v.wait === 'number' ? v.wait : v.wait === null ? 'Not applicable' : 'Not measured',
       v.outcome.label,
-      v.mos ?? '',
+      v.mos ?? 'Not measured',
       ...(showCost ? [v.charge === null ? '' : v.charge.toFixed(2)] : []),
     ],
     [people?.join(','), showCost], // eslint-disable-line react-hooks/exhaustive-deps
@@ -316,7 +346,9 @@ const CallsTable = ({
       <div className="ab-ct-tools">
         <div className="ab-chips" role="group" aria-label="Call type">
           {CHIPS.map((c) => {
-            const n = data?.totals && c.total ? data.totals[c.total] : null;
+            const own = data?.totals && c.total ? data.totals[c.total] : undefined;
+            const given = chipCounts?.[c.key];
+            const n = own !== undefined && own !== null ? own : given !== undefined && given !== null ? given : null;
             return (
               <button key={c.key} type="button" className="ab-chip" aria-pressed={chip === c.key} onClick={() => setChip(c.key)}>
                 {c.label}
@@ -421,7 +453,7 @@ const CallsTable = ({
                   <td>
                     <span className="ab-ct-dir" style={{ color: dirTone(v.dir) }}>
                       <Ic n={DIR[v.dir].icon} size={13} />
-                      {DIR[v.dir].label}
+                      {DIR[v.kind].label}
                     </span>
                   </td>
                   <td>

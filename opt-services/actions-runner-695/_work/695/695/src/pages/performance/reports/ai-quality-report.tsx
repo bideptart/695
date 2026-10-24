@@ -68,6 +68,11 @@ const AiQualityReport = ({ selectedRange, reportId }: { selectedRange: Range; re
   const summary = query.data?.summary || {};
   const table = useMemo(() => columnsFor(reportId), [reportId]);
   const csvRows = useMemo(() => rows.map(table.cells), [rows, table]);
+  /* With nothing evaluated the summary sends 0 for every share: that is not a
+     score of 0%, so the tiles say nothing was measured. */
+  const evaluated = Number(summary.evaluated) || rows.length;
+  const judged = (text: string) => (evaluated ? text : 'Not measured');
+  const judgedSub = evaluated ? `of ${evaluated} judged ${evaluated === 1 ? 'call' : 'calls'}` : 'No AI-scored calls';
 
   if (query.isPending) return <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}><Loader variant="blue" size="md" /></div>;
   if (query.isError) return (
@@ -78,10 +83,14 @@ const AiQualityReport = ({ selectedRange, reportId }: { selectedRange: Range; re
 
   return <>
     <div className="grid4">
-      <PerfStatCard label="Evaluated interactions" value={String(summary.evaluated || rows.length)} />
-      <PerfStatCard label="Resolved" value={percent(summary.issue_resolved_pct)} />
-      <PerfStatCard label="Evidenced policy followed" value={percent(summary.policy_adherence_pct)} />
-      <PerfStatCard label="Predicted CSAT" value={score(summary.avg_predicted_csat)} sub="0 = very dissatisfied, 4 = very satisfied" />
+      <PerfStatCard label="Evaluated interactions" value={String(evaluated)} sub={evaluated ? 'judged by AI in these dates' : 'No AI-scored calls in these dates'} />
+      <PerfStatCard label="Resolved" value={judged(percent(summary.issue_resolved_pct))} sub={judgedSub} />
+      <PerfStatCard label="Evidenced policy followed" value={judged(percent(summary.policy_adherence_pct))} sub={judgedSub} />
+      <PerfStatCard
+        label="Predicted CSAT"
+        value={judged(score(summary.avg_predicted_csat))}
+        sub={evaluated ? `of ${evaluated} judged ${evaluated === 1 ? 'call' : 'calls'} · 0 = very dissatisfied, 4 = very satisfied` : judgedSub}
+      />
     </div>
     <div className="panel-card">
       <div className="pc-head"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Sparkles size={16} />AI Quality</h3>

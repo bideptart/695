@@ -82,7 +82,7 @@ const Bars = ({ question }: { question: ReportQuestion }) => {
           </div>
           <span className="num" style={{ fontSize: 12.5, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>
             <strong style={{ color: 'var(--ink)' }}>{option.count}</strong>{' '}
-            <span style={{ color: 'var(--ink-4)' }}>{pctText(option.percent_of_answered)}</span>
+            <span style={{ color: 'var(--ink-4)' }}>{pctText(option.percent_of_answered, 'No answers')}</span>
           </span>
         </div>
       ))}

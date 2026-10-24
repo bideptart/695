@@ -29,26 +29,3 @@ export const mergePeopleByExtension = (siteRows: unknown, companyRows: unknown):
   }
   return merged;
 };
-
-/* Which groups and menus (IVRs) a number's calls can be sent to, for "Forward
- * to Group" and "Forward to IVR".
- *
- * The forwarding screen was given only the groups and menus at the number's
- * location, so one made at another office, or with no location, never
- * appeared and the list said "No options". This joins that list with the
- * company's own: the location's first, as before, then everything else, once
- * each (by uuid). A row without a uuid cannot be routed to and is left out. */
-export const mergeByUuid = (siteRows: unknown, companyRows: unknown): any[] => {
-  const seen = new Set<string>();
-  const merged: any[] = [];
-  for (const row of [
-    ...(Array.isArray(siteRows) ? siteRows : []),
-    ...(Array.isArray(companyRows) ? companyRows : []),
-  ]) {
-    const key = String((row as any)?.uuid ?? '').trim();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    merged.push(row);
-  }
-  return merged;
-};

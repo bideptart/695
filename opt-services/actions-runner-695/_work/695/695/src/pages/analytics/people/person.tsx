@@ -19,7 +19,7 @@ import { DutyNow } from '../workforce/parts';
 import { useWfClock, useWfCodes, useWfSchedules } from '../workforce/data';
 import { officeOf, personCallsQuery, queueIdOf, queuesOf, roleOf, useActiveCalls, useMeUuid, usePersonInScope, useQueueList } from './data';
 import { PEOPLE_PATH, PERSON_TABS, personTabOf, type PersonTab } from './links';
-import { clockOf } from './parts';
+import { sinceText } from './parts';
 import { CallsTab, PerformanceTab, QueuesTab, TodayTab } from './person-tabs';
 import { CaptainTab, MeetingsTab, MessagesTab, QualityTab, WorkforceTab } from './person-tabs-more';
 import { ActivityTab, CampaignsTab, VoicemailTab } from './person-tabs-extra';
@@ -305,7 +305,7 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
           {d || wfOn ? (
             <div className="pp-now-line">
               <DutyNow duty={d} onCall={Boolean(now.call)} />
-              {dutySince ? <span>since {clockOf(dutySince, clock.tz)}</span> : null}
+              {dutySince ? <span>since {sinceText(dutySince, clock.tz)}</span> : null}
             </div>
           ) : null}
           {now.call ? (

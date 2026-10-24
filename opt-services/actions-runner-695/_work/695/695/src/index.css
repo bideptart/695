@@ -1974,6 +1974,47 @@ a:has(> div > .mcm-rail-label)::after {
   color: #b8c4da;
 }
 
+/* The app's top bar in dark mode. Its light look is Tailwind classes on the
+   header (bg-white, bg-gray-100 squares, gray borders); this unlayered block
+   beats those utilities only under .dark, so light mode is untouched. The
+   search box sits in the bar, so it follows; its drop-down is left as it is. */
+.dark .mcm-app-header {
+  background-color: var(--mcm-surface);
+  border-color: var(--mcm-line);
+  color: var(--mcm-ink-2);
+}
+.dark .mcm-app-header .border-gray-200,
+.dark .mcm-app-header .mcm-brandbar {
+  border-color: var(--mcm-line);
+}
+.dark .mcm-app-header .bg-gray-100 {
+  background-color: var(--mcm-surface-3);
+  color: var(--mcm-ink-2);
+}
+.dark .mcm-app-header .bg-gray-100:hover {
+  background-color: var(--mcm-accent-wash);
+  color: var(--mcm-accent-ink);
+}
+.dark .mcm-app-header .text-gray-700,
+.dark .mcm-app-header .text-gray-900\/80 {
+  color: var(--mcm-ink-2);
+}
+.dark .mcm-app-header .global-search-input-wrapper {
+  background: var(--mcm-surface-2);
+  border-color: var(--mcm-line);
+}
+.dark .mcm-app-header .global-search-input-wrapper:focus-within,
+.dark .mcm-app-header .global-search-input-wrapper.is-open {
+  background: var(--mcm-surface-2);
+  border-color: var(--mcm-accent-edge);
+}
+.dark .mcm-app-header .global-search-input {
+  color: var(--mcm-ink);
+}
+.dark .mcm-app-header .global-search-input::placeholder {
+  color: var(--mcm-ink-4);
+}
+
 /* Stale-build notice. Sits above everything, out of the way of the dialer. */
 .mcm-newbuild {
   position: fixed;

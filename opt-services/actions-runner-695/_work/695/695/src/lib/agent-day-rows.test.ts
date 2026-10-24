@@ -41,14 +41,14 @@ test('personName: a real server name wins; a uuid-as-name is looked up in the di
   assert.equal(personName({ user_uuid: 'u-1003', name: '1003', extension: '1003' }, users), '1003');
   assert.equal(personName({ user_uuid: 'u-1004', name: 'u-1004' }, users), 'u-1004');
   assert.equal(personName({ user_uuid: 'u-1001' }, []), 'u-1001');
-  assert.equal(personName({}, users), '—');
+  assert.equal(personName({}, users), 'Unknown');
 });
 
 test('localTime writes the instant in the report zone', () => {
   assert.equal(localTime(local(9), TZ), '08 Sep, 09:00');
   assert.equal(localTime(local(9), 'UTC'), '08 Sep, 03:30');
-  assert.equal(localTime(null, TZ), '—');
-  assert.equal(localTime(0, TZ), '—');
+  assert.equal(localTime(null, TZ), 'Not recorded');
+  assert.equal(localTime(0, TZ), 'Not recorded');
 });
 
 test('dayRows: sixteen cells in the order of the heading, the day in plain text', () => {
@@ -63,8 +63,8 @@ test('dayRows: sixteen cells in the order of the heading, the day in plain text'
   /* an empty day still renders without throwing */
   const [bare] = dayRows([{ user_uuid: 'u-9' }], { timeZone: TZ });
   assert.equal(bare[0], 'u-9');
-  assert.equal(bare[8], '—');
-  assert.equal(bare[11], '—');
+  assert.equal(bare[8], 'No breaks');
+  assert.equal(bare[11], '0%');
 });
 
 test('breakRows: one line per break, still-open breaks say so, source in plain words', () => {
@@ -77,7 +77,7 @@ test('breakRows: one line per break, still-open breaks say so, source in plain w
   );
   assert.equal(rows[0].length, BREAK_HEAD.length);
   assert.deepEqual(rows[0], ['Asha Rao', 'Lunch', 'Break', '08 Sep, 12:30', '08 Sep, 12:45', '15:00', '10 min', '5:00', 'the agent']);
-  assert.deepEqual(rows[1], ['priya', 'Break (no reason)', '—', '08 Sep, 15:00', 'still on break', '2:00', '—', '—', 'a manager']);
+  assert.deepEqual(rows[1], ['priya', 'Break (no reason)', 'No category', '08 Sep, 15:00', 'still on break', '2:00', 'No allowance', '0:00', 'a manager']);
   assert.equal(setByText('system'), 'the system');
   assert.equal(overAllowanceCount([{ over_by_s: 300 }, { over_by_s: 0 }, {}]), 1);
 });

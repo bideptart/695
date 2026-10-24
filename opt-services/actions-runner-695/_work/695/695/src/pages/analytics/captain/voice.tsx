@@ -1,6 +1,6 @@
 import VoiceCalls from '@/pages/admin-settings/captain/voice-calls';
 import { HBars, StackBars } from '../kit/charts';
-import { fmtN, fmtP, pct } from '../kit/format';
+import { fmtN, fmtP, ofShare, pct } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, Meter, PageHead, Panel } from '../kit/ui';
 import { useAnalyticsTargets } from '../data/targets';
 import { Loading, ReportUnreachable, useCaptainAssistants, useCaptainReport } from '../data/captain-data';
@@ -38,14 +38,14 @@ const CallFigures = ({ data, range, lines }: { data: ServerAssistants; range: st
             label: 'Transferred to a person',
             icon: 'transfer',
             value: fmtN(t.calls_transferred),
-            sub: ranged(range, `${fmtP(pct(t.calls_transferred, t.calls), 0, 'no calls')} of calls`),
+            sub: ranged(range, ofShare(t.calls_transferred, t.calls, 'of calls', 'no calls')),
           },
           { label: 'Hung up during AI', icon: 'hangup', value: fmtN(t.calls_no_exchange), sub: ranged(range, 'caller left before an answer') },
           {
             label: 'Avg call length',
             icon: 'clock',
             value: lengthOf(t.call_avg_seconds ?? t.call_median_seconds, 'No calls'),
-            sub: ranged(range, `typical ${lengthOf(t.call_median_seconds, 'none')}`),
+            sub: ranged(range, t.call_median_seconds == null ? 'no typical length yet' : `typical ${lengthOf(t.call_median_seconds)}`),
           },
         ]}
       />

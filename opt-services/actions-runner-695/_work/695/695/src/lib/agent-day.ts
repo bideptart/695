@@ -22,6 +22,7 @@
  *    it is always null with the reason "needs schedules". */
 
 import { readPreviewEndReason } from './preview-event-reason';
+import { emptyFigure } from './empty-figure';
 
 export type StateBucket ='on_duty' | 'on_break' | 'off_duty' | 'missed' | 'other';
 
@@ -403,9 +404,10 @@ export const previewFigures = (events: PreviewEventRow[], calls: CallRow[], wind
   };
 };
 
-/* "1:05:09" / "5:09" for a table cell; seconds in, text out. */
+/* "1:05:09" / "5:09" for a table cell; seconds in, text out. A day row with
+   no figure for a column spent no time on it: 0:00, never a bare dash. */
 export const clockText = (seconds: number | null | undefined): string => {
-  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return '—';
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return emptyFigure('time');
   const s = Math.max(0, Math.round(Number(seconds)));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -416,4 +418,4 @@ export const clockText = (seconds: number | null | undefined): string => {
 };
 
 export const pctText = (value: number | null | undefined): string =>
-  value === null || value === undefined ? '—' : `${Math.round(Number(value))}%`;
+  value === null || value === undefined ? '0%' : `${Math.round(Number(value))}%`;

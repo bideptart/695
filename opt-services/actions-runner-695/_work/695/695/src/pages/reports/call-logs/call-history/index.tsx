@@ -26,8 +26,9 @@ import { Loader2, Merge, Sparkles } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
+import { liveRefreshFor } from '@/pages/analytics/speed';
 
-import { CALL_TYPE, FORWARD_TYPES_ARR, handleStatus, STATUS_TYPE } from '../constant';
+import { CALL_TYPE, FORWARD_TYPES_ARR, callStatusLabel, handleStatus, STATUS_TYPE } from '../constant';
 import SideDrawer from '@/components/custom/side-drawer';
 import AiCallRecap from '@/components/custom/ai-call-recap';
 import IVRDetailsView from '@/components/activity-list/side-drawers/ivr-details-view';
@@ -297,7 +298,7 @@ const CallHistory = ({
           : row?.forward_name
             ? `${row?.forward_name} (${row?.forward_value || ''})`
             : normalizeCallNumber(row?.destination_number) || 'Unknown',
-      Status: row?.status?.toLowerCase()?.replaceAll('_', ' ') || '---',
+      Status: callStatusLabel(row),
       Duration: row?.billsectotal
         ? formatSecondsToMMSS(Number(row?.billsectotal))
         : row?.billsec?.slice(3) || '00:00',
@@ -392,7 +393,10 @@ const CallHistory = ({
       }),
     select: (res: any) => res?.data?.data?.result?.call_stats || null,
     enabled: !tableOnly,
+    /* Counts follow new calls without a reload while the dates hold today. */
+    ...liveRefreshFor(dropdownVal?.value?.from, dropdownVal?.value?.to),
   });
+  const liveListInterval = liveRefreshFor(dropdownVal?.value?.from, dropdownVal?.value?.to).refetchInterval ?? false;
 
   const showMoreCallRows = useCallback((row: any) => row?.count > 1, []);
 
@@ -524,9 +528,18 @@ const CallHistory = ({
           const callDirection = data?.direction;
 
           if (callDirection === 'Outbound') {
+            /* The recorder stamps contact_name from the caller's own caller-ID
+               name on a call made, so the name is the called party only when the
+               call was matched to a contact (contact_uuid) or it is not the
+               caller's own name. */
+            const calledName = String(data?.contact_name || '').trim();
+            const callerName = String(data?.from_display_name || nameOfExt(data?.extension) || nameOfExt(data?.caller_id_number) || '').trim();
+            const showCalledName =
+              Boolean(calledName) &&
+              (Boolean(data?.contact_uuid) || !callerName || calledName.toLowerCase() !== callerName.toLowerCase());
             return (
               <span className="flex flex-col gap-0.5">
-                {data?.contact_name ? (
+                {showCalledName ? (
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-medium text-[#091A3A]">{data?.contact_name}</span>
                     {data?.contact_type ? (
@@ -628,10 +641,7 @@ const CallHistory = ({
         header: 'Status',
         cell: ({ row }: any) => {
           const data = row?.original;
-          const status =
-            data?.status === 'SUCCESS'
-              ? 'answered'
-              : data?.status?.toLowerCase()?.replaceAll('_', ' ') || '---';
+          const status = callStatusLabel(data);
           /* Call monitoring's verdict on the call, written by the API once the
              transcript has been read through. Shown only when it exists, so
              a call that was never transcribed looks exactly as before. */
@@ -857,9 +867,15 @@ const CallHistory = ({
       user?.company_info?.uuid,
     ],
   );
+  const hasAnsweredCalls = callStats?.answered_calls !== undefined && callStats?.answered_calls !== null;
   const tabs = [
     { label: 'Total Calls', count: callStats?.total_calls || 0 },
-    { label: 'Answered Calls', count: callStats?.inbound_calls || 0 },
+    /* answered_calls (every direction, a person talked) when the server sends
+       it; until then the only answered figure is inbound_calls, which counts
+       answered INCOMING calls only, so the tile says so. */
+    hasAnsweredCalls
+      ? { label: 'Answered Calls', count: Number(callStats?.answered_calls) || 0 }
+      : { label: 'Answered Incoming', count: callStats?.inbound_calls || 0 },
     { label: 'Outgoing Calls', count: callStats?.outbound_calls || 0 },
     { label: 'Missed Calls', count: callStats?.missed_calls || 0 },
     { label: 'Voicemails', count: callStats?.voicemail || 0 },
@@ -871,7 +887,7 @@ const CallHistory = ({
     let temp = '';
     if (tab === 'Total Calls') {
       temp = '';
-    } else if (tab === 'Answered Calls') {
+    } else if (tab === 'Answered Calls' || tab === 'Answered Incoming') {
       temp = 'Inbound';
     } else if (tab === 'Outgoing Calls') {
       temp = 'Outbound';
@@ -993,6 +1009,7 @@ const CallHistory = ({
           columns,
           search,
           extraParams: tableExtraParams,
+          refetchInterval: liveListInterval,
           emptyTablePlaceholder: 'No call records found',
           descriptionEmptyTable: 'Start making or receiving calls to generate call logs.',
           tableMaxHeight,

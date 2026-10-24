@@ -288,7 +288,7 @@ const Catalogue = () => {
           <summary>
             Not available yet <span>{UNAVAILABLE_REPORTS.length}</span>
           </summary>
-          <p className="ab-muted ab-small">Reports the old catalogue listed that 695 has no data for yet. They are not offered to open, so nothing shows invented figures.</p>
+          <p className="ab-muted ab-small">Reports the old catalogue listed that 695 cannot show yet: the data is missing, the report has not been built, or it has moved (the line says where). They are not offered to open, so nothing shows invented figures.</p>
           <ul>
             {UNAVAILABLE_REPORTS.map((r) => (
               <li key={r.id}>

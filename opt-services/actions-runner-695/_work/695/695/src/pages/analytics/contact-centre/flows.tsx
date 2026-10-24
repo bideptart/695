@@ -3,7 +3,8 @@ import FlowsTab from '@/pages/performance/flows-tab';
 import { callList, ivrList } from '@/services/api';
 import { HBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
-import { FilterBar, Kpis, PageHead, Panel, SampleNote } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, SampleNote } from '../kit/ui';
+import { navLabel } from '../nav';
 import { useAnalyticsRange } from '../kit/range';
 import { useExportRows } from '../kit/head-actions';
 import './kpi.css';
@@ -91,7 +92,8 @@ const FlowsSummary = ({ data }: { data: ReturnType<typeof useFlowRows> }) => {
             label: 'Share of calls',
             icon: 'phone',
             value: fmtP(pct(data.ivrCalls, data.callsRead), 0),
-            sub: sampled ? `of the latest ${fmtN(data.callsRead)} calls` : `of ${fmtN(data.callsRead)} calls in the range`,
+            /* The call list leaves extension-to-extension calls out, so the count says so (Calls & numbers counts them). */
+            sub: sampled ? `of the latest ${fmtN(data.callsRead)} calls, internal not counted` : `of ${fmtN(data.callsRead)} calls in the range, internal not counted`,
           },
           {
             label: 'Busiest flow',
@@ -107,11 +109,15 @@ const FlowsSummary = ({ data }: { data: ReturnType<typeof useFlowRows> }) => {
           },
         ]}
       />
-      {top.length ? (
-        <Panel title="Entries by flow" right={sampled ? <SampleNote shown={data.callsRead} total={data.callsTotal} /> : null}>
+      <Panel title="Entries by flow" right={sampled ? <SampleNote shown={data.callsRead} total={data.callsTotal} /> : null}>
+        {top.length ? (
           <HBars items={top.map((r) => ({ label: r[0], value: r[3] }))} />
-        </Panel>
-      ) : null}
+        ) : (
+          <EmptyState title="No call entered a flow in this range" icon="route">
+            A call is counted here when a number or a queue sends it to one of your IVR menus.
+          </EmptyState>
+        )}
+      </Panel>
     </div>
   );
 };
@@ -122,7 +128,7 @@ const CcFlowsPage = () => {
   useExportRows('call-flows', ['Flow', 'Extension', 'Site', 'Entries'], data ? data.rows : null);
   return (
     <div className="ab-page">
-      <PageHead saveView title="Call flows" sub="How calls moved through your call flows" />
+      <PageHead saveView title={navLabel('cc-flows')} sub="How callers moved through your IVR menus" />
       <FilterBar interval={false} />
       <FlowsSummary data={data} />
       <FlowsTab selectedRange={range.value} />

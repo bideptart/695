@@ -164,15 +164,18 @@ export const describeTargets = (
   };
 };
 
-/** "Sep 03, 14:00" for an hour bucket, "Wed, Sep 03" for a day. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "23 Sep 14:00" for an hour bucket, "Wed, 23 Sep" for a day: day before month, whatever the browser's locale. */
 export const bucketLabel = (bucket: string, granularity: SeriesGranularity): string => {
   const [date, time] = bucket.split(' ');
   const [year, month, day] = date.split('-').map(Number);
   if (!year || !month || !day) return bucket;
   const when = new Date(year, month - 1, day);
-  const dayText = when.toLocaleDateString(undefined, { month: 'short', day: '2-digit' });
+  const dayText = `${day} ${MONTHS[month - 1]}`;
   if (granularity === 'hour') return `${dayText} ${time || ''}`.trim();
-  return `${when.toLocaleDateString(undefined, { weekday: 'short' })}, ${dayText}`;
+  return `${WEEKDAYS[when.getDay()]}, ${dayText}`;
 };
 
 /**

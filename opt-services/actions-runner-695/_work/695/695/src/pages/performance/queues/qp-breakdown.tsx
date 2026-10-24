@@ -1,5 +1,6 @@
 import type { QRow, Triple } from './qp-utils';
 import { plural } from './qp-utils';
+import { NO_CALLS } from '@/lib/empty-figure';
 
 /**
  * BREAKDOWN (sheet 2): the outcome mix donut and offered-by-queue bars. Both
@@ -70,7 +71,7 @@ export const OutcomeMix = ({
             </g>
           </svg>
           <div className="qp-donut-center">
-            <b className="qp-mono">{answeredShare === null ? '—' : `${answeredShare}%`}</b>
+            <b className="qp-mono">{answeredShare === null ? (triple ? NO_CALLS : 'Loading') : `${answeredShare}%`}</b>
             <span>Answered</span>
           </div>
         </div>
@@ -79,8 +80,8 @@ export const OutcomeMix = ({
             <li key={p.key} title={p.hint}>
               <i className={p.key} aria-hidden="true" />
               <span className="l">{p.label}</span>
-              <b className="qp-mono">{hasTraffic ? p.value.toLocaleString() : '—'}</b>
-              <span className="qp-mono p">{hasTraffic && offered ? `${Math.round((p.value / offered) * 100)}%` : '—'}</span>
+              <b className="qp-mono">{hasTraffic ? p.value.toLocaleString() : triple ? '0' : 'Loading'}</b>
+              <span className="qp-mono p">{hasTraffic && offered ? `${Math.round((p.value / offered) * 100)}%` : NO_CALLS}</span>
             </li>
           ))}
         </ul>
@@ -130,9 +131,9 @@ export const OfferedByQueue = ({
                 <button type="button" onClick={() => onOpen(r.uuid)} title={`Open ${r.name}`}>
                   <span className="top">
                     <span className="n">{r.name}</span>
-                    <b className="qp-mono">{r.offered === null ? '—' : offered.toLocaleString()}</b>
+                    <b className="qp-mono">{r.offered === null ? 'Loading' : offered.toLocaleString()}</b>
                     <span className="qp-mono s">
-                      {hasTraffic && offeredTotal ? `${Math.round((offered / offeredTotal) * 100)}%` : '—'}
+                      {hasTraffic && offeredTotal ? `${Math.round((offered / offeredTotal) * 100)}%` : NO_CALLS}
                     </span>
                   </span>
                   <span

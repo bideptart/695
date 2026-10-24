@@ -14,7 +14,7 @@ import { all, channelLabel, created, eq } from '../contact-centre/digital-data';
 import { errorWords, monitorActionLabel, sessionSeconds, topicName, useAiTopics, useCoachingNotes, useMonitorSessions } from '../data/gap-reports';
 import { dayLabel, dayOf, daysIn } from '../data/phone-data';
 import { HBars, StackBars } from '../kit/charts';
-import { fmtN, fmtP, hhmm, mmss } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, fmtTalk, hhmm, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Panel, Pill, SampleNote, SkelBlock } from '../kit/ui';
 import { ITEM_BY_ID } from '../nav';
@@ -34,7 +34,7 @@ import { NeedsNote, Sources, clockOf } from './parts';
 
 const datesOf = (range: PersonCtx['range']) => ({ from: range.value.from.slice(0, 10), to: range.value.to.slice(0, 10) });
 const when = (at: unknown) => (at && moment(at as any).isValid() ? moment(at as any).format('D MMM, HH:mm') : '');
-const partyOf = (s: any) => String(s?.name || '').trim() || String(s?.number || s?.extension || '').trim() || 'Number not sent';
+const partyOf = (s: any) => String(s?.name || '').trim() || fmtPhone(s?.number) || String(s?.extension || '').trim() || 'Number not sent';
 const numberOf = (s: any) => String(s?.number || '').replace(/[^\d+]/g, '');
 const isIn = (r: any) => String(r?.direction || '').toLowerCase() === 'in';
 const isOut = (r: any) => String(r?.direction || '').toLowerCase() === 'out';
@@ -124,7 +124,7 @@ export const MissedToReturn = ({ ctx }: { ctx: PersonCtx }) => {
                     <OpenCall id={r.id || r.sipcall_id} label={when(r.start)} onOpen={open} />
                   </td>
                   <td>{partyOf(r.from)}</td>
-                  <td className="pr-mono">{r?.from?.number || ''}</td>
+                  <td className="pr-mono">{fmtPhone(r?.from?.number)}</td>
                   <td>{String(r.outcome || 'missed').toLowerCase() === 'voicemail' ? <Pill tone="mute">Left a voicemail</Pill> : <Pill tone="warn">Missed</Pill>}</td>
                   <td>{back ? <Pill tone="good">{isOut(back) ? `Called back ${when(back.start)}` : `Rang again, answered ${when(back.start)}`}</Pill> : <Pill tone="crit">Not yet</Pill>}</td>
                 </tr>
@@ -182,8 +182,8 @@ export const VoicemailTab = ({ ctx }: { ctx: PersonCtx }) => {
     vm.isPending || callsAll.isPending
       ? null
       : [
-          ...voicemails.map(({ r, back }) => [String(r.start || ''), 'Voicemail', 'In', partyOf(r.from), r?.from?.number || '', Number(r.talk_seconds) || 0, back ? String(back.start) : 'No']),
-          ...recorded.map((r: any) => [String(r.start || ''), 'Recording', String(r.direction || ''), partyOf(isOut(r) ? r.to : r.from), (isOut(r) ? r?.to?.number : r?.from?.number) || '', Number(r.talk_seconds) || 0, '']),
+          ...voicemails.map(({ r, back }) => [String(r.start || ''), 'Voicemail', 'In', partyOf(r.from), fmtPhone(r?.from?.number), Number(r.talk_seconds) || 0, back ? String(back.start) : 'No']),
+          ...recorded.map((r: any) => [String(r.start || ''), 'Recording', String(r.direction || ''), partyOf(isOut(r) ? r.to : r.from), fmtPhone(isOut(r) ? r?.to?.number : r?.from?.number), Number(r.talk_seconds) || 0, '']),
         ],
   );
 
@@ -199,7 +199,7 @@ export const VoicemailTab = ({ ctx }: { ctx: PersonCtx }) => {
           { label: 'Voicemails', icon: 'vm', value: vm.isPending ? 'Loading' : fmtN(vm.total), sub: `left for ${own ? 'you' : first}` },
           { label: 'Not returned', icon: 'miss', value: vm.isPending || callsAll.isPending ? 'Loading' : fmtN(unreturned), sub: 'no call back to the number yet', tone: unreturned ? 'warn' : '' },
           { label: 'Recorded calls', icon: 'rec', value: callsAll.isPending ? 'Loading' : fmtN(recorded.length), sub: `of ${fmtN(callsAll.rows.length)} calls read` },
-          { label: 'Recorded talk', icon: 'clock', value: callsAll.isPending ? 'Loading' : hhmm(recTalk) },
+          { label: 'Recorded talk', icon: 'clock', value: callsAll.isPending ? 'Loading' : fmtTalk(recTalk) },
           { label: 'Playback', icon: 'play', value: mayListen && access.allowed ? 'Allowed' : 'Not allowed', sub: mayListen && access.allowed ? 'from the call panel' : 'plan, role or policy', tone: mayListen && access.allowed ? '' : 'warn' },
         ]}
       />
@@ -527,6 +527,7 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
               ]}
               height={170}
               format={(v) => `${v.toFixed(1)} h`}
+              whole={false}
             />
           ) : (
             <p className="ab-muted" style={{ margin: 0 }}>

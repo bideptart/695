@@ -24,7 +24,16 @@ const mmss = (rawSeconds: unknown, minutes: unknown) => {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 
-const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; extension?: string }) => string | null } = {}) => {
+const AgentReports = ({
+  personHref,
+  allRoles = false,
+}: {
+  personHref?: (row: { uuid?: string; extension?: string }) => string | null;
+  /** Ask for every person with an extension, not only AGENT-role users: sent
+      only where the gateway announces it (capability agents-all-roles), as
+      tenant-api refuses unknown keys without that gateway kit. */
+  allRoles?: boolean;
+} = {}) => {
   const tableRef = useRef<any>(null);
   // const extensionObj: any = {};
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -231,7 +240,13 @@ const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; exte
                 to: dropdownVal?.value?.to,
               },
               ...(debouncedSearch ? { page: 1, limit: 200 } : {}),
+              ...(allRoles ? { all_roles: true } : {}),
             },
+            /* Rows cut here (search, reach): the count is the rows shown, not the server's total. */
+            recordCount: (res: any, shown: any[]) =>
+              debouncedSearch.trim() || personFilter
+                ? shown.length
+                : Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.total) || 0,
             emptyTablePlaceholder: 'No agent reports found',
             // descriptionEmptyTable: 'Start making or receiving calls to generate call logs.',
           }}

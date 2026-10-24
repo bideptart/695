@@ -380,7 +380,7 @@ const QueueChart = ({ samples, granularity, isLive, goalText, mode, onMode, empt
                 <div className="qp-tip-row">
                   <i className="service" />
                   Service level
-                  <b>{hovered.service === null ? '—' : `${Math.round(hovered.service)}%`}</b>
+                  <b>{hovered.service === null ? (hovered.offered ? 'Not measured' : 'No calls') : `${Math.round(hovered.service)}%`}</b>
                 </div>
               </div>
             </>

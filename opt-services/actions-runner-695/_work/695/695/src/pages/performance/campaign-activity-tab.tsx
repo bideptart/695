@@ -184,7 +184,7 @@ const CampaignActivityTab = ({
             title="Open this campaign's monitor"
           >
             <div style={{ fontWeight: 600, color: 'var(--ink)' }}>
-              {capitalizeFirstLetter(data.name)}
+              {data.name}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 3 }}>
               {mode ? <span className="tag neu">{mode}</span> : null}

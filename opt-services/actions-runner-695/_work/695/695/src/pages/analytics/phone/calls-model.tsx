@@ -3,6 +3,7 @@ import { normalizeCallNumber } from '@/lib/call-number';
 import { getUserNameByExtension } from '@/lib/extension-utility';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { callTalkSeconds, callWaitSeconds, isMissedCall, isQueueCall } from '@/hooks/use-call-stats';
+import { fmtPhone } from '../kit/format';
 
 /* What one call looks like in Analytics › Calls & numbers, whichever list it
    came from: the call list and the internal call list (today's sources, field
@@ -20,6 +21,8 @@ export const DIR: Record<Dir, { label: string; icon: 'arrow-in' | 'arrow-out' | 
   voicemail: { label: 'Voicemail', icon: 'vm' },
   blocked: { label: 'Blocked', icon: 'shield' },
 };
+/** Which way a call went, apart from how it ended: the Direction column and the details title. */
+export type Kind = 'in' | 'out' | 'internal' | 'blocked';
 export const dirTone = (d: Dir) => (d === 'missed' || d === 'blocked' ? 'var(--crit)' : d === 'voicemail' ? 'var(--accent-ink)' : 'var(--ink)');
 
 export interface Party {
@@ -47,7 +50,10 @@ export interface CallView {
   /** One leg's xml_cdr_uuid when the list sent it (recaps are stored by it). */
   cdr: string;
   start: string;
+  /** Direction and outcome together (a missed incoming call is 'missed'): the icon, tone and Call history tab. */
   dir: Dir;
+  /** Direction alone: what the Direction column, the CSV and the details title say. */
+  kind: Kind;
   outcome: Outcome;
   from: Party;
   to: Party;
@@ -92,6 +98,15 @@ export const dirOf = (r: any): Dir => {
   if (d === 'local') return 'internal';
   if (d === 'missed') return 'missed';
   return d === 'outbound' ? 'out' : 'in';
+};
+
+export const kindOf = (r: any): Kind => {
+  const d = dirOf(r);
+  if (d === 'blocked') return 'blocked';
+  const raw = String(r?.direction || '').toLowerCase();
+  if (raw === 'local') return 'internal';
+  if (raw === 'outbound') return 'out';
+  return d === 'internal' || d === 'out' ? d : 'in';
 };
 
 export const outcomeOf = (r: any): Outcome => {
@@ -157,10 +172,28 @@ export const partiesOf = (r: any, ext: (e: unknown) => string): { from: Party; t
   }
   const route = routeOf(r);
   const dest = num(r?.forward_value) || num(r?.destination_number);
+  /* On an incoming call nobody on an extension took, the recorder writes the
+     CALLER's number into extension (UCaaS 3 id 508), so extension names a
+     person only when it is extension-shaped and is not the caller's number. */
+  const e = cleanExt(extension);
+  const caller = num(r?.caller_id_number);
+  const personTook = EXT_RE.test(e) && e !== caller && e !== other;
+  /* The company number the caller dialled. */
+  const destNumber = num(r?.destination_number);
+  const company = num(r?.caller_destination) || num(r?.via_did) || (destNumber && !EXT_RE.test(destNumber) ? destNumber : '');
+  const destExt = cleanExt(dest);
+  const to: Party = route
+    ? { name: route.name, number: company }
+    : personTook
+      ? partyFrom(ext(e), e, company)
+      : EXT_RE.test(destExt) && destExt !== caller
+        ? partyFrom(ext(destExt), destExt, company)
+        : { name: String(r?.did_name || '').trim(), number: company };
+  const missed = Number(r?.is_missed) === 1 || d === 'missed' || (d === 'in' && callTalkSeconds(r) === 0);
   return {
     from: partyFrom(contact || ext(other), '', other),
-    to: route ? { name: route.name, number: '' } : partyFrom(ext(extension) || ext(dest), extension || dest, extension || dest),
-    agent: Number(r?.is_missed) === 1 || d === 'missed' || (d === 'in' && callTalkSeconds(r) === 0) ? { name: '', number: '' } : agent,
+    to,
+    agent: missed || !personTook ? { name: '', number: '' } : { name: ext(e), number: e },
     did: num(r?.via_did) || num(r?.destination_number),
   };
 };
@@ -173,6 +206,7 @@ export const fromListRow = (r: any, ext: (e: unknown) => string): CallView => {
     cdr: String(r?.xml_cdr_uuid || ''),
     start: r?.start_stamp,
     dir: dirOf(r),
+    kind: kindOf(r),
     outcome: outcomeOf(r),
     ...p,
     route: routeOf(r),
@@ -226,6 +260,7 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
             : outcome === 'missed' || outcome === 'abandoned'
               ? 'missed'
               : 'in';
+  const kind: Kind = outcome === 'blocked' ? 'blocked' : direction === 'internal' ? 'internal' : direction === 'out' ? 'out' : 'in';
   const t = String(r?.route?.type || '').toUpperCase();
   const route = ROUTE_LABEL[t] && r?.route?.name ? { type: ROUTE_LABEL[t], name: String(r.route.name) } : null;
   const agent = side(r?.agent, ext);
@@ -235,6 +270,7 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
     cdr: '',
     start: r?.start,
     dir,
+    kind,
     outcome: OUTCOME[outcome] || { label: outcome ? outcome.replace(/_/g, ' ') : 'Not recorded', tone: 'mute' },
     from: outFrom(partyOfSide(r?.from, ext), direction === 'out' ? num(r?.did) : ''),
     to: partyOfSide(r?.to, ext),
@@ -254,9 +290,10 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
 
 export const Who = ({ p, none = 'Not recorded' }: { p: Party; none?: string }) => {
   const extText = p.ext ? `Ext ${p.ext}` : '';
-  const main = p.name || p.number || extText;
+  const number = fmtPhone(p.number);
+  const main = p.name || number || extText;
   if (!main) return <span className="ab-muted">{none}</span>;
-  const sub = [p.ext && main !== extText ? extText : '', p.number && main !== p.number ? p.number : ''].filter(Boolean).join(' · ');
+  const sub = [p.ext && main !== extText ? extText : '', number && main !== number ? number : ''].filter(Boolean).join(' · ');
   return (
     <div className="ab-ct-who">
       <span title={[main, sub].filter(Boolean).join(' · ')}>{main}</span>
@@ -265,7 +302,7 @@ export const Who = ({ p, none = 'Not recorded' }: { p: Party; none?: string }) =
   );
 };
 
-export const partyText = (p: Party) => [p.name, p.ext ? `Ext ${p.ext}` : '', p.number].filter(Boolean).join(' ');
+export const partyText = (p: Party) => [p.name, p.ext ? `Ext ${p.ext}` : '', fmtPhone(p.number)].filter(Boolean).join(' ');
 
 /** Where Call history lists a call of this kind. */
 export const historyTabFor = (d: Dir) =>

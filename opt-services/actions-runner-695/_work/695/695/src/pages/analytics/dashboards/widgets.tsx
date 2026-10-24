@@ -1,7 +1,6 @@
 import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { SocketEvents } from '@/context/socket-events-context';
 import { UsersDirectoryContext } from '@/context/users-directory-context';
 import { useViewerReach } from '../reach';
@@ -9,6 +8,7 @@ import { callHandleSeconds, callTalkSeconds, isInboundCall, isMissedCall, useCal
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { formatMoney } from '@/lib/billing-money';
+import { normalizeCallNumber } from '@/lib/call-number';
 import { readQualityFigures } from '@/lib/call-quality';
 import { bucketLabel, type QueueSeriesResponse } from '@/lib/queue-series';
 import { buildAgentRows, AGENT_STATES, normalizePresenceStatus } from '@/pages/performance/agent-rows';
@@ -26,8 +26,9 @@ import {
 import { filterInboxApiConversations } from '@/services/api/inbox-api';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
-import { RANGE_TYPES } from '../kit/range';
-import { fmtN, fmtP, mmss } from '../kit/format';
+import { RANGE_TYPES, analyticsDates } from '../kit/range';
+import { withRange } from '../phone/history-link';
+import { fmtN, fmtP, fmtPhone, mmss } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { FigureOrSkel, Pill, SampleNote, SkelBlock, Spark, isLoadingWord } from '../kit/ui';
 import { useMe } from '../data/phone-data';
@@ -131,7 +132,7 @@ const reportState = (r: { ready: boolean; on: boolean; capsFailed: boolean; isPe
 /* ---------- the data a dashboard loads, once, for all its widgets ---------- */
 
 export const useDashData = (rangeKey: string, need: (id: string) => boolean) => {
-  const range = useMemo(() => handleDate(RANGE_TYPES[rangeKey] || 'Today'), [rangeKey]);
+  const range = useMemo(() => analyticsDates(RANGE_TYPES[rangeKey] || 'Today'), [rangeKey]);
   const short = rangeKey === 'today' || rangeKey === 'yesterday';
   const gran = short ? 'hour' : 'day';
   const caps = useAnalyticsCapabilities();
@@ -542,6 +543,13 @@ export interface WidgetDef {
   render: (d: DashData) => ReactNode;
 }
 
+/* 'N in · M out' that adds up to the figure above it. The legacy inbound_calls
+   counts answered incoming calls only (missed and voicemail are their own
+   buckets), so "in" is every logged call that was not made. The call list
+   these totals come from leaves internal calls out, and the line says so. */
+const callsInOut = (c: { totalCalls: number; outboundCalls: number }) =>
+  `${fmtN(Math.max(0, c.totalCalls - c.outboundCalls))} in · ${fmtN(c.outboundCalls)} out · internal not counted`;
+
 export const WIDGETS: WidgetDef[] = [
   /* ----- Business Phone ----- */
   {
@@ -549,7 +557,7 @@ export const WIDGETS: WidgetDef[] = [
     render: (d) => (
       <Kv
         value={d.calls.isPending ? 'Loading' : fmtN(d.calls.totalCalls)}
-        sub={d.calls.isPending ? ' ' : `${fmtN(d.calls.inboundCalls)} in · ${fmtN(d.calls.outboundCalls)} out`}
+        sub={d.calls.isPending ? ' ' : callsInOut(d.calls)}
         spark={perBucket(d.calls.rows, d.short)}
       />
     ),
@@ -579,7 +587,7 @@ export const WIDGETS: WidgetDef[] = [
         return (
           <Kv
             value={mos.toFixed(2)}
-            sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
+            sub={`above ${d.targets.mosGood.toFixed(1)} is good · ${fmtN(d.quality.data.measured)} calls`}
             tone={mosTileTone(mos, d.targets)}
           />
         );
@@ -590,7 +598,7 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <Kv
           value={mos.toFixed(2)}
-          sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
+          sub={`above ${d.targets.mosGood.toFixed(1)} is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
           tone={mosTileTone(mos, d.targets)}
         />
       );
@@ -662,12 +670,12 @@ export const WIDGETS: WidgetDef[] = [
             </thead>
             <tbody>
               {list.map((r: any, i: number) => {
-                const number = String(r.display_caller_number || r.caller_id_number || '');
+                const number = fmtPhone(normalizeCallNumber(r.display_caller_number || r.caller_id_number || ''));
                 const vm = Boolean(Number(r.is_voicemail));
                 return (
                   <tr key={`${r.id ?? i}-${r.start_stamp}`}>
                     <td>
-                      <Link to={`/analytics/phone/history?tab=${vm ? 'voicemail' : 'missed'}`} className="ab-d-who">
+                      <Link to={withRange(`/analytics/phone/history?tab=${vm ? 'voicemail' : 'missed'}`, '', d.rangeKey)} className="ab-d-who">
                         <b>{r.contact_name || number || 'Number withheld'}</b>
                         {r.contact_name && number ? <small>{number}</small> : null}
                       </Link>
@@ -777,7 +785,7 @@ export const WIDGETS: WidgetDef[] = [
                   <tr key={`${r.id ?? i}-${r.start_stamp}`}>
                     <td className="ab-tnum">{whenOf(r)}</td>
                     <td>
-                      <Link to="/analytics/phone/history" className="ab-d-who">
+                      <Link to={withRange('/analytics/phone/history', '', d.rangeKey)} className="ab-d-who">
                         <b>{r.contact_name || number || 'Number withheld'}</b>
                         {r.contact_name && number ? <small>{number}</small> : null}
                       </Link>
@@ -1061,7 +1069,7 @@ export const WIDGETS: WidgetDef[] = [
     render: (d) => (
       <Kv
         value={d.calls.isPending ? 'Loading' : fmtN(d.calls.totalCalls)}
-        sub={`${fmtN(d.calls.inboundCalls)} in · ${fmtN(d.calls.outboundCalls)} out`}
+        sub={d.calls.isPending ? ' ' : callsInOut(d.calls)}
         spark={perBucket(d.calls.rows, d.short)}
       />
     ),

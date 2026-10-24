@@ -78,8 +78,8 @@ export const TopicsReport = () => {
           )}
         </Panel>
       </div>
-      {agents.length ? (
-        <Panel title="Top topics by agent" flush>
+      <Panel title="Top topics by agent" flush>
+        {agents.length ? (
           <div className="ab-tw">
             <table className="ab-table" data-testid="quality-topics-agents">
               <thead>
@@ -104,8 +104,12 @@ export const TopicsReport = () => {
               </tbody>
             </table>
           </div>
-        </Panel>
-      ) : null}
+        ) : (
+          <p className="ab-muted" style={{ padding: '12px 16px', margin: 0 }}>
+            No topics by agent yet.
+          </p>
+        )}
+      </Panel>
       <p className="ab-small ab-muted" style={{ margin: 0 }}>
         From the AI topics report (ai/report/topics): the intent of each AI recap and the tags of each quality evaluation. Only the {fmtN(measured)} calls
         that have a recap are counted; calls without one are not in these figures. A call can have several topics, so shares can add up to more than

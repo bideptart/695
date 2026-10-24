@@ -6,6 +6,8 @@ import AgentsSummary from './agents-summary';
 import { usePersonHref } from '../people/person-link';
 import { useAnalyticsRange } from '../kit/range';
 import { useViewerReach } from '../reach';
+import { SkelBlock } from '../kit/ui';
+import { useAnalyticsCapabilities } from '../capabilities';
 
 /* Calls, Day and Breaks per person. The report draws its own header, range
    and tabs; the headline row and cards slot in under its title, read from
@@ -17,6 +19,9 @@ const CcAgentsPage = () => {
   const personHref = usePersonHref();
   const range = useAnalyticsRange('7d');
   const reach = useViewerReach();
+  /* Everyone with an extension (owners, admins, sub-admins), once the gateway says it can. */
+  const caps = useAnalyticsCapabilities();
+  const allRoles = caps.has('agents-all-roles');
   const control = { dropdownVal: range.dropdownVal, setDropdownVal: range.setDropdownVal };
   const filter = useMemo(
     () => (reach.all ? null : (p: { uuid?: string; user_uuid?: string; extension?: string }) => reach.ready && reach.hasUser({ uuid: p.uuid || p.user_uuid, extension: p.extension })),
@@ -27,7 +32,8 @@ const CcAgentsPage = () => {
       <ReportRangeControlContext.Provider value={control}>
         <ReportPersonFilterContext.Provider value={filter}>
           <ReportTabsSlot.Provider value={<AgentsSummary />}>
-            <AgentReports personHref={(r) => personHref({ uuid: r.uuid, extension: r.extension })} />
+            {/* Asked once the server's capabilities are known, so the list is not fetched twice. */}
+            {!caps.ready ? <SkelBlock /> : <AgentReports allRoles={allRoles} personHref={(r) => personHref({ uuid: r.uuid, extension: r.extension })} />}
           </ReportTabsSlot.Provider>
         </ReportPersonFilterContext.Provider>
       </ReportRangeControlContext.Provider>

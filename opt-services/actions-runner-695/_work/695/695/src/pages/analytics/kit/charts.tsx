@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { fmtN } from './format';
+import { axisTicks } from './scale';
 import { Legend } from './ui';
 
 /* Charts for Analytics, drawn as plain SVG to the approved prototype's
@@ -29,14 +30,6 @@ const B = 26;
 const num = (v: unknown) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
-};
-
-/** The next round number at or above v: 1, 2, 2.5, 5 or 10 times a power of ten. */
-const niceMax = (v: number) => {
-  if (v <= 0) return 10;
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  const n = v / p;
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 };
 
 /**
@@ -134,6 +127,7 @@ export const StackBars = ({
   height = 220,
   format = fmtN,
   grouped,
+  whole = true,
 }: {
   data: Record<string, any>[];
   xKey?: string;
@@ -141,6 +135,8 @@ export const StackBars = ({
   height?: number;
   format?: (v: number) => string;
   grouped?: boolean;
+  /** The values are counts: the axis steps by whole numbers. Pass false for money or hours. */
+  whole?: boolean;
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const { W, h, fit, hostStyle } = useChartSize(host, height);
@@ -152,8 +148,8 @@ export const StackBars = ({
   const peak = grouped
     ? Math.max(1, ...data.flatMap((r) => keys.map((k) => num(r[k.key]))))
     : Math.max(1, ...data.map((r) => keys.reduce((s, k) => s + num(r[k.key]), 0)));
-  const max = niceMax(peak);
-  const ticks = [0, 1, 2, 3, 4].map((i) => (max * i) / 4);
+  const ticks = axisTicks(peak, { whole, format });
+  const max = ticks[ticks.length - 1];
   const step = labelStep(n, iw);
   const base = T + ih;
 
@@ -241,10 +237,11 @@ export const LineGoal = ({
   label,
   goal,
   min = 0,
-  max = 100,
+  max: top = 100,
   height = 200,
   format = (v: number) => `${Math.round(v)}%`,
   more = [],
+  whole = true,
 }: {
   data: Record<string, any>[];
   xKey?: string;
@@ -257,6 +254,8 @@ export const LineGoal = ({
   format?: (v: number) => string;
   /** Further lines on the same scale, in the next series colours (at most two). */
   more?: SeriesKey[];
+  /** The axis labels are whole numbers (counts, whole percentages). */
+  whole?: boolean;
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const { W, h, fit, hostStyle } = useChartSize(host, height);
@@ -266,7 +265,15 @@ export const LineGoal = ({
   const n = data.length;
   const X = (i: number) => L + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
   const Y = (v: number) => T + ih - (ih * (v - min)) / (max - min || 1);
-  const ticks = [0, 1, 2, 3, 4].map((i) => min + ((max - min) * i) / 4);
+  /* Quarters when they are round (0, 25, 50, 75, 100%), otherwise round steps up from min. */
+  const quarters = [0, 1, 2, 3, 4].map((i) => min + ((top - min) * i) / 4);
+  const yLabel = (v: number) => format(whole ? Math.round(v) : v);
+  const quarterLabels = quarters.map(yLabel);
+  const ticks =
+    (!whole || quarters.every((v) => Number.isInteger(v))) && new Set(quarterLabels).size === quarterLabels.length
+      ? quarters
+      : axisTicks(top, { lo: min, whole, format: yLabel });
+  const max = ticks[ticks.length - 1];
   const has = (v: unknown) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
   const pts = data
     .map((r, i) => (has(r[yKey]) ? ([X(i), Y(Math.max(min, Math.min(max, Number(r[yKey]))))] as const) : null))
@@ -294,7 +301,7 @@ export const LineGoal = ({
       <div className={`ab-chart-host${fit ? ' fit' : ''}`} ref={host} style={hostStyle}>
         {W ? (
           <svg className="ab-svg" width={W} height={h} viewBox={`0 0 ${W} ${h}`} role="img" aria-label="Line chart">
-            <Grid W={W} h={h} ticks={ticks} yFmt={(v) => format(Math.round(v))} />
+            <Grid W={W} h={h} ticks={ticks} yFmt={yLabel} />
             {goal != null ? <line className="ab-goal" x1={L} x2={W - R} y1={Y(goal)} y2={Y(goal)} /> : null}
             {pts.length > 1 ? (
               <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={SERIES[0]} strokeWidth={2} strokeLinejoin="round" />

@@ -5,6 +5,9 @@ import { Info, Lock, RotateCcw } from 'lucide-react';
 import { Ic } from '@/components/mcm/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { useUser } from '@/hooks/use-user';
+import { personalTimeZone } from '@/lib/company-time-zone';
 import { describeRequestError, isVersionConflict, saveSection } from '@/lib/company-settings-api';
 import { queueKeyOf, serviceLevelTargetOf } from '@/lib/queue-service-target';
 import { handleAlert } from '@/lib/utils';
@@ -201,10 +204,12 @@ const FieldRow = ({
 
 /* Read-only: each queue's own goal, edited on the queue. */
 const QueueGoals = () => {
-  /* Same key as the live contact-centre hook, so this shares its cache. */
+  /* Campaign queues too (include_campaign; a server without it ignores the
+     flag and answers phone queues only, as before). Its own cache key: the
+     live contact-centre hook keeps the phone-queue list. */
   const { data: queues = [], isPending, isError } = useQuery({
-    queryKey: ['performanceQueueList'],
-    queryFn: () => callQueueList({ page: 1, limit: 200, filters: [], search: '' }),
+    queryKey: ['analyticsGoalQueueList'],
+    queryFn: () => callQueueList({ page: 1, limit: 200, filters: [], search: '', include_campaign: true } as any),
     select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
   });
   if (isPending) return <p className="ab-small ab-muted ab-set-pad">Loading queues…</p>;
@@ -313,6 +318,9 @@ const browserZone = () => {
   }
 };
 
+/* Asia/Calcutta is the old name some browsers still report for Asia/Kolkata. */
+const zoneName = (tz: string) => (tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz);
+
 const SetDefinitionsPage = () => {
   const { IS_ADMIN } = useCompanyFeatures();
   const canEdit = Boolean(IS_ADMIN);
@@ -398,7 +406,11 @@ const SetDefinitionsPage = () => {
   );
 
   const mosMoved = saved.mosGood !== ANALYTICS_TARGET_DEFAULTS.mosGood || saved.mosPoor !== ANALYTICS_TARGET_DEFAULTS.mosPoor;
-  const tz = browserZone();
+  const tz = zoneName(browserZone());
+  const company = useCompanyTimeZone();
+  const { user } = useUser();
+  const companyZone = company.source === 'company' ? zoneName(company.timeZone) : '';
+  const regional = zoneName(personalTimeZone(user));
 
   return (
     <div className={`ab-page ab-set${canEdit ? ' has-bar' : ''}`}>
@@ -448,10 +460,15 @@ const SetDefinitionsPage = () => {
           <div className="ab-set-row ro">
             <div className="ab-set-txt">
               <span className="ab-set-l">Time zone</span>
-              <small>Reports count days and hours in each viewer’s own time zone. Yours:</small>
+              <small>
+                Reports count days and hours in the time zone of the browser they are opened in.
+                {regional && regional !== tz ? ` Your regional setting is ${regional}.` : ''}
+              </small>
             </div>
             <div className="ab-set-ctl">
-              <b className="ab-set-ro">{tz || 'Not known'}</b>
+              <b className="ab-set-ro" data-testid="set-time-zone">
+                {`Company: ${company.isPending ? 'Loading' : companyZone || 'Not set'} · Yours: ${tz || 'Not known'}`}
+              </b>
             </div>
           </div>
         </div>

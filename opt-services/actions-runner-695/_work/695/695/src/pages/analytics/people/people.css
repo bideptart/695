@@ -110,4 +110,7 @@
 .pp-note-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--ink); }
 .pp-note-t { margin: 0; font-size: 13px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pp-err { margin: 0; font-size: 12px; color: var(--crit); }
-.analytics-b .pl-email { display: block; color: var(--ink-2); overflow-wrap: anywhere; }
+/* A long address stays on one line and ends with an ellipsis; the full address is in its title.
+   width 0 + min-width 100%: the address never widens the column (the table keeps fitting at
+   1366 wide), it fills whatever width the column has and is cut there. */
+.analytics-b .pl-email { display: block; width: 0; min-width: 100%; max-width: 260px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

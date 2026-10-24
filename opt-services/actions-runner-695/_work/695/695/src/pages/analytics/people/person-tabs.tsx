@@ -7,7 +7,7 @@ import { datesBetween, hm, occupancyTotals, type SummaryRowLike } from '@/lib/wo
 import { useAnalyticsCapabilities } from '../capabilities';
 import { useAnalyticsTargets } from '../data/targets';
 import { Donut, HBars, LineGoal, SERIES } from '../kit/charts';
-import { fmtN, fmtP, hhmm, mmss, pct } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, fmtTalk, hhmm, mmss, pct } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Legend, Meter, Panel, Pill, SampleNote, SkelBlock, Timer } from '../kit/ui';
 import CallDetails from '../phone/call-details';
@@ -19,13 +19,13 @@ import { useWfBreaks, useWfSummary } from '../workforce/data';
 import { BUCKET_LABEL } from '@/lib/workforce-analytics';
 import { ahtOf, queueIdOf, todayBody, useCallsUsers, usageOf, usePersonCallRows, type Usage } from './data';
 import { MonitorButtons, type PersonCtx } from './person-ctx';
-import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf } from './parts';
+import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf, sinceText, stampOf } from './parts';
 import { MissedToReturn, MonitoredBy } from './person-tabs-extra';
 import { useCallsRings, type RingRow } from '../data/gap-reports';
 
 /* Today, Calls, Performance and Queues of a person's page. */
 
-const sideName = (s: any) => String(s?.name || '').trim() || String(s?.number || s?.extension || '').trim() || 'an unknown number';
+const sideName = (s: any) => String(s?.name || '').trim() || fmtPhone(s?.number) || String(s?.extension || '').trim() || 'an unknown number';
 
 /** One line per call, in the words of the prototype's events list. */
 const callEvent = (r: any, ext: string) => {
@@ -44,6 +44,53 @@ const callEvent = (r: any, ext: string) => {
 };
 
 const answered = (r: any) => (Number(r?.talk_seconds) || 0) > 0;
+
+/* The Duty lane from duty history (by half hour) with every break on a thin line,
+   or null when the day has neither. Shared by Today and Workforce. */
+export const dutyHistoryRow = (
+  intervalRows: any[],
+  myBreaks: { started: number; ended?: number | null; reason?: string | null }[],
+  uuid: string,
+  tz: string,
+): TimelineRow | null => {
+  const dutySegs: Seg[] = intervalRows
+    .filter((r: any) => String(r.user_uuid) === uuid)
+    .map((r: any) => {
+      const a = minuteOf(Number(r.start), tz);
+      const b = minuteOf(Number(r.end), tz);
+      if (a === null || b === null) return null;
+      const onDuty = Number(r.on_duty_s) || 0;
+      const brk = Number(r.break_s) || 0;
+      const signed = Number(r.signed_in_s) || 0;
+      const color = brk > onDuty ? 'var(--brk)' : onDuty > 0 ? 'var(--ab-s1)' : signed > 0 ? 'var(--ink-4)' : '';
+      if (!color) return null;
+      return {
+        start: a,
+        end: b <= a ? 24 * 60 : b,
+        color,
+        tip: `${hm(a)}–${hm(b <= a ? 24 * 60 : b)}\nOn duty ${Math.round(onDuty / 60)} min · on break ${Math.round(brk / 60)} min · signed in ${Math.round(signed / 60)} min`,
+      };
+    })
+    .filter(Boolean) as Seg[];
+  const breakSegs: Seg[] = myBreaks
+    .map((b) => {
+      const a = minuteOf(b.started, tz);
+      const e = minuteOf(b.ended || Date.now(), tz);
+      if (a === null || e === null) return null;
+      return { start: a, end: Math.max(e, a + 1), color: 'var(--brk)', tip: `${b.reason || 'Break'} ${clockOf(b.started, tz)}–${b.ended ? clockOf(b.ended, tz) : 'now'}` };
+    })
+    .filter(Boolean) as Seg[];
+  if (!dutySegs.length && !breakSegs.length) return null;
+  return {
+    key: 'duty',
+    label: 'Duty',
+    sub: 'duty history',
+    lines: [
+      { segs: dutySegs, name: 'Duty, by half hour' },
+      ...(breakSegs.length ? [{ segs: breakSegs, thin: true, name: 'Break' }] : []),
+    ],
+  };
+};
 
 /* ======================================================================== Today */
 
@@ -93,43 +140,8 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
   const lanes: TimelineRow[] = useMemo(() => {
     const out: TimelineRow[] = [];
     if (wfOn && schedToday?.published) out.push({ key: 'sched', label: 'Scheduled', sub: 'published', lines: [{ segs: blockSegs(schedToday.blocks, codes), name: 'Scheduled' }] });
-    const dutySegs: Seg[] = (intervals.rows || [])
-      .filter((r: any) => String(r.user_uuid) === uuid)
-      .map((r: any) => {
-        const a = minuteOf(Number(r.start), tz);
-        const b = minuteOf(Number(r.end), tz);
-        if (a === null || b === null) return null;
-        const onDuty = Number(r.on_duty_s) || 0;
-        const brk = Number(r.break_s) || 0;
-        const signed = Number(r.signed_in_s) || 0;
-        const color = brk > onDuty ? 'var(--brk)' : onDuty > 0 ? 'var(--ab-s1)' : signed > 0 ? 'var(--ink-4)' : '';
-        if (!color) return null;
-        return {
-          start: a,
-          end: b <= a ? 24 * 60 : b,
-          color,
-          tip: `${hm(a)}–${hm(b <= a ? 24 * 60 : b)}\nOn duty ${Math.round(onDuty / 60)} min · on break ${Math.round(brk / 60)} min · signed in ${Math.round(signed / 60)} min`,
-        };
-      })
-      .filter(Boolean) as Seg[];
-    const breakSegs: Seg[] = myBreaks
-      .map((b) => {
-        const a = minuteOf(b.started, tz);
-        const e = minuteOf(b.ended || Date.now(), tz);
-        if (a === null || e === null) return null;
-        return { start: a, end: Math.max(e, a + 1), color: 'var(--brk)', tip: `${b.reason || 'Break'} ${clockOf(b.started, tz)}–${b.ended ? clockOf(b.ended, tz) : 'now'}` };
-      })
-      .filter(Boolean) as Seg[];
-    if (dutySegs.length || breakSegs.length)
-      out.push({
-        key: 'duty',
-        label: 'Duty',
-        sub: 'duty history',
-        lines: [
-          { segs: dutySegs, name: 'Duty, by half hour' },
-          ...(breakSegs.length ? [{ segs: breakSegs, thin: true, name: 'Break' }] : []),
-        ],
-      });
+    const duty = dutyHistoryRow(intervals.rows || [], myBreaks, uuid, tz);
+    if (duty) out.push(duty);
     if (calls.on) {
       const callSegs: Seg[] = calls.rows
         .map((r: any) => {
@@ -173,7 +185,8 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
   useExportRows(
     own ? 'my-day' : 'person-day',
     ['Time', 'Event'],
-    events.map((e) => [new Date(e.at).toISOString(), e.text]),
+    /* The time as the strip shows it, in the same zone, not raw UTC. */
+    events.map((e) => [stampOf(e.at, tz), e.text]),
   );
 
   const shown = all ? events : events.slice(0, 15);
@@ -195,7 +208,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
         <div>
           <span>Calls</span>
           <b>{mine ? fmtN(mine.calls) : usage.isPending ? '…' : '–'}</b>
-          <small>{mine ? `${hhmm(mine.talk)} talking` : usage.on ? (usage.isError ? 'could not be read' : '') : 'needs the calls by person report'}</small>
+          <small>{mine ? `${fmtTalk(mine.talk)} talking` : usage.on ? (usage.isError ? 'could not be read' : '') : 'needs the calls by person report'}</small>
         </div>
         <div>
           <span>Missed</span>
@@ -317,7 +330,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
               <dt>Duty now</dt>
               <dd>
                 <DutyNow duty={duty} onCall={Boolean(now.call)} />
-                {dutySince ? <span className="ab-muted ab-small">since {clockOf(dutySince, tz)}</span> : null}
+                {dutySince ? <span className="ab-muted ab-small">since {sinceText(dutySince, tz)}</span> : null}
               </dd>
             </div>
             {wfOn && rta ? (
@@ -390,14 +403,21 @@ export const CallsTab = ({ ctx }: { ctx: PersonCtx }) => {
             { label: 'Internal', icon: 'merge', value: v(u?.internal), sub: 'extension to extension' },
             { label: 'Missed', icon: 'miss', value: v(u?.missed), tone: u?.missed ? 'warn' : '' },
             { label: 'Voicemail', icon: 'vm', value: v(u?.voicemail) },
-            { label: 'Talk time', icon: 'clock', value: usage.isPending ? 'Loading' : hhmm(u?.talk ?? 0) },
+            { label: 'Talk time', icon: 'clock', value: usage.isPending ? 'Loading' : fmtTalk(u?.talk ?? 0) },
           ]}
         />
       ) : usage.ready ? (
         <NeedsNote>Answered, missed and talk time per person come from the calls by person report (report/calls/users), which this server does not have yet.</NeedsNote>
       ) : null}
       <MissedToReturn ctx={ctx} />
-      <CallsTable userUuids={[ctx.uuid]} defaultRange="7d" title={ctx.own ? 'My calls' : `${ctx.first}’s calls`} exportName={ctx.own ? 'my-calls' : 'person-calls'} />
+      <CallsTable
+        userUuids={[ctx.uuid]}
+        defaultRange="7d"
+        title={ctx.own ? 'My calls' : `${ctx.first}’s calls`}
+        exportName={ctx.own ? 'my-calls' : 'person-calls'}
+        /* The list's totals carry no missed or voicemail figure; the calls by person report does, for the same dates. */
+        chipCounts={usage.on && !usage.isPending && !usage.isError ? { missed: u?.missed ?? 0, voicemail: u?.voicemail ?? 0 } : undefined}
+      />
       <Sources>
         The same list as Calls &amp; numbers › All calls, asked for this person only (report/calls/list with user_uuids); the figures above are calls by person
         (report/calls/users) for the same dates. Missed calls to return are their unanswered incoming calls in the same list, marked returned when a
@@ -473,7 +493,9 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
 
   const figures = useCallback(
     (id: string) => {
-      const u = usage.byUser.get(id) || null;
+      /* Once the report has answered, a teammate it has no row for made no calls: zero, as the People list counts it. */
+      const loaded = usage.on && !usage.isPending && !usage.isError;
+      const u = usage.byUser.get(id) || (loaded ? usageOf({}) : null);
       const rows = rowsBy.get(id) || [];
       const o = rows.length ? occupancyTotals(rows) : null;
       return {
@@ -487,7 +509,7 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
         o,
       };
     },
-    [usage.byUser, rowsBy],
+    [usage.on, usage.isPending, usage.isError, usage.byUser, rowsBy],
   );
 
   const me = figures(uuid);
@@ -556,6 +578,21 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
       ].filter((p) => p.value > 0)
     : [];
 
+  const signedInPanel = (
+    <Panel title="Where signed-in time went">
+      {parts.length ? (
+        <div className="ab-donut-row">
+          <Donut parts={parts} centre={hhmm(o!.signed_in_s)} sub="signed in" />
+          <Legend items={parts.map((p) => ({ label: `${p.label} ${hhmm(p.value * 60)}`, color: p.color }))} />
+        </div>
+      ) : (
+        <p className="ab-muted" style={{ margin: 0 }}>
+          Not signed in on the queues in these dates.
+        </p>
+      )}
+    </Panel>
+  );
+
   return (
     <>
       <Kpis
@@ -579,20 +616,11 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
             <LineGoal data={series} yKey="occ" label="Occupancy" goal={targets.occupancyTargetPct} more={series.some((x) => x.tocc != null) ? [{ key: 'tocc', label: 'Team average' }] : []} />
           </Panel>
         ) : (
-          <Panel title="Where signed-in time went">
-            {parts.length ? (
-              <div className="ab-donut-row">
-                <Donut parts={parts} centre={hhmm(o!.signed_in_s)} sub="signed in" />
-                <Legend items={parts.map((p) => ({ label: `${p.label} ${hhmm(p.value * 60)}`, color: p.color }))} />
-              </div>
-            ) : (
-              <p className="ab-muted" style={{ margin: 0 }}>
-                Not signed in on the queues in these dates.
-              </p>
-            )}
-          </Panel>
+          signedInPanel
         )}
       </div>
+      {/* Several days: the split of signed-in time over the whole range, under the daily lines. */}
+      {series.length > 1 ? signedInPanel : null}
       <Panel title="Compared with the team" flush>
         <div className="ab-tw">
           <table className="ab-table pp-cmp" data-testid="person-compare">

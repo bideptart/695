@@ -174,12 +174,12 @@ test('clockText and pctText', () => {
   assert.equal(clockText(0), '0:00');
   assert.equal(clockText(65), '1:05');
   assert.equal(clockText(3665), '1:01:05');
-  assert.equal(clockText(null), '—');
-  assert.equal(clockText(Number.NaN), '—');
+  assert.equal(clockText(null), '0:00');
+  assert.equal(clockText(Number.NaN), '0:00');
   assert.equal(clockText(-5), '0:00');
   assert.equal(pctText(27.96), '28%');
   assert.equal(pctText(0), '0%');
-  assert.equal(pctText(null), '—');
+  assert.equal(pctText(null), '0%');
 });
 
 test('previewFigures splits the countdown running out from an agent pressing Skip', () => {

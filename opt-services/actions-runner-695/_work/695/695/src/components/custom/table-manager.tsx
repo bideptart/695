@@ -61,6 +61,7 @@ function TableManager({
   initiallySelectedRows = {},
   extraParams = {},
   search = '',
+  refetchInterval = false,
   emptyAction,
   staticData,
   sortable = false,
@@ -89,6 +90,7 @@ function TableManager({
   descriptionEmptyTable = '',
   imageSize = 'min-w-44  max-w-44',
   clientSideSearch = false,
+  recordCount,
   renderSubComponent,
 }: Readonly<{
   columns: any;
@@ -104,6 +106,8 @@ function TableManager({
   tableRef?: any;
   extraParams?: object;
   search?: string;
+  /** Ask the list again on this timer (ms) while the tab is visible; off by default. */
+  refetchInterval?: number | false;
   loaderTableClass?: string;
   staticData?: any[];
   /** Click a column header to sort the rows shown (client-side). Off by
@@ -138,6 +142,10 @@ function TableManager({
   descriptionEmptyTable?: string;
   imageSize?: string;
   clientSideSearch?: boolean;
+  /** The "N record(s)" count, when the rows shown are cut in the browser
+      (a search over one page): given the answer and the rows drawn. Left
+      out, the server's total, as before. */
+  recordCount?: (response: any, rows: any[]) => number;
   renderSubComponent?: (rowOriginal: any) => React.ReactNode;
   /** Opens the record a row stands for. Interactive cells stop propagation. */
   onRowClick?: (rowOriginal: any) => void;
@@ -196,6 +204,7 @@ function TableManager({
     queryFn: ({ queryKey }) => fetcherFn(queryKey[1] || {}),
     queryKey: [`${fetcherKey}`, { ...payload }],
     refetchOnWindowFocus: false,
+    refetchInterval,
     retry: false,
     enabled: isRemoteQueryEnabled,
   });
@@ -534,9 +543,11 @@ function TableManager({
                   <Label className="text-gray-900/80 sm:pr-3">per page</Label>
                 </div>
                 <Label className="text-gray-900/80 sm:pl-3">
-                  {tbldata?.data?.data?.result?.totalItems ||
-                    tbldata?.data?.data?.result?.total ||
-                    0}{' '}
+                  {recordCount
+                    ? recordCount(tbldata, tableData)
+                    : tbldata?.data?.data?.result?.totalItems ||
+                      tbldata?.data?.data?.result?.total ||
+                      0}{' '}
                   record(s)
                 </Label>
               </div>

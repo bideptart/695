@@ -8,12 +8,13 @@ import buildQueueRows from './queue-rows';
 import type { QueueRow, QueueStats, LiveQueueStats } from './queue-rows';
 import { getAgentLiveState, AGENT_STATUS_STYLES } from './agent-rows';
 import { slaTone } from '@/lib/queue-series';
+import { emptyFigure } from '@/lib/empty-figure';
 
 export type { QueueRow } from './queue-rows';
 
 /** Totals run to hours, where a mm:ss clock stops being readable. */
 const formatTotal = (seconds: number) => {
-  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  if (!Number.isFinite(seconds) || seconds < 0) return emptyFigure('time', false);
   const hours = Math.floor(seconds / 3600);
   return hours ? `${hours}h ${Math.floor((seconds % 3600) / 60)}m` : formatSecsToClock(seconds);
 };
@@ -36,6 +37,7 @@ const QueuesActivityTab = ({
   liveSlaByName,
   liveQueueStatsByName,
   cdrByQueueUuid,
+  cdrLoaded,
   isCdrSampled,
   usersOnlineStatus,
   isLoading,
@@ -52,6 +54,8 @@ const QueuesActivityTab = ({
   liveSlaByName: Record<string, number>;
   liveQueueStatsByName: Record<string, LiveQueueStats>;
   cdrByQueueUuid?: Record<string, QueueCallStats>;
+  /** The range's call log has loaded, so a queue it does not mention took no calls. */
+  cdrLoaded?: boolean;
   isCdrSampled?: boolean;
   usersOnlineStatus: any[];
   isLoading: boolean;
@@ -74,7 +78,12 @@ const QueuesActivityTab = ({
     liveSlaByName,
     liveQueueStatsByName,
     cdrByQueueUuid,
+    cdrLoaded,
   });
+  /* A cell with no figure says why: a count not yet known is "Not measured";
+     an average or rate over a queue that took no calls is "No calls". */
+  const countOr = (v: number | null | undefined) => (v === null || v === undefined ? emptyFigure('count', false) : v);
+  const noCalls = (row: { offered: number | null }) => row.offered === 0;
 
   const selectedRow = rows.find((row) => row.uuid === selectedQueueUuid) || null;
 
@@ -149,7 +158,7 @@ const QueuesActivityTab = ({
         row.original.longestWaitTimestamp ? (
           <Timer startTime={row.original.longestWaitTimestamp} />
         ) : (
-          '—'
+          '00:00'
         ),
     },
     { header: 'Members', accessorKey: 'membersCount' },
@@ -160,23 +169,17 @@ const QueuesActivityTab = ({
     {
       header: () => <span title="Calls that reached this queue">Offered</span>,
       accessorKey: 'offered',
-      cell: ({ row }: any) => (row.original.offered === null ? '—' : row.original.offered),
+      cell: ({ row }: any) => countOr(row.original.offered),
     },
     {
       header: () => <span title="Calls an agent answered">Handled</span>,
       accessorKey: 'handledToday',
-      cell: ({ row }: any) =>
-        row.original.handledToday === null || row.original.handledToday === undefined
-          ? '—'
-          : row.original.handledToday,
+      cell: ({ row }: any) => countOr(row.original.handledToday),
     },
     {
       header: () => <span title="Callers who hung up before anyone answered">Abandoned</span>,
       accessorKey: 'abandoned',
-      cell: ({ row }: any) =>
-        row.original.abandoned === null || row.original.abandoned === undefined
-          ? '—'
-          : row.original.abandoned,
+      cell: ({ row }: any) => countOr(row.original.abandoned),
     },
     {
       header: () => (
@@ -189,7 +192,7 @@ const QueuesActivityTab = ({
          next row's — so the seconds travel with the figure. */
       cell: ({ row }: any) =>
         row.original.sla === null ? (
-          '—'
+          emptyFigure('rate', noCalls(row.original))
         ) : (
           <span
             title={`Answered within ${row.original.slaTargetSec}s${
@@ -206,14 +209,14 @@ const QueuesActivityTab = ({
       accessorKey: 'asa',
       cell: ({ row }: any) =>
         row.original.asa === null || row.original.asa === undefined
-          ? '—'
+          ? emptyFigure('rate', noCalls(row.original))
           : formatSecsToClock(row.original.asa),
     },
     {
       header: () => <span title="Average handle time: how long an answered call lasted">Avg handle</span>,
       accessorKey: 'aht',
       cell: ({ row }: any) =>
-        row.original.aht === null ? '—' : formatSecsToClock(row.original.aht),
+        row.original.aht === null ? emptyFigure('rate', noCalls(row.original)) : formatSecsToClock(row.original.aht),
     },
     {
       header: () => <span title="Abandoned calls as a share of offered calls">Abandon rate</span>,
@@ -236,7 +239,7 @@ const QueuesActivityTab = ({
       return {
         /* Members saved by older forms carry first/last name or a label, not `name`. */
         name: member?.name || [member?.first_name, member?.last_name].filter(Boolean).join(' ') || member?.label || 'Unknown',
-        extension: extension || '—',
+        extension: extension || 'No extension',
         status: getMemberStatus(member, usersOnlineStatus, activeQueueCalls),
         handled: perf?.handled ?? 0,
         talkSec: perf?.talkSec ?? 0,
@@ -264,8 +267,9 @@ const QueuesActivityTab = ({
 
     memberRows.sort((a, b) => b.handled - a.handled || a.name.localeCompare(b.name));
 
-    const clock = (seconds: number | null | undefined) =>
-      seconds === null || seconds === undefined ? '—' : formatSecsToClock(seconds);
+    /* none: nothing to average (no calls), so "No calls"; otherwise the switch did not measure it. */
+    const clock = (seconds: number | null | undefined, none: boolean) =>
+      seconds === null || seconds === undefined ? emptyFigure('rate', none) : formatSecsToClock(seconds);
 
     const memberColumns = [
       { header: 'Agent', accessorKey: 'name' },
@@ -285,45 +289,39 @@ const QueuesActivityTab = ({
       {
         header: 'Talk time',
         accessorKey: 'talkSec',
-        cell: ({ row }: any) => (row.original.handled ? formatTotal(row.original.talkSec) : '—'),
+        cell: ({ row }: any) => (row.original.handled ? formatTotal(row.original.talkSec) : '00:00'),
       },
       {
         header: 'Avg handle',
         accessorKey: 'avgHandleSec',
-        cell: ({ row }: any) => clock(row.original.avgHandleSec),
+        cell: ({ row }: any) => clock(row.original.avgHandleSec, !row.original.handled),
       },
       {
         header: 'Avg wait',
         accessorKey: 'avgWaitSec',
-        cell: ({ row }: any) => clock(row.original.avgWaitSec),
+        cell: ({ row }: any) => clock(row.original.avgWaitSec, !row.original.handled),
       },
       {
         header: 'Longest wait',
         accessorKey: 'longestWaitSec',
-        cell: ({ row }: any) => clock(row.original.longestWaitSec),
+        cell: ({ row }: any) => clock(row.original.longestWaitSec, !row.original.handled),
       },
     ];
 
     const detailKpis = [
       {
         label: 'Offered',
-        value: selectedRow.offered === null ? '—' : String(selectedRow.offered),
+        value: String(countOr(selectedRow.offered)),
         sub: 'calls that reached the queue',
       },
       {
         label: 'Handled',
-        value:
-          selectedRow.handledToday === null || selectedRow.handledToday === undefined
-            ? '—'
-            : String(selectedRow.handledToday),
+        value: String(countOr(selectedRow.handledToday)),
         sub: 'an agent came on the line',
       },
       {
         label: 'Abandoned',
-        value:
-          selectedRow.abandoned === null || selectedRow.abandoned === undefined
-            ? '—'
-            : String(selectedRow.abandoned),
+        value: String(countOr(selectedRow.abandoned)),
         sub: 'caller gave up waiting',
       },
       {
@@ -336,7 +334,7 @@ const QueuesActivityTab = ({
       },
       {
         label: 'Service level',
-        value: selectedRow.sla === null ? '—' : `${Math.round(selectedRow.sla)}%`,
+        value: selectedRow.sla === null ? emptyFigure('rate', noCalls(selectedRow)) : `${Math.round(selectedRow.sla)}%`,
         sub:
           selectedRow.slaTargetPct === null
             ? `answered within ${selectedRow.slaTargetSec}s · no target set`
@@ -350,13 +348,13 @@ const QueuesActivityTab = ({
       },
       {
         label: 'Avg wait',
-        value: clock(selectedRow.asa),
+        value: clock(selectedRow.asa, noCalls(selectedRow)),
         sub: 'average wait before an answer',
       },
-      { label: 'Avg handle', value: clock(selectedRow.aht), sub: 'average time on the call' },
+      { label: 'Avg handle', value: clock(selectedRow.aht, noCalls(selectedRow)), sub: 'average time on the call' },
       {
         label: 'Talk time',
-        value: selectedRow.talkSec === null ? '—' : formatTotal(selectedRow.talkSec),
+        value: selectedRow.talkSec === null ? emptyFigure('time', false) : formatTotal(selectedRow.talkSec),
         sub: 'total, all agents',
       },
       { label: 'Waiting', value: String(selectedRow.waiting), sub: 'in the queue now' },
@@ -375,7 +373,7 @@ const QueuesActivityTab = ({
       },
       {
         label: 'Longest wait',
-        value: clock(selectedRow.longestWaitInRange),
+        value: clock(selectedRow.longestWaitInRange, noCalls(selectedRow)),
         sub: 'worst of the range',
       },
       {
@@ -447,7 +445,7 @@ const QueuesActivityTab = ({
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 min-[1600px]:grid-cols-7">
         <PerfStatCard
           label="Busiest queue"
-          value={busiestQueue ? busiestQueue.name : '—'}
+          value={busiestQueue ? busiestQueue.name : 'None'}
           sub={
             busiestQueue
               ? busiestQueue.interacting > 0
@@ -472,7 +470,7 @@ const QueuesActivityTab = ({
           value={
             longestWaitingQueue && longestWaitingQueue.longestWaitTimestamp !== null
               ? longestWaitingQueue.name
-              : '—'
+              : 'None'
           }
           sub={
             longestWaitingQueue && longestWaitingQueue.longestWaitTimestamp !== null ? (
@@ -493,7 +491,7 @@ const QueuesActivityTab = ({
         />
         <PerfStatCard
           label="Lowest service level"
-          value={lowestSlaQueue ? `${Math.round(lowestSlaQueue.sla as number)}%` : '—'}
+          value={lowestSlaQueue ? `${Math.round(lowestSlaQueue.sla as number)}%` : 'No calls'}
           sub={lowestSlaQueue ? lowestSlaQueue.name : `no answered calls ${rangeWord}`}
           tone={lowestSlaQueue ? slaTone(lowestSlaQueue.sla, lowestSlaQueue.slaTargetPct) : 'default'}
           hint="The queue answering the smallest share of calls within its target seconds, in the selected range."

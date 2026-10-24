@@ -42,3 +42,33 @@ export const money = (v: number | null | undefined, currency = 'USD') => {
     return (Number(v) || 0).toFixed(2);
   }
 };
+
+/** A phone number as the Number column prints it: 10 or more digits gain a
+    "+" (the call log stores 13159616248), an existing "+" is kept, and an
+    extension, a short code or anything that is not all digits is left as it is. */
+export const fmtPhone = (v: unknown): string => {
+  const text = String(v ?? '').trim();
+  if (!text) return '';
+  const bare = text.replace(/[\s().-]/g, '');
+  if (/^\+\d+$/.test(bare)) return text;
+  return /^\d{10,}$/.test(bare) ? `+${bare}` : text;
+};
+
+/** A share as a whole phrase for a tile's sub-line: "40% of shown" when there
+    is something to share out, otherwise the sentence for none ("none shown
+    yet"), so a zero never reads "none shown of shown". */
+export const ofShare = (part: number | null | undefined, whole: number | null | undefined, tail: string, none: string, digits = 0) =>
+  Number(whole) > 0 ? `${fmtP(pct(Number(part) || 0, Number(whole)), digits)} ${tail}` : none;
+
+/**
+ * Talk time that never rounds a short call away: seconds under a minute
+ * ('22s'), minutes and seconds under an hour ('4m 28s'), hours and minutes
+ * above ('1h 05m'). hhmm floors to whole minutes, so 59 s of talk read "0m".
+ */
+export const fmtTalk = (seconds: number | null | undefined) => {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s === 0) return '0m';
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+  return hhmm(s);
+};
