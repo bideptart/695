@@ -27,8 +27,6 @@ const PAGE = 50;
 
 type SortKey = 'status' | 'name' | 'calls' | 'missed' | 'occ' | 'adh';
 
-const SCOPE: Record<string, string> = { company: 'Whole company', location: 'Your offices', group: 'Your groups', self: 'Only you' };
-
 /** What the person is doing now, in a line, from the call board, the duty list and presence. */
 export const doingNow = (r: PersonRow): { text: string; since: number | null } => {
   const n = r.now;
@@ -217,7 +215,7 @@ const PeopleList = () => {
       {roster.isPending ? null : (
         <Kpis
           items={[
-            { label: 'People', icon: 'users', value: fmtN(rows.length), sub: capped ? `first ${fmtN(rows.length)} of ${fmtN(roster.data!.total)} in your scope` : SCOPE[reach] },
+            { label: 'People', icon: 'users', value: fmtN(rows.length), sub: capped ? `first ${fmtN(rows.length)} of ${fmtN(roster.data!.total)} in your scope` : roster.reach.text },
             { label: 'Online now', icon: 'check', value: `${fmtN(online)} of ${fmtN(rows.length)}`, sub: `${fmtN(free)} free to take a call` },
             { label: 'On a call', icon: 'phone', value: fmtN(onCall), sub: 'right now' },
             ...(wfOn
