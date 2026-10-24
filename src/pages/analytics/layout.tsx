@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -105,9 +105,14 @@ const AnalyticsSidebar = () => {
   const [open, setOpen] = useState<Partial<Record<ProductKey, boolean>>>(readOpen);
 
   /* Opening a page in another product folds the others away, so the product
-     you are in is always in view without scrolling. */
+     you are in is always in view without scrolling. On the first page the
+     products left open last time stay open, unless the current one is shut. */
+  const lastProduct = useRef<{ product?: ProductKey } | null>(null);
   useEffect(() => {
-    if (here?.product && !open[here.product]) {
+    const prev = lastProduct.current;
+    lastProduct.current = { product: here?.product };
+    const moved = prev !== null && here?.product !== prev.product;
+    if (here?.product && (moved || !open[here.product])) {
       const next = { [here.product]: true } as Partial<Record<ProductKey, boolean>>;
       setOpen(next);
       try {
