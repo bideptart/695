@@ -5,7 +5,7 @@ import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/u
 import { useAnalyticsAccess } from '../access';
 import { ITEM_BY_ID } from '../nav';
 import { useAnalyticsTargets } from '../data/targets';
-import { fmtN, fmtP, hhmm, mmss } from '../kit/format';
+import { fmtN, fmtP, fmtTalk, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, PageHead, Panel, Pill, SkelBlock, Timer, Who } from '../kit/ui';
 import { STATE_LABEL, STATE_ORDER, STATE_TONE, isMemberOf, spanText, type StateKey } from '../phone/presence-model';
@@ -388,7 +388,7 @@ const PeopleList = () => {
                           {r.usage ? (
                             <>
                               <b>{fmtN(r.usage.calls)}</b>
-                              <small>{hhmm(r.usage.talk)} talk</small>
+                              <small>{fmtTalk(r.usage.talk)} talk</small>
                             </>
                           ) : (
                             <span className="ab-muted ab-small">{usage.on ? (usage.isError ? 'Not available' : '…') : 'Not counted'}</span>

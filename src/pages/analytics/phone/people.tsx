@@ -9,7 +9,7 @@ import { useScopedPeople } from '../reach';
 import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
-import { fmtN, hhmm } from '../kit/format';
+import { fmtN, fmtTalk } from '../kit/format';
 import { useAnalyticsRange, useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar, Who } from '../kit/ui';
 import { useExportRows } from '../kit/head-actions';
@@ -109,7 +109,7 @@ const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
               <td className="n">{fmtN(r.out)}</td>
               {showInternal ? <td className="n">{cell(r.internal)}</td> : null}
               {showMissed ? <td className="n">{cell(r.missed)}</td> : null}
-              <td className="n">{hhmm(r.talk)}</td>
+              <td className="n">{fmtTalk(r.talk)}</td>
               {showVm ? <td className="n">{cell(r.voicemail)}</td> : null}
               {showSms ? <td className="n">{cell(r.smsSent)}</td> : null}
               {showSms ? <td className="n">{cell(r.smsRecv)}</td> : null}
@@ -196,7 +196,7 @@ const GroupsView = ({ rows, departments, everyone }: { rows: UsageRow[]; departm
                   <td className="n">{fmtN(g.in)}</td>
                   <td className="n">{fmtN(g.out)}</td>
                   {showMissed ? <td className="n">{fmtN(g.missed)}</td> : null}
-                  <td className="n">{hhmm(g.talk)}</td>
+                  <td className="n">{fmtTalk(g.talk)}</td>
                 </tr>
               ))}
             </tbody>
@@ -217,14 +217,17 @@ const UsageKpis = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
   const missed = rows.reduce((s, r) => s + (r.missed || 0), 0);
   const vm = rows.reduce((s, r) => s + (r.voicemail || 0), 0);
   const active = rows.filter((r) => r.in + r.out + (r.internal || 0) > 0).length;
-  const n = Math.max(1, rows.length);
+  /* Per person means per person who made or took a call: dividing by everyone
+     in reach (12, of whom 3 called) read 1.4 calls and 0m of talk. */
+  const n = Math.max(1, active);
+  const perWho = active ? `per active person (${fmtN(active)})` : 'nobody made or took a call';
   if (own) {
     return (
       <Kpis
         items={[
           { label: 'My calls', value: fmtN(calls), sub: `${fmtN(rows.reduce((s, r) => s + r.in, 0))} in · ${fmtN(rows.reduce((s, r) => s + r.out, 0))} out` },
           ...(known ? [{ label: 'Missed', value: fmtN(missed), tone: missed ? ('warn' as const) : ('' as const), to: historyTo('missed') }] : []),
-          { label: 'Talk time', value: hhmm(talk) },
+          { label: 'Talk time', value: fmtTalk(talk) },
           ...(rows.some((r) => r.voicemail != null) ? [{ label: 'Voicemails', value: fmtN(vm), to: historyTo('voicemail') }] : []),
         ]}
       />
@@ -234,9 +237,9 @@ const UsageKpis = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
     <Kpis
       items={[
         { label: 'Active people', value: `${fmtN(active)} of ${fmtN(rows.length)}`, sub: 'made or took a call' },
-        { label: 'Calls per person', value: (calls / n).toFixed(1) },
+        { label: 'Calls per person', value: (calls / n).toFixed(1), sub: perWho },
         ...(known ? [{ label: 'Missed calls', value: fmtN(missed), tone: missed ? ('warn' as const) : ('' as const) }] : []),
-        { label: 'Talk per person', value: hhmm(talk / n) },
+        { label: 'Talk per person', value: fmtTalk(talk / n), sub: perWho },
       ]}
     />
   );

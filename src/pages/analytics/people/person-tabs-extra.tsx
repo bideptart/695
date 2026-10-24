@@ -14,7 +14,7 @@ import { all, channelLabel, created, eq } from '../contact-centre/digital-data';
 import { errorWords, monitorActionLabel, sessionSeconds, topicName, useAiTopics, useCoachingNotes, useMonitorSessions } from '../data/gap-reports';
 import { dayLabel, dayOf, daysIn } from '../data/phone-data';
 import { HBars, StackBars } from '../kit/charts';
-import { fmtN, fmtP, fmtPhone, hhmm, mmss } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, fmtTalk, hhmm, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Panel, Pill, SampleNote, SkelBlock } from '../kit/ui';
 import { ITEM_BY_ID } from '../nav';
@@ -199,7 +199,7 @@ export const VoicemailTab = ({ ctx }: { ctx: PersonCtx }) => {
           { label: 'Voicemails', icon: 'vm', value: vm.isPending ? 'Loading' : fmtN(vm.total), sub: `left for ${own ? 'you' : first}` },
           { label: 'Not returned', icon: 'miss', value: vm.isPending || callsAll.isPending ? 'Loading' : fmtN(unreturned), sub: 'no call back to the number yet', tone: unreturned ? 'warn' : '' },
           { label: 'Recorded calls', icon: 'rec', value: callsAll.isPending ? 'Loading' : fmtN(recorded.length), sub: `of ${fmtN(callsAll.rows.length)} calls read` },
-          { label: 'Recorded talk', icon: 'clock', value: callsAll.isPending ? 'Loading' : hhmm(recTalk) },
+          { label: 'Recorded talk', icon: 'clock', value: callsAll.isPending ? 'Loading' : fmtTalk(recTalk) },
           { label: 'Playback', icon: 'play', value: mayListen && access.allowed ? 'Allowed' : 'Not allowed', sub: mayListen && access.allowed ? 'from the call panel' : 'plan, role or policy', tone: mayListen && access.allowed ? '' : 'warn' },
         ]}
       />

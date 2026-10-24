@@ -7,7 +7,7 @@ import { datesBetween, hm, occupancyTotals, type SummaryRowLike } from '@/lib/wo
 import { useAnalyticsCapabilities } from '../capabilities';
 import { useAnalyticsTargets } from '../data/targets';
 import { Donut, HBars, LineGoal, SERIES } from '../kit/charts';
-import { fmtN, fmtP, fmtPhone, hhmm, mmss, pct } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, fmtTalk, hhmm, mmss, pct } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Legend, Meter, Panel, Pill, SampleNote, SkelBlock, Timer } from '../kit/ui';
 import CallDetails from '../phone/call-details';
@@ -207,7 +207,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
         <div>
           <span>Calls</span>
           <b>{mine ? fmtN(mine.calls) : usage.isPending ? '…' : '–'}</b>
-          <small>{mine ? `${hhmm(mine.talk)} talking` : usage.on ? (usage.isError ? 'could not be read' : '') : 'needs the calls by person report'}</small>
+          <small>{mine ? `${fmtTalk(mine.talk)} talking` : usage.on ? (usage.isError ? 'could not be read' : '') : 'needs the calls by person report'}</small>
         </div>
         <div>
           <span>Missed</span>
@@ -402,7 +402,7 @@ export const CallsTab = ({ ctx }: { ctx: PersonCtx }) => {
             { label: 'Internal', icon: 'merge', value: v(u?.internal), sub: 'extension to extension' },
             { label: 'Missed', icon: 'miss', value: v(u?.missed), tone: u?.missed ? 'warn' : '' },
             { label: 'Voicemail', icon: 'vm', value: v(u?.voicemail) },
-            { label: 'Talk time', icon: 'clock', value: usage.isPending ? 'Loading' : hhmm(u?.talk ?? 0) },
+            { label: 'Talk time', icon: 'clock', value: usage.isPending ? 'Loading' : fmtTalk(u?.talk ?? 0) },
           ]}
         />
       ) : usage.ready ? (

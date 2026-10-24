@@ -322,3 +322,33 @@ test('P37 Today keeps its own hours (no folding needed)', async ({ page }) => {
   const panel = page.locator('.ab-panel', { has: page.getByText('Calls by hour', { exact: true }) });
   await expect(panel.locator('rect.ab-hit')).toHaveCount(3);
 });
+
+/* ---------------------------------------------------------------- P38 */
+
+test('P38 People & groups: per-person tiles divide by the people who called; short talk prints seconds', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/people?range=7d', {
+    extra: async (p) => {
+      await p.route(/\/api\/tenant\/report\/calls\/users/, (route) =>
+        route.fulfill(
+          ok({
+            rows: [
+              { user_uuid: 'bbbbbbbb-0000-0000-0000-000000000002', extension: '1002', in: 1, out: 0, internal: 0, missed: 0, voicemail: 0, talk_seconds: 6, sms_sent: null, sms_received: null },
+              { user_uuid: 'cccccccc-2222-0000-0000-000000000003', extension: '1003', in: 0, out: 2, internal: 0, missed: 0, voicemail: 0, talk_seconds: 49, sms_sent: null, sms_received: null },
+            ],
+          }),
+        ),
+      );
+    },
+  });
+  const kpi = (label: string) => page.locator('.ab-kpi', { has: page.locator('.ab-kl', { hasText: new RegExp(`^${label}$`) }) });
+  await expect(kpi('Active people').locator('.ab-kv')).toHaveText('2 of 5');
+  /* 3 calls by the 2 who called: 1.5, not 3 / 5 = 0.6. */
+  await expect(kpi('Calls per person').locator('.ab-kv')).toHaveText('1.5');
+  await expect(kpi('Calls per person')).toContainText('per active person (2)');
+  /* 55 s / 2 = 28 s, not "0m". */
+  await expect(kpi('Talk per person').locator('.ab-kv')).toHaveText('28s');
+  const table = page.locator('table').first();
+  await expect(table.locator('tr', { hasText: 'Grace Hopper' })).toContainText('6s');
+  await expect(table.locator('tr', { hasText: 'Alan Turing' })).toContainText('49s');
+  await fits(page, 'People & groups');
+});
