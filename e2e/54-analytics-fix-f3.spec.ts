@@ -93,6 +93,11 @@ test('P26 person Performance: a teammate with no calls row counts as 0 in the te
   const row = cmp.locator('tr', { has: page.locator('td', { hasText: /^Calls answered$/ }) });
   await expect(row.locator('td').nth(1)).toHaveText('10');
   await expect(row.locator('td').nth(2)).toHaveText('5.0');
+  /* The person's own counts are whole calls (a small count printed as "0.0" before); the team average keeps its decimal. */
+  for (const label of ['Calls answered', 'Calls made', 'Missed calls']) {
+    const r = cmp.locator('tr', { has: page.locator('td', { hasText: new RegExp(`^${label}$`) }) });
+    await expect(r.locator('td').nth(1)).toHaveText(/^(\d[\d,]*|None)$/);
+  }
   await expect(page.getByRole('heading', { name: 'Where signed-in time went' }).or(page.getByText('Where signed-in time went'))).toBeVisible();
   await expect(page.getByText('Occupancy by day, against the team')).toBeVisible();
   await fits(page, 'Person performance, 7 days');
@@ -367,6 +372,12 @@ test('P55 dark mode: the app top bar is dark; light mode keeps it white', async 
   const dark = await headerColours(page);
   expect(dark.bar).not.toBe('rgb(255, 255, 255)');
   expect(dark.square).not.toMatch(/^(oklch\(0\.967|rgb\(243, 244, 246)/);
+  /* The Ctrl K hint and the avatar ring were left white on the dark bar. */
+  const boxes = await page.locator('header.mcm-app-header').evaluate((el) => {
+    const bg = (sel: string) => { const n = el.querySelector(sel); return n ? getComputedStyle(n).backgroundColor : 'missing'; };
+    return { kbd: bg('.global-search-kbd'), avatar: bg('.mcm-avatar') };
+  });
+  for (const v of Object.values(boxes)) expect(v).not.toMatch(/^rgb\(255, 255, 255\)$/);
   for (const [w, h] of [[1366, 768], [1365, 615]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.screenshot({ path: test.info().outputPath(`p55-dark-${w}x${h}.png`) });

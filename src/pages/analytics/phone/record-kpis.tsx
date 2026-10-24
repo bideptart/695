@@ -84,7 +84,9 @@ export const HistoryKpis = ({ stats, isPending, isError }: { stats: any; isPendi
     <Row
       items={[
         { label: 'Calls', icon: 'phone', value: show(stats?.total_calls), sub: 'every direction' },
-        { label: 'Incoming', icon: 'arrow-in', value: show(stats?.inbound_calls), to: tabTo('in') },
+        /* inbound_calls counts answered incoming calls only (missed and voicemail have their own tiles),
+           so the label says so; the Received tab lists every incoming call. */
+        { label: 'Answered incoming', icon: 'arrow-in', value: show(stats?.inbound_calls), sub: 'missed and voicemail not included', to: tabTo('in') },
         { label: 'Outgoing', icon: 'arrow-out', value: show(stats?.outbound_calls), to: tabTo('out') },
         {
           label: 'Missed',

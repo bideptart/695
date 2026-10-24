@@ -207,17 +207,17 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
         </div>
         <div>
           <span>Calls</span>
-          <b>{mine ? fmtN(mine.calls) : usage.isPending ? '…' : '–'}</b>
+          <b>{mine ? fmtN(mine.calls) : usage.isPending ? '…' : 'Not available'}</b>
           <small>{mine ? `${fmtTalk(mine.talk)} talking` : usage.on ? (usage.isError ? 'could not be read' : '') : 'needs the calls by person report'}</small>
         </div>
         <div>
           <span>Missed</span>
-          <b className={mine && mine.missed + mine.voicemail ? 'dn' : ''}>{mine ? fmtN(mine.missed + mine.voicemail) : '–'}</b>
+          <b className={mine && mine.missed + mine.voicemail ? 'dn' : ''}>{mine ? fmtN(mine.missed + mine.voicemail) : usage.isPending ? '…' : 'Not available'}</b>
           <small>incl. voicemail</small>
         </div>
         <div>
           <span>On break</span>
-          <b>{s ? hhmm(Number(s.break_s) || 0) : '–'}</b>
+          <b>{s ? hhmm(Number(s.break_s) || 0) : summary.isPending ? '…' : 'None today'}</b>
           <small>
             {myBreaks.length} break{myBreaks.length === 1 ? '' : 's'}
             {overBreaks ? ` · ${overBreaks} over` : ''}
@@ -232,7 +232,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
         ) : null}
         <div>
           <span>Occupancy</span>
-          <b>{occ && occ.busy_s + occ.free_s > 0 ? fmtP(occ.occupancy) : '–'}</b>
+          <b>{occ && occ.busy_s + occ.free_s > 0 ? fmtP(occ.occupancy) : summary.isPending ? '…' : 'Not measured'}</b>
           <small>target {targets.occupancyTargetPct}%</small>
         </div>
       </div>
@@ -439,14 +439,15 @@ const dayLabel = (d: string) => {
   return new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
 };
 
-const CmpRow = ({ label, mine, team, fmt, better = 'up' }: { label: string; mine: number | null; team: number | null; fmt: (v: number) => string; better?: 'up' | 'down' }) => {
+/* mineFmt: the person's own figure when it is a count (whole calls), while the team average keeps its decimal. */
+const CmpRow = ({ label, mine, team, fmt, mineFmt = fmt, better = 'up' }: { label: string; mine: number | null; team: number | null; fmt: (v: number) => string; mineFmt?: (v: number) => string; better?: 'up' | 'down' }) => {
   const d = mine != null && team != null ? mine - team : null;
   const good = d == null ? null : better === 'up' ? d >= 0 : d <= 0;
   return (
     <tr>
       <td>{label}</td>
       <td className="n">
-        <b>{mine == null ? 'None' : fmt(mine)}</b>
+        <b>{mine == null ? 'None' : mineFmt(mine)}</b>
       </td>
       <td className="n">{team == null ? <span className="ab-muted">None</span> : fmt(team)}</td>
       <td className="n">
@@ -633,13 +634,13 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
               </tr>
             </thead>
             <tbody>
-              <CmpRow label="Calls answered" mine={me.answered} team={T.answered} fmt={n1} />
-              <CmpRow label="Calls made" mine={me.made} team={T.made} fmt={n1} />
+              <CmpRow label="Calls answered" mine={me.answered} team={T.answered} fmt={n1} mineFmt={fmtN} />
+              <CmpRow label="Calls made" mine={me.made} team={T.made} fmt={n1} mineFmt={fmtN} />
               <CmpRow label="Average handle time" mine={me.aht} team={T.aht} fmt={mmss} better="down" />
               <CmpRow label="Talk time" mine={me.talk} team={T.talk} fmt={hhmm} />
               <CmpRow label="Occupancy" mine={me.occ} team={T.occ} fmt={(v) => `${v.toFixed(0)}%`} />
               <CmpRow label="Productive" mine={me.prod} team={T.prod} fmt={(v) => `${v.toFixed(0)}%`} />
-              <CmpRow label="Missed calls" mine={me.missed} team={T.missed} fmt={n1} better="down" />
+              <CmpRow label="Missed calls" mine={me.missed} team={T.missed} fmt={n1} mineFmt={fmtN} better="down" />
             </tbody>
           </table>
         </div>

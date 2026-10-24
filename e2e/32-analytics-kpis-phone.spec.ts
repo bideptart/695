@@ -159,7 +159,7 @@ test('Call history: tabs carry the call totals, and the tabs without count cards
   await expect(tabs.getByRole('tab', { name: /Voicemail\s*7/ })).toBeVisible();
 
   await expect(figure(page, 'Calls')).toHaveText('128');
-  await expect(figure(page, 'Incoming')).toHaveText('64');
+  await expect(figure(page, 'Answered incoming')).toHaveText('64');
   await expect(figure(page, 'Outgoing')).toHaveText('52');
   await expect(figure(page, 'Missed')).toHaveText('12');
   await expect(figure(page, 'Voicemails')).toHaveText('7');
