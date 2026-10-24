@@ -79,3 +79,4 @@ html.ab-dx-sizing-se, html.ab-dx-sizing-se * { cursor: nwse-resize !important; u
   .ab-dx-tile { transition: none !important; }
   .ab-dx-edge::after { transition: none; }
 }
+.ab-dx-empty { margin: 0 0 8px; }

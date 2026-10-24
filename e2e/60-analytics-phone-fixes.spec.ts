@@ -490,3 +490,19 @@ test('P44 Call quality: Worst calls show when, who and which way (Call-ID only i
   const csv = readFileSync(await download.path(), 'utf8');
   expect(csv).toContain('66ac4087-461c-1240-bd93-0cc47ac36cf8');
 });
+
+/* ---------------------------------------------------------------- P50 */
+
+test('P50 A blank dashboard says it is empty until widgets are added, before and while editing', async ({ page }) => {
+  const board = { id: 'board-blank', name: 'Blank board', section: 'cc', range: 'today', widgets: [] };
+  await mockApi(page, { planFeatures: PLAN, myRecord: { settings: { analytics: { dashboards: [board] } } } });
+  await signedIn(page);
+  await page.goto('/analytics/dashboards?section=cc&d=board-blank');
+  await expect(page.getByRole('heading', { name: 'Blank board' })).toBeVisible();
+  await expect(page.getByText('This dashboard is empty until widgets are added.')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'This dashboard is empty until widgets are added.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add .* widget/ })).toBeVisible();
+  await shot(page, 'f2-p50-blank-edit');
+});
+
