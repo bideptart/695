@@ -217,6 +217,8 @@ const CompanyOverview = () => {
     select: (res: any) =>
       Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.totalRecords) || 0,
     refetchInterval: KPI_POLL,
+    /* Asked again when the tab is looked at again: the timer stops while it is hidden. */
+    refetchOnWindowFocus: true,
     enabled: phoneOn,
   });
 
@@ -632,6 +634,8 @@ const MyDay = () => {
     select: (res: any) =>
       Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.totalRecords) || 0,
     refetchInterval: KPI_POLL,
+    /* Asked again when the tab is looked at again: the timer stops while it is hidden. */
+    refetchOnWindowFocus: true,
     enabled: phoneOn,
   });
 

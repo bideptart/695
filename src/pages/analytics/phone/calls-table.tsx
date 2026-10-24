@@ -12,6 +12,7 @@ import { useAnalyticsTargets } from '../data/targets';
 import { fmtN, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { useAnalyticsRange } from '../kit/range';
+import { liveRefreshFor } from '../speed';
 import { EmptyState, Panel, Pill } from '../kit/ui';
 import CallDetails from './call-details';
 import { PersonLink, usePersonHref } from '../people/person-link';
@@ -220,6 +221,8 @@ const CallsTable = ({
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: false,
+    /* New calls arrive without a reload while the range holds today. */
+    ...liveRefreshFor(dates?.from, dates?.to),
   });
   /* A page from the other source (the capability list arrived late) is not shown. */
   const data = q.data && q.data.exact === exact ? q.data : undefined;

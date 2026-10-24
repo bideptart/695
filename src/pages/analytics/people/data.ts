@@ -9,7 +9,7 @@ import { queueKeyOf } from '@/lib/queue-service-target';
 import { getUserList, callQueueList } from '@/services/api';
 import { callsListReport, callsUsersReport, resultOf, type RangeBody } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
-import { serverReportQuery } from '../speed';
+import { liveRefreshFor, serverReportQuery } from '../speed';
 import { usePhoneDepartments } from '../phone/live-sources';
 import { todayBody, useScopedPeople, useViewerReach } from '../reach';
 import {
@@ -277,6 +277,8 @@ export const personCallsQuery = (uuid: string, body: RangeBody, pages: number, d
   queryKey: ['analyticsPersonCalls', uuid, { from: body.from, to: body.to, tz: body.tz }, pages, direction] as const,
   staleTime: 60 * 1000,
   retry: false as const,
+  /* Missed calls to return / Returned follow new calls while the range holds today. */
+  ...liveRefreshFor(body.from, body.to),
   queryFn: async () => {
     const rows: any[] = [];
     let total = 0;

@@ -179,3 +179,50 @@ test('P10 Call panel: a call inside the page’s dates keeps the page’s range'
   const link = page.getByRole('dialog').getByRole('link', { name: 'Open in Call history' });
   await expect(link).toHaveAttribute('href', /tab=out&range=30d$/);
 });
+
+/* ---------------------------------------------------------------- P11 */
+
+test('P11 Calls & numbers on Today asks for its figures again without a reload; a past range does not', async ({ page }) => {
+  const asked: any[] = [];
+  await open(page, 'ADMIN', '/analytics/phone/calls?range=today', {
+    extra: async (p, w) => {
+      await summaryRoute()(p);
+      await p.route(/\/api\/tenant\/report\/calls\/summary/, (route) => {
+        asked.push({ ...body(route), at: Date.now() });
+        return route.fallback();
+      });
+      void w;
+    },
+  });
+  await expect.poll(() => asked.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  const first = asked.length;
+  /* The 15 s timer: at least one more ask inside 25 s, with no reload. */
+  await expect.poll(() => asked.length, { timeout: 25_000, intervals: [1000] }).toBeGreaterThan(first);
+
+  await page.goto('/analytics/phone/calls?range=yesterday');
+  await expect.poll(() => asked.filter((b) => b.from === ymd(1)).length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  const past = asked.filter((b) => b.from === ymd(1)).length;
+  await page.waitForTimeout(17_000);
+  expect(asked.filter((b) => b.from === ymd(1)).length, 'a past range is not asked again on a timer').toBe(past);
+});
+
+test('P11 Call history on Today: tab counts and the list are asked again without a reload', async ({ page }) => {
+  const stats: number[] = [];
+  const lists: number[] = [];
+  await open(page, 'ADMIN', '/analytics/phone/history?range=today', {
+    extra: async (p) => {
+      await p9Routes(P9_STATS)(p);
+      await p.route(/\/api\/tenant\/report\/call-list/, (route) => {
+        const b = body(route);
+        (Number(b.limit) === 1 ? stats : lists).push(Date.now());
+        return route.fallback();
+      });
+    },
+  });
+  await expect.poll(() => stats.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => lists.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  const s0 = stats.length;
+  const l0 = lists.length;
+  await expect.poll(() => stats.length, { timeout: 25_000, intervals: [1000] }).toBeGreaterThan(s0);
+  await expect.poll(() => lists.length, { timeout: 25_000, intervals: [1000] }).toBeGreaterThan(l0);
+});

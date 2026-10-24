@@ -9,6 +9,7 @@ import { TabBar } from '../kit/ui';
 import { ReportTabsSlot, ReportTopSlot } from '@/pages/reports/reports-content-layout';
 import { ReportRangeControlContext } from '@/pages/reports/report-range';
 import { useAnalyticsRange } from '../kit/range';
+import { liveRefreshFor } from '../speed';
 import { HistoryKpis, useCallHistoryStats } from './record-kpis';
 import { useSearchParams } from 'react-router-dom';
 import CallHistory from '@/pages/reports/call-logs/call-history';
@@ -55,6 +56,7 @@ const useListTotal = (key: string, fetcher: (body: any) => Promise<any>, range: 
     },
     enabled: Boolean(range.from && range.to),
     retry: false,
+    ...liveRefreshFor(range.from, range.to),
   });
 
 const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;

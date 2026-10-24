@@ -232,6 +232,8 @@ export const useCallStats = (
       };
     },
     refetchInterval: REFRESH_MS,
+    /* The timer stops while the tab is hidden; looking at it again asks at once. */
+    refetchOnWindowFocus: true,
     enabled: Boolean(selectedRange?.from && selectedRange?.to),
   });
 

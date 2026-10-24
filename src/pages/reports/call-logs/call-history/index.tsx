@@ -26,6 +26,7 @@ import { Loader2, Merge, Sparkles } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
+import { liveRefreshFor } from '@/pages/analytics/speed';
 
 import { CALL_TYPE, FORWARD_TYPES_ARR, callStatusLabel, handleStatus, STATUS_TYPE } from '../constant';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -392,7 +393,10 @@ const CallHistory = ({
       }),
     select: (res: any) => res?.data?.data?.result?.call_stats || null,
     enabled: !tableOnly,
+    /* Counts follow new calls without a reload while the dates hold today. */
+    ...liveRefreshFor(dropdownVal?.value?.from, dropdownVal?.value?.to),
   });
+  const liveListInterval = liveRefreshFor(dropdownVal?.value?.from, dropdownVal?.value?.to).refetchInterval ?? false;
 
   const showMoreCallRows = useCallback((row: any) => row?.count > 1, []);
 
@@ -1005,6 +1009,7 @@ const CallHistory = ({
           columns,
           search,
           extraParams: tableExtraParams,
+          refetchInterval: liveListInterval,
           emptyTablePlaceholder: 'No call records found',
           descriptionEmptyTable: 'Start making or receiving calls to generate call logs.',
           tableMaxHeight,

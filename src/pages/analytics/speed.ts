@@ -144,12 +144,51 @@ export const useHoldingPreviousFigures = (client: QueryClient) => {
   return useSyncExternalStore(subscribe, snapshot, () => false);
 };
 
+/* ---------- figures that follow new calls without a reload -------------- */
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Today in the browser's zone, as the range dropdown writes dates (YYYY-MM-DD). */
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+
+/** How often a range that is only today is asked again: about as often as the call recorder writes (each minute). */
+export const TODAY_POLL_MS = 15 * 1000;
+/** A longer range that still ends today is asked again less often. */
+export const OPEN_RANGE_POLL_MS = 60 * 1000;
+
+/**
+ * The refresh rules for a figure over `from`..`to` (YYYY-MM-DD). A range that
+ * holds today keeps changing as calls are made, so it is asked again on a
+ * timer - every 15 s for Today, every minute for a longer range ending today -
+ * and when the tab is looked at again. React Query does not run the timer while
+ * the tab is hidden. A range wholly in the past is left as it is.
+ */
+export interface LiveRefresh {
+  refetchInterval?: number;
+  refetchIntervalInBackground?: boolean;
+  refetchOnWindowFocus?: boolean;
+}
+export const liveRefreshFor = (from?: string | null, to?: string | null): LiveRefresh => {
+  const today = localToday();
+  const f = String(from || '').slice(0, 10);
+  const t = String(to || '').slice(0, 10);
+  if (!f || !t || t < today || f > today) return {};
+  return {
+    refetchInterval: f === today ? TODAY_POLL_MS : OPEN_RANGE_POLL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  };
+};
+
 /** The query behind a Business Phone server report (useServerReport), so a menu link can ask for it before the page opens. */
 export const serverReportQuery = <T,>(capability: string, fetcher: (body: RangeBody) => Promise<any>, body: RangeBody) => ({
   queryKey: ['analyticsPhoneReport', capability, body] as const,
   queryFn: async () => resultOf<T>(await fetcher(body)),
   staleTime: 60 * 1000,
   retry: false as const,
+  ...liveRefreshFor(body?.from, body?.to),
 });
 
 /** The query behind a Captain report (useCaptainRangeReport), for the same reason. */

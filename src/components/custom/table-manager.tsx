@@ -61,6 +61,7 @@ function TableManager({
   initiallySelectedRows = {},
   extraParams = {},
   search = '',
+  refetchInterval = false,
   emptyAction,
   staticData,
   sortable = false,
@@ -105,6 +106,8 @@ function TableManager({
   tableRef?: any;
   extraParams?: object;
   search?: string;
+  /** Ask the list again on this timer (ms) while the tab is visible; off by default. */
+  refetchInterval?: number | false;
   loaderTableClass?: string;
   staticData?: any[];
   /** Click a column header to sort the rows shown (client-side). Off by
@@ -201,6 +204,7 @@ function TableManager({
     queryFn: ({ queryKey }) => fetcherFn(queryKey[1] || {}),
     queryKey: [`${fetcherKey}`, { ...payload }],
     refetchOnWindowFocus: false,
+    refetchInterval,
     retry: false,
     enabled: isRemoteQueryEnabled,
   });

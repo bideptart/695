@@ -18,6 +18,7 @@ import { SampleOf } from '../data/phone-data';
 import { smsDateFilter, smsDirection, smsFailed } from '../data/sms-figures';
 import { useScopedPeople } from '../reach';
 import { withRange } from './history-link';
+import { liveRefreshFor } from '../speed';
 import './kpi.css';
 
 /* The KPI rows drawn above the Business Phone record screens (Call history,
@@ -69,6 +70,7 @@ export const useCallHistoryStats = (range: ReportRange) =>
       }),
     select: (res: any) => res?.data?.data?.result?.call_stats || null,
     enabled: Boolean(range.from && range.to),
+    ...liveRefreshFor(range.from, range.to),
   });
 
 const num = (v: unknown) => Number(v) || 0;
