@@ -320,3 +320,57 @@ export function layoutFlow(flow: Flow): Record<string, { x: number; y: number }>
   }
   return pos;
 }
+
+/* A number as the list endpoint returns it (forward_call_actions is the stored
+   blob, as a JSON string or an object) -> the form the flow is drawn from.
+   Same mapping the wizard makes when it opens a number. */
+export function flowFormFromStored(did: any): FlowForm {
+  let stored: any = did?.forward_call_actions;
+  if (typeof stored === 'string') { try { stored = JSON.parse(stored); } catch { stored = null; } }
+  stored = stored && typeof stored === 'object' ? stored : {};
+  const condition = stored.condition || {};
+  const oh = condition.operational_hours || {};
+  const bh = stored.call_handling?.business_hours || {};
+  const callerId = Array.isArray(condition.caller_id) ? condition.caller_id : [];
+  return {
+    didName: did?.did_name || did?.did_number || '',
+    siteName: did?.Site?.name || '',
+    callerId: { enabled: callerId.length > 0, value: callerId },
+    operationalHours: {
+      type: oh.type || '24_hours',
+      holidays: (Array.isArray(oh.holidays) ? oh.holidays : []).map((h: any) => ({
+        title: h?.title || '', from: h?.from || '', to: h?.to || '',
+        type: { label: h?.type_label || '', value: h?.type || '' },
+        value: { label: h?.name || '', value: h?.value || '', name: h?.name || '' },
+        personal: !!h?.personal,
+      })),
+      closed_hour_action: {
+        type: { label: oh.closed_hour_action?.type_label || '', value: oh.closed_hour_action?.type || '' },
+        value: { label: oh.closed_hour_action?.value_label || '', value: oh.closed_hour_action?.value || '' },
+        personal: !!oh.closed_hour_action?.personal,
+        enabled: !!oh.closed_hour_action?.enabled,
+      },
+    },
+    businessHours: { forwardType: bh.type || '', forwardValue: { value: bh.value || '', label: bh.label || bh.name || '', name: bh.name || '' } },
+    geoRoutes: (Array.isArray(stored.geo_routes) ? stored.geo_routes : []).map((r: any) => ({ prefix: String(r?.prefix ?? ''), type: String(r?.type ?? ''), value: String(r?.value ?? ''), label: r?.label ? String(r.label) : undefined })),
+  };
+}
+
+/* One line for a list: where a number's calls go, and whether the flow is
+   finished. `state` is for a chip, `text` for the row. */
+export function flowSummary(did: any): { state: 'complete' | 'open' | 'unrouted'; text: string; openCount: number } {
+  const form = flowFormFromStored(did);
+  const open = openBranches(form);
+  const main = readSlot(form, 'open');
+  const parts: string[] = [];
+  if (form.geoRoutes?.length) parts.push(`${form.geoRoutes.length} location rule${form.geoRoutes.length > 1 ? 's' : ''}`);
+  if (main.type) parts.push(`${destLabel(main.type)}${main.type !== 'HANGUP' && (main.label || main.value) ? `: ${main.label || main.value}` : ''}`);
+  if (form.operationalHours?.type === 'weekly') {
+    const closed = readSlot(form, 'closed');
+    parts.push(`closed → ${closed.type ? destLabel(closed.type) : 'not set'}`);
+  }
+  const days = form.operationalHours?.holidays?.length || 0;
+  if (days) parts.push(`${days} custom day${days > 1 ? 's' : ''}`);
+  if (!main.type && !form.geoRoutes?.length) return { state: 'unrouted', text: 'Not routed', openCount: open.length };
+  return { state: open.length ? 'open' : 'complete', text: parts.join(' · '), openCount: open.length };
+}

@@ -158,6 +158,10 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: withAdmin(() => import('@/pages/admin-settings/numbers/number-list')),
   },
   {
+    prefix: '/admin-settings/phone/flow-builder',
+    importers: withAdmin(() => import('@/pages/admin-settings/phone-systems/flow-builder')),
+  },
+  {
     prefix: '/admin-settings/phone/ivr',
     importers: withAdmin(() => import('@/pages/admin-settings/phone-systems/ivr-menus')),
   },

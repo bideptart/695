@@ -2,7 +2,7 @@
    Bundled by tests/run-stage-d.sh; run with node --test. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addGeoRule, buildFlow, layoutFlow, openBranches, readSlot, setSlot, slotProblem, type FlowForm } from './call-flow';
+import { addGeoRule, buildFlow, flowFormFromStored, flowSummary, layoutFlow, openBranches, readSlot, setSlot, slotProblem, type FlowForm } from './call-flow';
 
 const base: FlowForm = {
   didName: '+1 (415) 555-0142',
@@ -76,4 +76,29 @@ test('a slot is finished when it has what the wizard requires', () => {
   assert.equal(slotProblem({ type: 'VOICEMAIL', value: '', label: '', personal: true }), null);
   assert.equal(slotProblem({ type: 'IVR', value: '', label: '' }), 'Pick the destination.');
   assert.equal(readSlot(base, 'closed').type, '');
+});
+
+test('a stored number is read the way the wizard reads it', () => {
+  const did = {
+    did_name: 'Sales line', Site: { name: 'Head office' },
+    forward_call_actions: JSON.stringify({
+      geo_routes: [{ prefix: '1415', type: 'EXTENSION', value: '204', label: 'Priya' }],
+      condition: { caller_id: ['1'], operational_hours: { type: 'weekly', holidays: [{ title: 'Thanksgiving', type: 'MESSAGE', type_label: 'Play an Announcement', value: 'closed.mp3', name: 'Closed' }], closed_hour_action: { type: 'VOICEMAIL', value: '201', value_label: 'Sales' } } },
+      call_handling: { business_hours: { type: 'QUEUE', value: 'q1', name: 'Front desk' } },
+    }),
+  };
+  const form = flowFormFromStored(did);
+  assert.equal(form.callerId?.enabled, true);
+  assert.equal(readSlot(form, 'open').label, 'Front desk');
+  assert.equal(readSlot(form, 'closed').value, '201');
+  assert.equal(readSlot(form, 'holiday:0').type, 'MESSAGE');
+  assert.equal(readSlot(form, 'geo:0').label, 'Priya');
+  assert.deepEqual(flowSummary(did), { state: 'complete', text: '1 location rule · Forward to Call Queue: Front desk · closed → Send to Voicemail · 1 custom day', openCount: 0 });
+});
+
+test('the list line says not routed, or how many branches are open', () => {
+  assert.deepEqual(flowSummary({ forward_call_actions: null }), { state: 'unrouted', text: 'Not routed', openCount: 1 });
+  assert.deepEqual(flowSummary({ forward_call_actions: '{bad json' }).state, 'unrouted');
+  const weeklyNoClosed = { forward_call_actions: { condition: { operational_hours: { type: 'weekly' } }, call_handling: { business_hours: { type: 'HANGUP' } } } };
+  assert.deepEqual(flowSummary(weeklyNoClosed), { state: 'open', text: 'Hangup · closed → not set', openCount: 1 });
 });

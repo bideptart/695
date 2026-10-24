@@ -386,6 +386,15 @@ export const adminSettingArr = (
           visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
         },
         {
+          /* Every number's call flow on one list, each opening the Call Flow
+             canvas of Numbers › Update Forwarding. It sits here because the
+             flow is made of the things on this menu: queues, groups, menus. */
+          title: 'Flow Builder',
+          path: '/admin-settings/phone/flow-builder',
+          icon: 'CallForwardLine',
+          visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
+        },
+        {
           /* The company's audio library: the prompts IVR menus play, the
              greetings queues and groups use, and voicemail messages. It was
              under My Account, where it read as one person's files and an admin
