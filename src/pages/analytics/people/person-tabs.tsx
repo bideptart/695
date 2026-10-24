@@ -473,7 +473,9 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
 
   const figures = useCallback(
     (id: string) => {
-      const u = usage.byUser.get(id) || null;
+      /* Once the report has answered, a teammate it has no row for made no calls: zero, as the People list counts it. */
+      const loaded = usage.on && !usage.isPending && !usage.isError;
+      const u = usage.byUser.get(id) || (loaded ? usageOf({}) : null);
       const rows = rowsBy.get(id) || [];
       const o = rows.length ? occupancyTotals(rows) : null;
       return {
@@ -487,7 +489,7 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
         o,
       };
     },
-    [usage.byUser, rowsBy],
+    [usage.on, usage.isPending, usage.isError, usage.byUser, rowsBy],
   );
 
   const me = figures(uuid);
@@ -556,6 +558,21 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
       ].filter((p) => p.value > 0)
     : [];
 
+  const signedInPanel = (
+    <Panel title="Where signed-in time went">
+      {parts.length ? (
+        <div className="ab-donut-row">
+          <Donut parts={parts} centre={hhmm(o!.signed_in_s)} sub="signed in" />
+          <Legend items={parts.map((p) => ({ label: `${p.label} ${hhmm(p.value * 60)}`, color: p.color }))} />
+        </div>
+      ) : (
+        <p className="ab-muted" style={{ margin: 0 }}>
+          Not signed in on the queues in these dates.
+        </p>
+      )}
+    </Panel>
+  );
+
   return (
     <>
       <Kpis
@@ -579,20 +596,11 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
             <LineGoal data={series} yKey="occ" label="Occupancy" goal={targets.occupancyTargetPct} more={series.some((x) => x.tocc != null) ? [{ key: 'tocc', label: 'Team average' }] : []} />
           </Panel>
         ) : (
-          <Panel title="Where signed-in time went">
-            {parts.length ? (
-              <div className="ab-donut-row">
-                <Donut parts={parts} centre={hhmm(o!.signed_in_s)} sub="signed in" />
-                <Legend items={parts.map((p) => ({ label: `${p.label} ${hhmm(p.value * 60)}`, color: p.color }))} />
-              </div>
-            ) : (
-              <p className="ab-muted" style={{ margin: 0 }}>
-                Not signed in on the queues in these dates.
-              </p>
-            )}
-          </Panel>
+          signedInPanel
         )}
       </div>
+      {/* Several days: the split of signed-in time over the whole range, under the daily lines. */}
+      {series.length > 1 ? signedInPanel : null}
       <Panel title="Compared with the team" flush>
         <div className="ab-tw">
           <table className="ab-table pp-cmp" data-testid="person-compare">
