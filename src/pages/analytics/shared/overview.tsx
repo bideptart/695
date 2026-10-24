@@ -311,10 +311,18 @@ const CompanyOverview = () => {
         }
       : { tone: 'mute', text: 'Not measured yet', rule: `Rule: today’s average call quality (${GOOD_MOS.toFixed(1)} MOS or more is on track). No call is scored yet today.` };
 
+  /* The contact-centre pill judges queues only; Workforce items have their own card. */
+  const queueCrit = queueAttention.filter((a) => a.level === 'crit').length;
   const ccTone: 'good' | 'warn' | 'crit' | null =
-    crit || slTone === 'crit' ? 'crit' : attention.length || slTone === 'warn' ? 'warn' : slTone === 'good' || attention.length === 0 ? 'good' : null;
+    queueCrit || slTone === 'crit'
+      ? 'crit'
+      : queueAttention.length || slTone === 'warn'
+        ? 'warn'
+        : slTone === 'good' || queueAttention.length === 0
+          ? 'good'
+          : null;
   const ccStatus: Status =
-    sl.percent == null && !attention.length
+    sl.percent == null && !queueAttention.length
       ? { tone: 'mute', text: 'No calls yet', rule: 'Rule: service level against each queue’s goal, plus queue alerts. No queue call yet today.' }
       : {
           tone: ccTone || 'good',
@@ -332,6 +340,17 @@ const CompanyOverview = () => {
           : { tone: 'warn', text: STATUS_WORD.warn, rule: captainRule };
 
   const slSpark = (slSeries.data?.totals?.series || []).filter((b) => b.offered > 0).map((b) => b.service_level_percent);
+  /* Abandon rate from the same queue series as the service level: queue calls only, none offered = no calls yet. */
+  const queueToday = slSeries.data?.totals?.totals;
+  const abandonValue: ReactNode = !queueUuids.length
+    ? 'No calls yet'
+    : slSeries.isPending
+      ? 'Loading'
+      : slSeries.isError || !slSeries.data
+        ? 'Not shown'
+        : queueToday && queueToday.offered > 0
+          ? fmtP(queueToday.abandon_percent, 1, 'No calls yet')
+          : 'No calls yet';
   const anyProduct = phoneOn || ccOn || captainOn || wfOn;
   const cardCount = [phoneOn, ccOn, captainOn, wfOn].filter(Boolean).length;
   const firstName = String(user?.user_info?.first_name || '').trim();
@@ -426,7 +445,7 @@ const CompanyOverview = () => {
                   value: fmtP(sl.percent, 0, 'No calls yet'),
                   tone: slTone,
                 },
-                { label: 'Abandon rate', value: fmtP(live.abandonRate, 1, 'No calls yet') },
+                { label: 'Abandon rate', value: abandonValue },
                 {
                   label: 'Waiting now',
                   value: fmtN(live.waitingCalls.length),
