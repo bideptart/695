@@ -111,6 +111,8 @@ const open = async (page: Page, path: string, { theme }: { theme?: 'light' | 'da
   });
   /* Registered after the mock, so these answer first. */
   await page.route(/\/api\/tenant\/report\/call-list/, (route) => route.fulfill(json({ rows: [], call_stats: CALL_STATS, totalItems: 0 })));
+  /* The Received tab counts the incoming list itself (P9, 24 Oct 2026). */
+  await page.route(/\/api\/tenant\/report\/inbound-calls/, (route) => route.fulfill(json({ totalItems: CALL_STATS.inbound_calls, data: { data: [], call_stats: CALL_STATS } })));
   await page.route(/\/api\/v1\/sms\/logs/, (route) => route.fulfill(json({ rows: SMS_ROWS, totalItems: SMS_ROWS.length })));
   await page.route(/\/api\/park\/report/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PARK_REPORT) }),

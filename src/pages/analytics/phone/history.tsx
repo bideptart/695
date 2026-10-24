@@ -1,5 +1,8 @@
 import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { callInboundList, localCallList } from '@/services/api';
+import type { ReportRange } from '@/pages/reports/report-range';
 import { passesFeatureGate } from '@/lib/feature-gate';
 import { useAnalyticsAccess } from '../access';
 import { TabBar } from '../kit/ui';
@@ -26,6 +29,35 @@ const TABS = ['all', 'in', 'out', 'missed', 'internal', 'voicemail'] as const;
 /* Tabs whose screen has no count cards of its own. Internal is left out: the
    call totals do not count internal calls. */
 const KPI_TABS = new Set(['out', 'voicemail', 'rec']);
+
+/**
+ * How many rows a tab's own list holds for the dates, from the list itself
+ * (one row asked for, the server's total read). Received and Internal count
+ * this way: the call totals' inbound_calls is answered incoming calls only,
+ * while Received lists every incoming call, and the totals leave internal
+ * calls out. The same request shape the tab's screen sends, so the number on
+ * the tab is the number of rows under it.
+ */
+const useListTotal = (key: string, fetcher: (body: any) => Promise<any>, range: ReportRange, extra: Record<string, unknown> = {}) =>
+  useQuery({
+    queryKey: ['callHistoryTabTotal', key, range.from, range.to, range.timezone],
+    queryFn: () =>
+      fetcher({
+        page: 1,
+        limit: 1,
+        ...extra,
+        filter_date: { from: range.from, to: range.to, timezone: range.timezone },
+      }),
+    select: (res: any) => {
+      const result = res?.data?.data?.result;
+      const total = result?.totalItems ?? result?.total;
+      return total === undefined || total === null ? undefined : Number(total) || 0;
+    },
+    enabled: Boolean(range.from && range.to),
+    retry: false,
+  });
+
+const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const PhoneHistoryPage = () => {
   const { features, companyFeatures, IS_ADMIN } = useCompanyFeatures();
   const { isAgent } = useAnalyticsAccess();
@@ -49,13 +81,15 @@ const PhoneHistoryPage = () => {
     const v = stats.data?.[key];
     return v === undefined || v === null ? undefined : Number(v) || 0;
   };
+  const receivedTotal = useListTotal('in', callInboundList, pageRange.value, { filter: [], timezone: BROWSER_ZONE });
+  const internalTotal = useListTotal('internal', localCallList, pageRange.value);
 
   const tabs: { key: string; label: string; count?: number; hint?: string }[] = [
     { key: 'all', label: isAgent ? 'All my calls' : 'All calls', count: count('total_calls') },
-    { key: 'in', label: 'Received', count: count('inbound_calls'), hint: 'Calls from outside numbers' },
+    { key: 'in', label: 'Received', count: receivedTotal.data, hint: 'Calls from outside numbers' },
     { key: 'out', label: 'Made', count: count('outbound_calls'), hint: 'Calls to outside numbers' },
     { key: 'missed', label: 'Missed', count: count('missed_calls') },
-    { key: 'internal', label: 'Internal', hint: 'Calls between two extensions of your company (extension to extension)' },
+    { key: 'internal', label: 'Internal', count: internalTotal.data, hint: 'Calls between two extensions of your company (extension to extension)' },
     { key: 'voicemail', label: 'Voicemail', count: count('voicemail') },
   ];
   if (canListen) tabs.push({ key: 'rec', label: 'Recordings' });

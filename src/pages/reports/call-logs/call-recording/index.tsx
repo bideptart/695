@@ -23,7 +23,7 @@ import { useQueries } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 
-import { CALL_TYPE, FORWARD_TYPES_ARR, handleStatus, STATUS_TYPE } from '../constant';
+import { CALL_TYPE, FORWARD_TYPES_ARR, callStatusLabel, handleStatus, STATUS_TYPE } from '../constant';
 import SideDrawer from '@/components/custom/side-drawer';
 import IVRDetailsView from '@/components/activity-list/side-drawers/ivr-details-view';
 import DepartmentDetailsView from '@/components/activity-list/side-drawers/department-details-view';
@@ -335,10 +335,7 @@ const CallRecording = () => {
       header: 'Status',
       cell: ({ row }: any) => {
         const data = row?.original;
-        const status =
-          data?.status === 'SUCCESS'
-            ? 'answered'
-            : data?.status?.toLowerCase()?.replaceAll('_', ' ') || '---';
+        const status = callStatusLabel(data);
         return <span className={`text capitalize ${handleStatus(status)}`}>{status}</span>;
       },
     },
