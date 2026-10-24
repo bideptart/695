@@ -53,3 +53,17 @@ export const minuteOf = (at: number | string | null | undefined, tz: string): nu
 /** "YYYY-MM-DD" in a zone. */
 export const dateOf = (at: number | string, tz: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(typeof at === 'number' ? at : String(at)));
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** When a state began: "17:16" today, "11 Sep, 17:16" on an earlier day (both in the zone given). */
+export const sinceText = (at: number | string | null | undefined, tz?: string, now: number = Date.now()) => {
+  const time = clockOf(at, tz);
+  if (!time) return '';
+  const zone = tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const day = dateOf(at as number | string, zone);
+  if (day === dateOf(now, zone)) return time;
+  const [y, m, d] = day.split('-').map(Number);
+  const thisYear = dateOf(now, zone).slice(0, 4) === String(y);
+  return `${d} ${MONTHS[m - 1]}${thisYear ? '' : ` ${y}`}, ${time}`;
+};

@@ -19,7 +19,7 @@ import { useWfBreaks, useWfSummary } from '../workforce/data';
 import { BUCKET_LABEL } from '@/lib/workforce-analytics';
 import { ahtOf, queueIdOf, todayBody, useCallsUsers, usageOf, usePersonCallRows, type Usage } from './data';
 import { MonitorButtons, type PersonCtx } from './person-ctx';
-import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf } from './parts';
+import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf, sinceText } from './parts';
 import { MissedToReturn, MonitoredBy } from './person-tabs-extra';
 import { useCallsRings, type RingRow } from '../data/gap-reports';
 
@@ -317,7 +317,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
               <dt>Duty now</dt>
               <dd>
                 <DutyNow duty={duty} onCall={Boolean(now.call)} />
-                {dutySince ? <span className="ab-muted ab-small">since {clockOf(dutySince, tz)}</span> : null}
+                {dutySince ? <span className="ab-muted ab-small">since {sinceText(dutySince, tz)}</span> : null}
               </dd>
             </div>
             {wfOn && rta ? (
