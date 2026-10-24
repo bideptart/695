@@ -133,9 +133,9 @@ const PeopleList = () => {
     const val: Record<SortKey, (r: PersonRow) => number | string> = {
       status: (r) => STATE_ORDER.indexOf(r.now.key),
       name: (r) => r.name.toLowerCase(),
-      calls: (r) => -(r.usage?.calls ?? -1),
-      missed: (r) => -(r.usage?.missed ?? -1),
-      occ: (r) => -(r.occupancy ?? -1),
+      calls: (r) => r.usage?.calls ?? -1,
+      missed: (r) => r.usage?.missed ?? -1,
+      occ: (r) => r.occupancy ?? -1,
       adh: (r) => (r.adherence == null ? 999 : r.adherence),
     };
     return rows
@@ -189,8 +189,18 @@ const PeopleList = () => {
   const capped = roster.data && roster.data.total > roster.data.rows.length;
   const rtaOpen = levelOf(ITEM_BY_ID['wf-rta']) !== 'none';
 
+  /* The arrow is the order the rows are in: ↑ lowest (or A) first, ↓ highest first.
+     A count opens highest first, a name or status A to Z. */
+  const FIRST_DOWN: SortKey[] = ['calls', 'missed', 'occ'];
+  const orderWords = (k: SortKey, d: 1 | -1) =>
+    k === 'name' ? (d === 1 ? 'A to Z' : 'Z to A') : k === 'status' ? (d === 1 ? 'in status order' : 'in reverse status order') : d === 1 ? 'lowest first' : 'highest first';
   const sorter = (k: SortKey, label: string) => (
-    <button type="button" onClick={() => setSort((s) => ({ k, d: s.k === k ? (s.d === 1 ? -1 : 1) : 1 }))} aria-label={`Sort by ${label}`}>
+    <button
+      type="button"
+      onClick={() => setSort((s) => ({ k, d: s.k === k ? (s.d === 1 ? -1 : 1) : FIRST_DOWN.includes(k) ? -1 : 1 }))}
+      aria-label={`Sort by ${label}`}
+      title={sort.k === k ? `Sorted ${orderWords(k, sort.d)}` : `Sort by ${label}`}
+    >
       {label}
       {sort.k === k ? (sort.d === 1 ? ' ↑' : ' ↓') : ''}
     </button>
