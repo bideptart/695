@@ -2,7 +2,7 @@ import moment from 'moment';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useAnalyticsAccess } from '../access';
 import { StackBars } from '../kit/charts';
-import { fmtN, fmtP, pct } from '../kit/format';
+import { fmtN, ofShare, pct } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, Meter, PageHead, Panel } from '../kit/ui';
 import { usePeopleNames } from '../data/phone-data';
 import { Loading, ReportUnreachable, SettingsLink, sinceLabel, useCaptainReport } from '../data/captain-data';
@@ -97,7 +97,7 @@ const AiCopilotPage = () => {
               label: 'Marked helpful',
               icon: 'check',
               value: fmtN(cards.up),
-              sub: ranged(range, `${fmtP(pct(cards.up, cards.shown), 0, 'none shown')} of shown, ${fmtN(cards.down)} not helpful`),
+              sub: ranged(range, `${ofShare(cards.up, cards.shown, 'of shown', 'none shown yet')}, ${fmtN(cards.down)} not helpful`),
             },
             { label: 'Rewrites', icon: 'note', value: fmtN(reqOf('rewrite')), sub: ranged(range, 'replies rewritten') },
             { label: 'Questions asked', icon: 'chat', value: fmtN(reqOf('ask', 'chat_ask', 'chat')), sub: ranged(range, 'on calls and in Messenger') },
@@ -105,7 +105,7 @@ const AiCopilotPage = () => {
               label: 'Copilot requests',
               icon: 'brain',
               value: fmtN(requests),
-              sub: ranged(range, `${fmtP(pct(d.succeeded ?? 0, requests), 0, 'none')} answered, ${fmtN(d.failed)} failed`),
+              sub: ranged(range, `${ofShare(d.succeeded ?? 0, requests, 'answered', 'no requests')}, ${fmtN(d.failed)} failed`),
               spark: sparkOf(days.map((x) => x.requests)),
             },
           ]}

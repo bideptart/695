@@ -14,6 +14,12 @@ assert.equal(f.fmtPhone(''), '');
 assert.equal(f.fmtPhone(null), '');
 assert.equal(f.fmtPhone('anonymous'), 'anonymous');
 
+/* P5: a share as a whole phrase, never "none shown of shown". */
+assert.equal(f.ofShare(0, 0, 'of shown', 'none shown yet'), 'none shown yet');
+assert.equal(f.ofShare(2, 5, 'of shown', 'none shown yet'), '40% of shown');
+assert.equal(f.ofShare(0, 3, 'of calls', 'no calls'), '0% of calls');
+assert.equal(f.ofShare(null, undefined, 'answered', 'no requests'), 'no requests');
+
 /* P4: chart axis steps are round, unique and whole for counts. */
 const s = require('./analytics-kit-scale.build.cjs');
 const unique = (a) => new Set(a).size === a.length;

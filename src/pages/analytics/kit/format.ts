@@ -53,3 +53,9 @@ export const fmtPhone = (v: unknown): string => {
   if (/^\+\d+$/.test(bare)) return text;
   return /^\d{10,}$/.test(bare) ? `+${bare}` : text;
 };
+
+/** A share as a whole phrase for a tile's sub-line: "40% of shown" when there
+    is something to share out, otherwise the sentence for none ("none shown
+    yet"), so a zero never reads "none shown of shown". */
+export const ofShare = (part: number | null | undefined, whole: number | null | undefined, tail: string, none: string, digits = 0) =>
+  Number(whole) > 0 ? `${fmtP(pct(Number(part) || 0, Number(whole)), digits)} ${tail}` : none;

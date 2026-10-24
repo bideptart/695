@@ -29,7 +29,7 @@ import { serverReportQuery } from '../speed';
 import { smsDateFilter, smsDirection, smsFailed, smsTime } from '../data/sms-figures';
 import { useAnalyticsTargets } from '../data/targets';
 import { StackBars } from '../kit/charts';
-import { fmtN, fmtP, hhmm, mmss, pct } from '../kit/format';
+import { fmtN, fmtP, hhmm, mmss, ofShare, pct } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Panel, Pill, SampleNote, SkelBlock } from '../kit/ui';
 import { ITEM_BY_ID } from '../nav';
@@ -866,7 +866,7 @@ export const CaptainTab = ({ ctx }: { ctx: PersonCtx }) => {
         items={[
           { label: 'Copilot requests', icon: 'brain', value: fmtN(p?.requests || 0), sub: `${fmtN(p?.failed || 0)} failed` },
           { label: 'Cards shown', icon: 'spark', value: fmtN(p?.cards_shown || 0), sub: 'live suggestions on calls' },
-          { label: 'Marked helpful', icon: 'check', value: fmtN(p?.cards_up || 0), sub: `${fmtP(pct(p?.cards_up || 0, p?.cards_shown || 0), 0, 'none shown')} of shown` },
+          { label: 'Marked helpful', icon: 'check', value: fmtN(p?.cards_up || 0), sub: ofShare(p?.cards_up || 0, p?.cards_shown || 0, 'of shown', 'none shown yet') },
           { label: 'Rewrites', icon: 'note', value: fmtN(p?.by_action?.rewrite || 0) },
           { label: 'Questions asked', icon: 'chat', value: fmtN(ask), sub: 'on calls and in Messenger' },
           { label: 'Last used', icon: 'clock', value: p?.last_at ? moment(p.last_at).format('D MMM, HH:mm') : 'Not in these dates' },
@@ -965,6 +965,8 @@ export const MeetingsTab = ({ ctx }: { ctx: PersonCtx }) => {
   }, [listed, rows, ctx.range.value.from, ctx.range.value.to]);
   const recorded = listed ? rows.filter((r) => Boolean(Number(r.recorded) || r.recorded === true)).length : Number(host?.recorded) || 0;
   const people = listed ? rows.reduce((s, r) => s + (Number(r.participants) || 0), 0) : Number(host?.participants) || 0;
+  /* A head count the server sent (or no meetings at all, which is 0); older servers send no participants. */
+  const peopleCounted = listed ? !rows.length || rows.some((r) => r.participants != null) : !host || host.participants != null;
   useExportRows(
     own ? 'my-meetings' : 'person-meetings',
     listed ? ['Started', 'Title', 'Minutes', 'Participants', 'Recorded'] : ['Hosted', 'Minutes', 'Recorded'],
@@ -984,7 +986,7 @@ export const MeetingsTab = ({ ctx }: { ctx: PersonCtx }) => {
         items={[
           { label: 'Hosted', icon: 'video', value: fmtN(host?.meetings ?? rows.length), sub: 'meetings they hosted' },
           { label: 'Meeting time', icon: 'clock', value: hhmm((Number(host?.minutes) || 0) * 60), sub: 'in meetings they hosted' },
-          { label: 'Participants', icon: 'users', value: people ? fmtN(people) : 'Not counted', sub: people && (host?.meetings || rows.length) ? `${(people / (host?.meetings || rows.length)).toFixed(1)} a meeting` : '' },
+          { label: 'Participants', icon: 'users', value: peopleCounted ? fmtN(people) : 'Not counted', sub: people && (host?.meetings || rows.length) ? `${(people / (host?.meetings || rows.length)).toFixed(1)} a meeting` : '' },
           { label: 'Recorded', icon: 'rec', value: fmtN(recorded) },
         ]}
       />
