@@ -1,7 +1,6 @@
 import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { SocketEvents } from '@/context/socket-events-context';
 import { UsersDirectoryContext } from '@/context/users-directory-context';
 import { useViewerReach } from '../reach';
@@ -27,7 +26,7 @@ import {
 import { filterInboxApiConversations } from '@/services/api/inbox-api';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
-import { RANGE_TYPES } from '../kit/range';
+import { RANGE_TYPES, analyticsDates } from '../kit/range';
 import { fmtN, fmtP, fmtPhone, mmss } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { FigureOrSkel, Pill, SampleNote, SkelBlock, Spark, isLoadingWord } from '../kit/ui';
@@ -132,7 +131,7 @@ const reportState = (r: { ready: boolean; on: boolean; capsFailed: boolean; isPe
 /* ---------- the data a dashboard loads, once, for all its widgets ---------- */
 
 export const useDashData = (rangeKey: string, need: (id: string) => boolean) => {
-  const range = useMemo(() => handleDate(RANGE_TYPES[rangeKey] || 'Today'), [rangeKey]);
+  const range = useMemo(() => analyticsDates(RANGE_TYPES[rangeKey] || 'Today'), [rangeKey]);
   const short = rangeKey === 'today' || rangeKey === 'yesterday';
   const gran = short ? 'hour' : 'day';
   const caps = useAnalyticsCapabilities();

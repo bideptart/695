@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { handleDate } from '@/components/custom/date-dropdown/constant';
+import { analyticsDates } from '../kit/range';
 import { monitorActionLabel, sessionSeconds, useMonitorSessions } from '../data/gap-reports';
 import { fmtN, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
@@ -36,7 +36,7 @@ type Win = keyof typeof WINDOWS;
 const ServerSessions = () => {
   const [win, setWin] = useState<Win>('today');
   const body = useMemo(() => {
-    const v = handleDate(win === 'today' ? 'Today' : 'Last 7 Days');
+    const v = analyticsDates(win === 'today' ? 'Today' : 'Last 7 Days');
     return { from: v.from, to: v.to, tz: v.timezone };
   }, [win]);
   const s = useMonitorSessions(body);
