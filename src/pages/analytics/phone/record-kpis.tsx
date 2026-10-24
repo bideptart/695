@@ -154,9 +154,13 @@ export const SmsKpis = ({ range }: { range: ReportRange }) => {
           sub: 'not delivered',
           tone: counts.failed ? 'warn' : '',
         },
-        ...(counts.costed
-          ? [{ label: 'Cost', icon: 'trend' as const, value: counts.cost.toFixed(2), sub: 'as each message was charged' }]
-          : []),
+        /* Always shown: with nothing charged it reads 0.00, and when the messages carry no charge at all it says so. */
+        {
+          label: 'Cost',
+          icon: 'trend' as const,
+          value: isPending ? LOADING : isError ? 'Not available' : counts.costed ? counts.cost.toFixed(2) : (data?.rows.length || 0) ? 'Not measured' : '0.00',
+          sub: counts.costed ? 'as each message was charged' : (data?.rows.length || 0) ? 'the messages carry no charge' : 'nothing charged in these dates',
+        },
       ]}
       note={sampled && data ? <SampleOf shown={data.rows.length} total={data.total} what="text messages" /> : undefined}
     />
