@@ -3,6 +3,7 @@ import { normalizeCallNumber } from '@/lib/call-number';
 import { getUserNameByExtension } from '@/lib/extension-utility';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { callTalkSeconds, callWaitSeconds, isMissedCall, isQueueCall } from '@/hooks/use-call-stats';
+import { fmtPhone } from '../kit/format';
 
 /* What one call looks like in Analytics › Calls & numbers, whichever list it
    came from: the call list and the internal call list (today's sources, field
@@ -254,9 +255,10 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
 
 export const Who = ({ p, none = 'Not recorded' }: { p: Party; none?: string }) => {
   const extText = p.ext ? `Ext ${p.ext}` : '';
-  const main = p.name || p.number || extText;
+  const number = fmtPhone(p.number);
+  const main = p.name || number || extText;
   if (!main) return <span className="ab-muted">{none}</span>;
-  const sub = [p.ext && main !== extText ? extText : '', p.number && main !== p.number ? p.number : ''].filter(Boolean).join(' · ');
+  const sub = [p.ext && main !== extText ? extText : '', number && main !== number ? number : ''].filter(Boolean).join(' · ');
   return (
     <div className="ab-ct-who">
       <span title={[main, sub].filter(Boolean).join(' · ')}>{main}</span>
@@ -265,7 +267,7 @@ export const Who = ({ p, none = 'Not recorded' }: { p: Party; none?: string }) =
   );
 };
 
-export const partyText = (p: Party) => [p.name, p.ext ? `Ext ${p.ext}` : '', p.number].filter(Boolean).join(' ');
+export const partyText = (p: Party) => [p.name, p.ext ? `Ext ${p.ext}` : '', fmtPhone(p.number)].filter(Boolean).join(' ');
 
 /** Where Call history lists a call of this kind. */
 export const historyTabFor = (d: Dir) =>

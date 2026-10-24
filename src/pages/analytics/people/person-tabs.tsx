@@ -7,7 +7,7 @@ import { datesBetween, hm, occupancyTotals, type SummaryRowLike } from '@/lib/wo
 import { useAnalyticsCapabilities } from '../capabilities';
 import { useAnalyticsTargets } from '../data/targets';
 import { Donut, HBars, LineGoal, SERIES } from '../kit/charts';
-import { fmtN, fmtP, hhmm, mmss, pct } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, hhmm, mmss, pct } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, Legend, Meter, Panel, Pill, SampleNote, SkelBlock, Timer } from '../kit/ui';
 import CallDetails from '../phone/call-details';
@@ -25,7 +25,7 @@ import { useCallsRings, type RingRow } from '../data/gap-reports';
 
 /* Today, Calls, Performance and Queues of a person's page. */
 
-const sideName = (s: any) => String(s?.name || '').trim() || String(s?.number || s?.extension || '').trim() || 'an unknown number';
+const sideName = (s: any) => String(s?.name || '').trim() || fmtPhone(s?.number) || String(s?.extension || '').trim() || 'an unknown number';
 
 /** One line per call, in the words of the prototype's events list. */
 const callEvent = (r: any, ext: string) => {

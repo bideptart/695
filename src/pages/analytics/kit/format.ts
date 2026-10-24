@@ -42,3 +42,14 @@ export const money = (v: number | null | undefined, currency = 'USD') => {
     return (Number(v) || 0).toFixed(2);
   }
 };
+
+/** A phone number as the Number column prints it: 10 or more digits gain a
+    "+" (the call log stores 13159616248), an existing "+" is kept, and an
+    extension, a short code or anything that is not all digits is left as it is. */
+export const fmtPhone = (v: unknown): string => {
+  const text = String(v ?? '').trim();
+  if (!text) return '';
+  const bare = text.replace(/[\s().-]/g, '');
+  if (/^\+\d+$/.test(bare)) return text;
+  return /^\d{10,}$/.test(bare) ? `+${bare}` : text;
+};

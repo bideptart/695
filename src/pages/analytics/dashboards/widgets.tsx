@@ -9,6 +9,7 @@ import { callHandleSeconds, callTalkSeconds, isInboundCall, isMissedCall, useCal
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { formatMoney } from '@/lib/billing-money';
+import { normalizeCallNumber } from '@/lib/call-number';
 import { readQualityFigures } from '@/lib/call-quality';
 import { bucketLabel, type QueueSeriesResponse } from '@/lib/queue-series';
 import { buildAgentRows, AGENT_STATES, normalizePresenceStatus } from '@/pages/performance/agent-rows';
@@ -27,7 +28,7 @@ import { filterInboxApiConversations } from '@/services/api/inbox-api';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { RANGE_TYPES } from '../kit/range';
-import { fmtN, fmtP, mmss } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, mmss } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { FigureOrSkel, Pill, SampleNote, SkelBlock, Spark, isLoadingWord } from '../kit/ui';
 import { useMe } from '../data/phone-data';
@@ -662,7 +663,7 @@ export const WIDGETS: WidgetDef[] = [
             </thead>
             <tbody>
               {list.map((r: any, i: number) => {
-                const number = String(r.display_caller_number || r.caller_id_number || '');
+                const number = fmtPhone(normalizeCallNumber(r.display_caller_number || r.caller_id_number || ''));
                 const vm = Boolean(Number(r.is_voicemail));
                 return (
                   <tr key={`${r.id ?? i}-${r.start_stamp}`}>

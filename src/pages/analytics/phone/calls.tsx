@@ -8,7 +8,7 @@ import { callsDidsReport, callsRepeatCallersReport, callsSummaryReport } from '@
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { Donut, HBars, Heatmap, StackBars } from '../kit/charts';
-import { fmtN, fmtP, pct } from '../kit/format';
+import { fmtN, fmtP, fmtPhone, pct } from '../kit/format';
 import { useAnalyticsRange, useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, Legend, PageHead, Panel, TabBar } from '../kit/ui';
 import {
@@ -270,7 +270,7 @@ const RepeatServer = () => {
   useExportRows(
     'repeat-callers',
     ['Number', 'Name', 'Calls', 'Queues', 'Last outcome', 'Last call'],
-    data ? (data.rows || []).map((r) => [r.number, r.name || '', r.calls, (r.queues || []).join('; '), r.last_status || '', r.last_at || '']) : null,
+    data ? (data.rows || []).map((r) => [fmtPhone(r.number), r.name || '', r.calls, (r.queues || []).join('; '), r.last_status || '', r.last_at || '']) : null,
   );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
@@ -299,8 +299,8 @@ const RepeatServer = () => {
               {rows.map((r) => (
                 <tr key={r.number}>
                   <td>
-                    <b>{r.name || r.number}</b>
-                    {r.name ? <div className="ab-small ab-muted">{r.number}</div> : null}
+                    <b>{r.name || fmtPhone(r.number)}</b>
+                    {r.name ? <div className="ab-small ab-muted">{fmtPhone(r.number)}</div> : null}
                   </td>
                   <td className="n">{fmtN(r.calls)}</td>
                   <td>{(r.queues || []).join(', ') || 'No queue'}</td>
