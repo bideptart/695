@@ -527,6 +527,7 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
               ]}
               height={170}
               format={(v) => `${v.toFixed(1)} h`}
+              whole={false}
             />
           ) : (
             <p className="ab-muted" style={{ margin: 0 }}>

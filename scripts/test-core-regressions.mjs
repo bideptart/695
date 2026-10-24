@@ -363,6 +363,10 @@ try {
     'src/pages/analytics/kit/format.ts', '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
     '--alias:@=./src', `--outfile=${join(tests, 'analytics-kit-format.build.cjs')}`,
   ]);
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/pages/analytics/kit/scale.ts', '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+    `--outfile=${join(tests, 'analytics-kit-scale.build.cjs')}`,
+  ]);
   copyFileSync(join(root, 'tests', 'analytics-kit-test.cjs'), join(tests, 'analytics-kit-test.cjs'));
   run(process.execPath, [join(tests, 'analytics-kit-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');

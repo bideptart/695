@@ -14,4 +14,30 @@ assert.equal(f.fmtPhone(''), '');
 assert.equal(f.fmtPhone(null), '');
 assert.equal(f.fmtPhone('anonymous'), 'anonymous');
 
+/* P4: chart axis steps are round, unique and whole for counts. */
+const s = require('./analytics-kit-scale.build.cjs');
+const unique = (a) => new Set(a).size === a.length;
+assert.deepEqual(s.axisTicks(0), [0, 1]);
+assert.deepEqual(s.axisTicks(1), [0, 1]);
+assert.deepEqual(s.axisTicks(2), [0, 1, 2]);
+assert.deepEqual(s.axisTicks(3), [0, 1, 2, 3]);
+assert.deepEqual(s.axisTicks(6), [0, 2, 4, 6]);
+assert.deepEqual(s.axisTicks(7), [0, 2, 4, 6, 8]);
+assert.deepEqual(s.axisTicks(10), [0, 2, 4, 6, 8, 10]);
+assert.deepEqual(s.axisTicks(23), [0, 5, 10, 15, 20, 25]);
+assert.deepEqual(s.axisTicks(1500), [0, 500, 1000, 1500]);
+assert.deepEqual(s.axisTicks(100), [0, 20, 40, 60, 80, 100]);
+for (let peak = 0; peak <= 2000; peak += 1) {
+  const t = s.axisTicks(peak);
+  assert.ok(t.every(Number.isInteger), `whole ticks for ${peak}`);
+  assert.ok(t[t.length - 1] >= peak && t.length <= 6 && unique(t), `ticks for ${peak}: ${t}`);
+}
+const gbp = (v) => `£${v.toFixed(2)}`;
+assert.deepEqual(s.axisTicks(0.4, { whole: false, format: gbp }), [0, 0.1, 0.2, 0.3, 0.4]);
+const tiny = s.axisTicks(0.004, { whole: false, format: gbp });
+assert.ok(unique(tiny.map(gbp)), `unique money labels ${tiny}`);
+const tenth = (v) => v.toFixed(1);
+assert.ok(unique(s.axisTicks(0.13, { whole: false, format: tenth }).map(tenth)));
+assert.deepEqual(s.axisTicks(6, { lo: 0, whole: true }), [0, 2, 4, 6]);
+
 console.log('analytics kit formats: ok');
