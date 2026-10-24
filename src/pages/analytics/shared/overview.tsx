@@ -14,7 +14,8 @@ import { buildAttentionItems, type AttentionItem } from '@/pages/dashboard/home/
 import { fetchPhone, getCallQueueInvolvements } from '@/services/api';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { readQualityFigures } from '@/lib/call-quality';
-import { callsQualityReport, resultOf, type RangeBody } from '@/services/api/analytics-api';
+import { callsQualityReport, callsSummaryReport, resultOf, type RangeBody } from '@/services/api/analytics-api';
+import { serverReportQuery } from '../speed';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { ANALYTICS_ITEMS, ITEM_BY_ID, PRODUCTS, itemForPath, type ProductKey } from '../nav';
@@ -148,8 +149,35 @@ const OverviewPage = () => {
 
 /* ---------- admins, location and group managers ---------- */
 
+/* Today's calls for a viewer below the whole company: the reach-cut calls
+   summary report (as Calls & numbers reads it). The call log is cut by the
+   role's call report setting instead, so a group or own-reach viewer whose
+   role may read every call would see the company's figures. */
+const useReachCallsToday = (enabled: boolean) => {
+  const body: RangeBody = { from: TODAY.from, to: TODAY.to, tz: TODAY.timezone, interval: 'hour' };
+  const q = useQuery({
+    ...serverReportQuery<any>('calls-summary', callsSummaryReport, body),
+    enabled,
+    refetchInterval: KPI_POLL,
+  });
+  const t = q.data?.totals;
+  if (!enabled) return null;
+  if (q.isPending) return { state: 'loading' as const };
+  if (q.isError || !t) return { state: 'failed' as const };
+  const n = (v: unknown) => Number(v) || 0;
+  const perHour = (Array.isArray(q.data?.buckets) ? q.data.buckets : []).map((b: any) => n(b?.in) + n(b?.out) + n(b?.internal));
+  const lo = perHour.findIndex((v: number) => v > 0);
+  const hi = perHour.length - 1 - [...perHour].reverse().findIndex((v: number) => v > 0);
+  return {
+    state: 'ready' as const,
+    calls: n(t.calls),
+    missed: n(t.missed) + n(t.abandoned),
+    spark: lo < 0 ? [] : perHour.slice(lo, hi + 1),
+  };
+};
+
 const CompanyOverview = () => {
-  const { productOn, levelOf } = useAnalyticsAccess();
+  const { productOn, levelOf, reach } = useAnalyticsAccess();
   const caps = useAnalyticsCapabilities();
   const { user } = useUser();
   const firstPage = useFirstPage();
@@ -170,6 +198,10 @@ const CompanyOverview = () => {
   /* Both hooks share their cache with Home and Performance, so opening
      Overview after them costs no extra request. */
   const calls = useCallStats(TODAY);
+  /* Below the whole company the card counts the reach, not the role's call report setting. */
+  const reachCut = phoneOn && reach !== 'company';
+  const reachCalls = useReachCallsToday(reachCut && caps.has('calls-summary'));
+  const reachWait = reachCut && !caps.ready;
   const live = useLiveContactCentre(TODAY, { enabled: ccOn });
   const { data: voicemails } = useQuery({
     queryKey: ['analyticsOverviewVoicemails', TODAY.from, TODAY.to],
@@ -345,8 +377,19 @@ const CompanyOverview = () => {
               reportsTo={firstPage('phone')}
               status={phoneStatus}
               figs={[
-                { label: 'Calls today', value: fmtN(calls.totalCalls) },
-                { label: 'Missed', value: fmtN(calls.missedCalls), tone: calls.missedCalls > 0 ? 'warn' : undefined },
+                reachCalls || reachWait
+                  ? {
+                      label: 'Calls today',
+                      value: reachCalls?.state === 'ready' ? fmtN(reachCalls.calls) : reachCalls?.state === 'failed' ? 'Not shown' : 'Loading',
+                    }
+                  : { label: 'Calls today', value: fmtN(calls.totalCalls) },
+                reachCalls || reachWait
+                  ? {
+                      label: 'Missed',
+                      value: reachCalls?.state === 'ready' ? fmtN(reachCalls.missed) : reachCalls?.state === 'failed' ? 'Not shown' : 'Loading',
+                      tone: reachCalls?.state === 'ready' && reachCalls.missed > 0 ? 'warn' : undefined,
+                    }
+                  : { label: 'Missed', value: fmtN(calls.missedCalls), tone: calls.missedCalls > 0 ? 'warn' : undefined },
                 qualityOn
                   ? {
                       label: 'Call quality',
@@ -355,11 +398,21 @@ const CompanyOverview = () => {
                     }
                   : { label: 'Voicemails', value: voicemails === undefined ? 'Loading' : fmtN(voicemails) },
               ]}
-              spark={{
-                values: perBucket(calls.rows, true),
-                label: calls.isQueueBreakdownSampled ? `Calls by hour today, latest ${fmtN(calls.sampledRowCount)}` : 'Calls by hour today',
-              }}
-              note={calls.isPending ? 'Loading today’s calls' : undefined}
+              spark={
+                reachCalls || reachWait
+                  ? { values: reachCalls?.state === 'ready' ? reachCalls.spark : [], label: 'Calls by hour today' }
+                  : {
+                      values: perBucket(calls.rows, true),
+                      label: calls.isQueueBreakdownSampled ? `Calls by hour today, latest ${fmtN(calls.sampledRowCount)}` : 'Calls by hour today',
+                    }
+              }
+              note={
+                reachCalls?.state === 'failed'
+                  ? 'The calls report did not answer, so today’s calls in your scope are not shown.'
+                  : !reachCalls && !reachWait && calls.isPending
+                    ? 'Loading today’s calls'
+                    : undefined
+              }
             />
           ) : null}
           {ccOn ? (
