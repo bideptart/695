@@ -45,7 +45,7 @@ export const personName = (row: any, users: DirectoryUser[] = []): string => {
   const match = uuid ? users.find((u) => text(u?.uuid) === uuid || text(u?.user_uuid) === uuid) : undefined;
   const fromDirectory = directoryName(match);
   if (fromDirectory) return fromDirectory;
-  return extension || fromServer || uuid || '—';
+  return extension || fromServer || uuid || 'Unknown';
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -54,7 +54,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
    parts rather than a locale's short month: ICU builds differ ("Sep" in one
    browser, "Sept" in another) and a report should read the same everywhere. */
 export const localTime = (ms: number | null | undefined, timeZone: string): string => {
-  if (!ms) return '—';
+  if (!ms) return 'Not recorded';
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone,
@@ -73,7 +73,7 @@ export const localTime = (ms: number | null | undefined, timeZone: string): stri
 };
 
 export const breaksText = (breaks: any[] | undefined | null): string =>
-  (breaks || []).map((b: any) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join('; ') || '—';
+  (breaks || []).map((b: any) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join('; ') || 'No breaks';
 
 export const setByText = (source: unknown): string =>
   source === 'supervisor' ? 'a manager' : source === 'system' ? 'the system' : 'the agent';
@@ -110,7 +110,7 @@ export const dayRows = (
 ): (string | number)[][] =>
   rows.map((row: any) => [
     personName(row, options.users),
-    text(row?.date) || '—',
+    text(row?.date) || 'No date',
     clockText(row?.signed_in_s),
     clockText(row?.on_duty_s),
     clockText(row?.on_call_s),
@@ -146,13 +146,13 @@ export const breakRows = (
   rows.map((row: any) => [
     personName(row, options.users),
     text(row?.reason) || 'Break (no reason)',
-    /* The activity code's category (Company › Activity codes); a break whose code was deleted shows a dash. */
-    options.categories?.[text(row?.reason_id)] || '—',
+    /* The activity code's category (Company › Activity codes); a break whose code was deleted says so. */
+    options.categories?.[text(row?.reason_id)] || 'No category',
     localTime(row?.started, options.timeZone),
     row?.ended ? localTime(row.ended, options.timeZone) : 'still on break',
     clockText(row?.seconds),
-    row?.allowance_minutes ? `${row.allowance_minutes} min` : '—',
-    row?.over_by_s ? clockText(row.over_by_s) : '—',
+    row?.allowance_minutes ? `${row.allowance_minutes} min` : 'No allowance',
+    row?.over_by_s ? clockText(row.over_by_s) : '0:00',
     setByText(row?.source),
   ]);
 
@@ -187,7 +187,7 @@ export const STATUS_SUMMARY_HEAD = [
 export const statusSummaryRows = (rows: any[], users: DirectoryUser[] = []): (string | number)[][] =>
   rows.map((row: any) => [
     personName(row, users),
-    text(row?.date) || '—',
+    text(row?.date) || 'No date',
     clockText(row?.signed_in_s),
     clockText(row?.on_duty_s),
     `${clockText(row?.on_call_s)} ≈`,

@@ -107,7 +107,7 @@ const SpeechTextTab = () => {
       header: 'Share',
       accessorKey: 'share',
       cell: ({ row }: any) =>
-        topicsTotal ? `${Math.round((row.original.count / topicsTotal) * 100)}%` : '—',
+        topicsTotal ? `${Math.round((row.original.count / topicsTotal) * 100)}%` : '0%',
     },
   ];
 
@@ -145,7 +145,7 @@ const SpeechTextTab = () => {
             className="v num"
             style={{ color: avgSentiment === null ? undefined : toneColor(avgSentiment) }}
           >
-            {avgSentiment === null ? '—' : avgSentiment.toFixed(1)}
+            {avgSentiment === null ? (totalAiCalls ? 'Not measured' : 'No calls') : avgSentiment.toFixed(1)}
           </div>
         </div>
         <div className="stat">
@@ -155,7 +155,7 @@ const SpeechTextTab = () => {
         <div className="stat">
           <div className="k">Top topic</div>
           <div className="v" style={{ fontSize: 18 }}>
-            {topTopic?.label || '—'}
+            {topTopic?.label || 'No topics yet'}
           </div>
           {topTopic && (
             <div className="d" style={{ color: 'var(--ink-3)', fontWeight: 500 }}>
@@ -168,7 +168,7 @@ const SpeechTextTab = () => {
       <div className="grid4">
         <PerfStatCard
           label="AI containment"
-          value={containmentPercent === null ? '—' : `${Math.round(containmentPercent)}%`}
+          value={containmentPercent === null ? (totalAiCalls ? 'Not measured' : 'No calls') : `${Math.round(containmentPercent)}%`}
           sub="resolved without a human"
         />
         <PerfStatCard label="Total AI chats" value={String(totalAiChats)} />
@@ -176,14 +176,16 @@ const SpeechTextTab = () => {
         <PerfStatCard label="Handled by AI only" value={String(handledAiOnly)} />
         <PerfStatCard
           label="Avg AI call duration"
-          value={avgAiDuration === null ? '—' : formatSecsToClock(avgAiDuration)}
+          value={avgAiDuration === null ? (totalAiCalls ? 'Not measured' : 'No calls') : formatSecsToClock(avgAiDuration)}
         />
         <PerfStatCard label="Leads captured by AI" value={String(leadsCaptured)} />
         <PerfStatCard
           label="Voice vs text"
           value={
             voicePercent === null
-              ? '—'
+              ? totalAiCalls + totalAiChats
+                ? 'Not measured'
+                : 'No conversations'
               : `${Math.round(voicePercent)}% / ${Math.round(textPercent ?? 0)}%`
           }
           sub="voice / text"
@@ -211,7 +213,7 @@ const SpeechTextTab = () => {
               </div>
             </>
           ) : (
-            <div className="v num">—</div>
+            <div className="v num">{totalAiCalls ? 'Not measured' : 'No calls'}</div>
           )}
         </div>
       </div>

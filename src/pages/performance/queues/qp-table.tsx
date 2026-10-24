@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import type { QRow, Triple } from './qp-utils';
 import { bandOf, belowGoal, clock, plural } from './qp-utils';
+import { emptyFigure } from '@/lib/empty-figure';
+
+/* The call log for the range has not answered yet. */
+const LOADING = 'Loading';
 
 /**
  * QUEUES TABLE (sheet 2): full width, last on the page. Sort chips re-order
@@ -119,22 +123,22 @@ const QueuesTable = ({
                   </span>
                 </span>
                 <span className="qp-mono num strong" role="cell">
-                  {r.offered === null ? '—' : r.offered.toLocaleString()}
+                  {r.offered === null ? LOADING : r.offered.toLocaleString()}
                 </span>
                 <span className="qp-mono num" role="cell">
-                  {r.answered === null ? '—' : r.answered.toLocaleString()}
+                  {r.answered === null ? LOADING : r.answered.toLocaleString()}
                 </span>
                 <span className={`qp-mono num${abandonHigh ? ' is-bad' : ''}`} role="cell">
-                  {r.abandoned === null ? '—' : r.abandoned.toLocaleString()}
+                  {r.abandoned === null ? LOADING : r.abandoned.toLocaleString()}
                 </span>
                 <span className="qp-mono num" role="cell">
-                  {clock(r.avgWait)}
+                  {r.offered === null ? LOADING : clock(r.avgWait, !r.answered)}
                 </span>
                 <span className="qp-slcell" role="cell">
                   <span className="track">
                     <span className={`fill sl-${tone}`} style={{ width: `${r.sla ?? 0}%` }} />
                   </span>
-                  <span className={`qp-mono v sl-${tone}`}>{r.sla === null ? '—' : `${Math.round(r.sla)}%`}</span>
+                  <span className={`qp-mono v sl-${tone}`}>{r.sla === null ? (r.offered === null ? LOADING : emptyFigure('rate', !r.offered)) : `${Math.round(r.sla)}%`}</span>
                 </span>
               </button>
             );
@@ -153,9 +157,11 @@ const QueuesTable = ({
           <span />
         )}
         <span className="qp-mono totals">
-          {hasTraffic && triple
+          {triple && hasTraffic
             ? `${triple.offered.toLocaleString()} offered · ${triple.answered.toLocaleString()} answered · ${triple.abandoned.toLocaleString()} abandoned`
-            : '— offered · — answered · — abandoned'}
+            : triple
+              ? '0 offered · 0 answered · 0 abandoned'
+              : LOADING}
         </span>
       </div>
     </section>

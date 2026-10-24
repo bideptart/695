@@ -6,6 +6,7 @@ import type { QueueAgentStats, QueueCallStats } from '@/hooks/use-call-stats';
 import { SERVICE_LEVEL_TARGET_SEC } from '@/hooks/use-call-stats';
 import type { ServiceLevelTarget } from '@/lib/queue-service-target';
 import { formatPercent } from './format';
+import { emptyFigure } from '@/lib/empty-figure';
 
 /**
  * One derivation of a queue's live row, shared by Performance ▸ Queues and the
@@ -69,6 +70,8 @@ type BuildInput = {
   liveSlaByName: Record<string, number>;
   liveQueueStatsByName: Record<string, LiveQueueStats>;
   cdrByQueueUuid?: Record<string, QueueCallStats>;
+  /** The call log for the range has loaded: a queue missing from it took no calls (0), not an unknown. */
+  cdrLoaded?: boolean;
 };
 
 export const buildQueueRows = ({
@@ -78,6 +81,7 @@ export const buildQueueRows = ({
   liveSlaByName,
   liveQueueStatsByName,
   cdrByQueueUuid,
+  cdrLoaded = false,
 }: BuildInput): LiveQueueRow[] =>
   queues.map((queue) => {
     const queueCalls = activeQueueCalls.filter((call) =>
@@ -102,15 +106,21 @@ export const buildQueueRows = ({
     // queue report and the live socket counter are only fallbacks now.
     const cdr = cdrByQueueUuid?.[queue.uuid];
 
+    /* Once the call log has loaded, a queue it does not mention took no calls in the range. */
+    const zero = cdrLoaded ? 0 : null;
     const handled =
       cdr?.answered ??
       (typeof stats.answered_calls === 'number' ? stats.answered_calls : null) ??
-      (liveStats ? liveStats.totalCalls : null);
+      (liveStats ? liveStats.totalCalls : null) ??
+      zero;
     const asa = cdr?.avgWaitSec ?? (liveStats ? liveStats.avgWaitSec : null);
 
-    const abandonedCount = cdr?.missed ?? stats.missed_calls;
-    const offeredCount = cdr?.total ?? stats.total_calls;
-    const abandonRate = offeredCount ? formatPercent(abandonedCount || 0, offeredCount) : '—';
+    const abandonedCount = cdr?.missed ?? stats.missed_calls ?? zero;
+    const offeredCount = cdr?.total ?? stats.total_calls ?? zero;
+    /* No calls offered: there is no rate ("No calls"); no figure at all: "Not measured". */
+    const abandonRate = offeredCount
+      ? formatPercent(abandonedCount || 0, offeredCount)
+      : emptyFigure('rate', offeredCount === 0);
 
     /* Service level from the call log, so it covers the range the rest of the
        row covers. The live figure is a right-now snapshot from the socket and
@@ -136,7 +146,7 @@ export const buildQueueRows = ({
       available: liveStats ? liveStats.availableCount : 0,
       abandonRate,
       longestWaitInRange: cdr?.longestWaitSec ?? null,
-      talkSec: cdr?.talkSec ?? null,
+      talkSec: cdr?.talkSec ?? zero,
       agents: cdr?.agents ?? [],
     };
   });

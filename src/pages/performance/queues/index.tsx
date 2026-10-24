@@ -33,6 +33,10 @@ import {
 import AnalyticsHeader, { rangeWordOf } from './qp-header';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import './qp.css';
+import { NO_CALLS, NOT_MEASURED } from '@/lib/empty-figure';
+
+/* The range's call log has not answered yet. */
+const LOADING = 'Loading';
 
 /**
  * Analytics > Queues, rebuilt to the "Queue performance" build spec (sheets 1-2).
@@ -63,9 +67,9 @@ type Props = {
   title?: string;
 };
 
-const Eased = ({ value, format }: { value: number | null; format?: (n: number) => string }) => {
+const Eased = ({ value, format, empty = NOT_MEASURED }: { value: number | null; format?: (n: number) => string; empty?: string }) => {
   const shown = useAnimatedNumber(value, 900);
-  if (value === null) return <>—</>;
+  if (value === null) return <>{empty}</>;
   return <>{format ? format(shown) : Math.round(shown).toLocaleString()}</>;
 };
 
@@ -434,7 +438,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
             alert={Boolean(longestRow) && longestSecs > (longestRow?.goalSec ?? goalSec)}
             sub={longestRow ? `in ${longestRow.name}` : 'nobody waiting'}
           >
-            {longestRow?.longestWaitTimestamp ? <Timer startTime={longestRow.longestWaitTimestamp} /> : '—'}
+            {longestRow?.longestWaitTimestamp ? <Timer startTime={longestRow.longestWaitTimestamp} /> : '00:00'}
           </LiveTile>
           <LiveTile
             icon="user"
@@ -455,7 +459,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
             onClick={() => onView('agents')}
             sub={online ? `${counts.onCall} of ${online} online` : 'nobody online'}
           >
-            <Eased value={onCallPct} format={(n) => `${Math.round(n)}%`} />
+            <Eased value={onCallPct} format={(n) => `${Math.round(n)}%`} empty="0%" />
           </LiveTile>
         </section>
 
@@ -492,7 +496,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
               <dt className="qp-micro">Service level</dt>
               <dd>
                 <span className="v qp-mono">
-                  <Eased value={hasTraffic ? kpiSla : null} format={(n) => `${Math.round(n)}%`} />
+                  <Eased value={hasTraffic ? kpiSla : null} format={(n) => `${Math.round(n)}%`} empty={hasTraffic ? NOT_MEASURED : triple ? NO_CALLS : LOADING} />
                 </span>
                 {hasTraffic && kpiSla !== null ? (
                   <span className={`qp-delta ${kpiSla >= goalPct ? 'up' : 'down'}`}>
@@ -517,7 +521,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
               <dt className="qp-micro">Answered</dt>
               <dd>
                 <span className="v qp-mono">
-                  <Eased value={hasTraffic && triple ? triple.answered : null} />
+                  <Eased value={triple ? triple.answered : null} empty={LOADING} />
                 </span>
                 <small>calls</small>
                 {hasTraffic && triple && previous ? <Delta value={triple.answered - previous.answered} unit="" /> : null}
@@ -525,13 +529,13 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
               <span className="qp-bar">
                 <i className={`b-${bandOf(answeredShare)}`} style={{ width: `${answeredShare ?? 0}%` }} />
               </span>
-              <p className="qp-explain">{hasTraffic && triple ? `of ${triple.offered.toLocaleString()} offered` : '—'}</p>
+              <p className="qp-explain">{triple ? `of ${triple.offered.toLocaleString()} offered` : LOADING}</p>
             </div>
             <div title="Callers who hung up before anyone answered, as a share of calls offered to a queue.">
               <dt className="qp-micro">Abandon rate</dt>
               <dd>
                 <span className="v qp-mono">
-                  <Eased value={abandonRate} format={(n) => `${Math.round(n)}%`} />
+                  <Eased value={abandonRate} format={(n) => `${Math.round(n)}%`} empty={triple ? NO_CALLS : LOADING} />
                 </span>
                 {abandonRate !== null && abandonRate > 15 ? (
                   <span className="qp-delta down">high</span>
@@ -543,14 +547,14 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
                 <i className="b-bad" style={{ width: `${abandonRate ?? 0}%` }} />
               </span>
               <p className="qp-explain">
-                {hasTraffic && triple ? `${plural(triple.abandoned, 'caller', 'callers')} hung up` : '—'}
+                {triple ? `${plural(triple.abandoned, 'caller', 'callers')} hung up` : LOADING}
               </p>
             </div>
             <div title="Average talk time of answered queue calls. Wrap-up time is not included.">
               <dt className="qp-micro">Avg handle time</dt>
               <dd>
                 <span className="v qp-mono">
-                  <Eased value={hasTraffic ? aht : null} format={(n) => clock(n)} />
+                  <Eased value={hasTraffic ? aht : null} format={(n) => clock(n)} empty={hasTraffic ? NOT_MEASURED : triple ? NO_CALLS : LOADING} />
                 </span>
                 {hasTraffic && aht !== null && previous?.aht !== null && previous?.aht !== undefined ? (
                   <Delta value={aht - previous.aht} unit="s" better="lower" />

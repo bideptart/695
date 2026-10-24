@@ -36,6 +36,7 @@ const QueueDetail = ({ queueId }: { queueId: string }) => {
         liveSlaByName={live.liveSlaByName}
         liveQueueStatsByName={live.liveQueueStatsByName}
         cdrByQueueUuid={live.cdrByQueueUuid}
+        cdrLoaded={!live.callStats.isPending}
         isCdrSampled={live.isCdrSampled}
         usersOnlineStatus={live.usersOnlineStatus || []}
         isLoading={live.isQueuesLoading}

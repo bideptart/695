@@ -1,6 +1,7 @@
 import moment from 'moment';
 import { isMissedCall, isQueueCall, queueWaitSeconds } from '@/hooks/use-call-stats';
 import { SERVICE_LEVEL_DEFAULTS } from '@/lib/queue-service-target';
+import { emptyFigure } from '@/lib/empty-figure';
 
 /**
  * Pure helpers for Analytics > Queues: formatting, the status bands the spec
@@ -11,8 +12,9 @@ import { SERVICE_LEVEL_DEFAULTS } from '@/lib/queue-service-target';
 export const DEFAULT_GOAL_PCT = SERVICE_LEVEL_DEFAULTS.percent;
 export const DEFAULT_GOAL_SEC = SERVICE_LEVEL_DEFAULTS.seconds;
 
-export const clock = (secs: number | null | undefined) => {
-  if (secs === null || secs === undefined || !Number.isFinite(secs) || secs < 0) return '—';
+/** mm:ss; with no figure, "No calls" when there was nothing to time (none), else "Not measured". */
+export const clock = (secs: number | null | undefined, none = false) => {
+  if (secs === null || secs === undefined || !Number.isFinite(secs) || secs < 0) return emptyFigure('rate', none);
   const total = Math.round(secs);
   const m = Math.floor(total / 60);
   const s = total % 60;

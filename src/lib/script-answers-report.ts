@@ -91,11 +91,12 @@ export const rangeToIso = (range: { from?: string; to?: string } | null | undefi
   return { from: start.toISOString(), to: end.toISOString() };
 };
 
-export const pctText = (value: number | null | undefined): string =>
-  value === null || value === undefined ? '—' : `${Math.round(value * 10) / 10}%`;
+/** A share; with nothing to share out it says why (no calls had the script, or nobody answered). */
+export const pctText = (value: number | null | undefined, none = 'No calls'): string =>
+  value === null || value === undefined ? none : `${Math.round(value * 10) / 10}%`;
 
 export const numberText = (value: number | null | undefined): string => {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'No answers';
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
 };
 
@@ -160,7 +161,7 @@ export const reportCsvRows = (report: ScriptAnswersReport): CsvCell[][] => {
           ...base,
           option.in_script ? option.value : `${option.value} (no longer offered)`,
           option.count,
-          pctText(option.percent_of_answered),
+          pctText(option.percent_of_answered, 'No answers'),
           ...tail,
           '',
           '',
@@ -168,7 +169,7 @@ export const reportCsvRows = (report: ScriptAnswersReport): CsvCell[][] => {
           '',
         ]);
       });
-      if (!question.options.length) rows.push([...base, '', 0, '—', ...tail, '', '', '', '']);
+      if (!question.options.length) rows.push([...base, '', 0, 'No answers', ...tail, '', '', '', '']);
       return;
     }
     if (question.kind === 'number') {

@@ -22,6 +22,7 @@ import {
 } from '@/lib/queue-series';
 import { formatSecsToClock } from '../format';
 import { csvCellText } from '@/lib/csv-download';
+import { emptyFigure } from '@/lib/empty-figure';
 
 /**
  * Service level by hour or by day.
@@ -38,10 +39,11 @@ import { csvCellText } from '@/lib/csv-download';
    typed by a person. A count stays a number. */
 const toCsvValue = (value: unknown) => csvCellText(value);
 
-const pct = (value: number | null | undefined) =>
-  value === null || value === undefined ? '—' : `${Math.round(value * 10) / 10}%`;
-const clock = (seconds: number | null | undefined) =>
-  seconds === null || seconds === undefined ? '—' : formatSecsToClock(seconds);
+/* none: nothing to share out or average (no calls), so "No calls"; else "Not measured". */
+const pct = (value: number | null | undefined, none = false) =>
+  value === null || value === undefined ? emptyFigure('rate', none) : `${Math.round(value * 10) / 10}%`;
+const clock = (seconds: number | null | undefined, none = false) =>
+  seconds === null || seconds === undefined ? emptyFigure('rate', none) : formatSecsToClock(seconds);
 
 const HEAD = [
   'Interval',
@@ -63,9 +65,9 @@ const cellsOf = (label: string, row: SeriesBucket | QueueSeries['totals']) => [
   row.abandoned,
   row.short_abandons,
   row.flow_outs ?? 0,
-  pct(row.abandon_percent),
-  pct(row.service_level_percent),
-  clock(row.asa_seconds),
+  pct(row.abandon_percent, !row.offered),
+  pct(row.service_level_percent, !row.offered),
+  clock(row.asa_seconds, !row.answered),
   row.waiting,
 ];
 
@@ -289,7 +291,7 @@ const QueueSeriesReport = ({
                         if (name === 'serviceLevel') {
                           const row = item?.payload || {};
                           return [
-                            `${pct(value)} · ${row.offered} offered, ${row.answered} answered, ${row.abandoned} abandoned` +
+                            `${pct(value, !row.offered)} · ${row.offered} offered, ${row.answered} answered, ${row.abandoned} abandoned` +
                               (row.flowOuts ? `, ${row.flowOuts} flow-out` : ''),
                             'Service level',
                           ];

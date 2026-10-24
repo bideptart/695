@@ -473,6 +473,7 @@ const Performance = () => {
             liveSlaByName={liveSlaByName}
             liveQueueStatsByName={liveQueueStatsByName}
             cdrByQueueUuid={cdrByQueueUuid}
+            cdrLoaded={!callStats.isPending}
             isCdrSampled={isCdrSampled}
             usersOnlineStatus={usersOnlineStatus || []}
             isLoading={isQueuesLoading}
