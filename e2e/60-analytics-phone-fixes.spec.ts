@@ -352,3 +352,15 @@ test('P38 People & groups: per-person tiles divide by the people who called; sho
   await expect(table.locator('tr', { hasText: 'Alan Turing' })).toContainText('49s');
   await fits(page, 'People & groups');
 });
+
+/* ---------------------------------------------------------------- P39 */
+
+test('P39 Person Calls tab: Missed and Voicemail chips carry counts like the others', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/people/bbbbbbbb-0000-0000-0000-000000000002?tab=calls');
+  const chips = page.getByRole('group', { name: 'Call type' });
+  await expect(chips.getByRole('button', { name: /^Incoming\s*2$/ })).toBeVisible();
+  /* Grace in the calls by person report: missed 1, voicemail 0. */
+  await expect(chips.getByRole('button', { name: /^Missed\s*1$/ })).toBeVisible();
+  await expect(chips.getByRole('button', { name: /^Voicemail\s*0$/ })).toBeVisible();
+  await fits(page, 'Person calls');
+});

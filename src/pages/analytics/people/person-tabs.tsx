@@ -409,7 +409,14 @@ export const CallsTab = ({ ctx }: { ctx: PersonCtx }) => {
         <NeedsNote>Answered, missed and talk time per person come from the calls by person report (report/calls/users), which this server does not have yet.</NeedsNote>
       ) : null}
       <MissedToReturn ctx={ctx} />
-      <CallsTable userUuids={[ctx.uuid]} defaultRange="7d" title={ctx.own ? 'My calls' : `${ctx.first}’s calls`} exportName={ctx.own ? 'my-calls' : 'person-calls'} />
+      <CallsTable
+        userUuids={[ctx.uuid]}
+        defaultRange="7d"
+        title={ctx.own ? 'My calls' : `${ctx.first}’s calls`}
+        exportName={ctx.own ? 'my-calls' : 'person-calls'}
+        /* The list's totals carry no missed or voicemail figure; the calls by person report does, for the same dates. */
+        chipCounts={usage.on && !usage.isPending && !usage.isError ? { missed: u?.missed ?? 0, voicemail: u?.voicemail ?? 0 } : undefined}
+      />
       <Sources>
         The same list as Calls &amp; numbers › All calls, asked for this person only (report/calls/list with user_uuids); the figures above are calls by person
         (report/calls/users) for the same dates. Missed calls to return are their unanswered incoming calls in the same list, marked returned when a

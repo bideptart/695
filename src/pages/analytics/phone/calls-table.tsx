@@ -35,13 +35,13 @@ import { DIR, Who, dirTone, fromExactRow, fromListRow, partyText, useNameOfExt, 
 
 export type CallChip = 'all' | 'in' | 'out' | 'missed' | 'voicemail' | 'internal';
 type SortKey = CallsListBody['sort'];
-const CHIPS: { key: CallChip; label: string; filter?: string; total?: 'calls' | 'in' | 'out' | 'internal' }[] = [
+const CHIPS: { key: CallChip; label: string; filter?: string; total?: 'calls' | 'in' | 'out' | 'internal' | 'missed' | 'voicemail' }[] = [
   { key: 'all', label: 'All', total: 'calls' },
   { key: 'in', label: 'Incoming', filter: 'Inbound', total: 'in' },
   { key: 'out', label: 'Outgoing', filter: 'Outbound', total: 'out' },
   { key: 'internal', label: 'Internal', total: 'internal' },
-  { key: 'missed', label: 'Missed', filter: 'Missed' },
-  { key: 'voicemail', label: 'Voicemail', filter: 'Voicemail' },
+  { key: 'missed', label: 'Missed', filter: 'Missed', total: 'missed' },
+  { key: 'voicemail', label: 'Voicemail', filter: 'Voicemail', total: 'voicemail' },
 ];
 const SIZES = [25, 50, 100];
 /* The most rows read from each list to build one page of "All" (external and
@@ -62,7 +62,7 @@ interface PageResult {
   /** Rows reachable by paging (less than total only when "All" merges two lists). */
   reachable: number;
   /** The exact list's totals for the range, with no chip or search: the tiles' figures. */
-  totals: { calls: number; in: number; out: number; internal: number } | null;
+  totals: { calls: number; in: number; out: number; internal: number; missed?: number; voicemail?: number } | null;
 }
 
 /* Today's lists ---------------------------------------------------------------- */
@@ -126,7 +126,17 @@ const loadExact = async (a: { body: Record<string, any>; chip: CallChip; search:
     rows: Array.isArray(res?.rows) ? res.rows : [],
     total,
     reachable: total,
-    totals: t ? { calls: Number(t.calls) || 0, in: Number(t.in) || 0, out: Number(t.out) || 0, internal: Number(t.internal) || 0 } : null,
+    totals: t
+      ? {
+          calls: Number(t.calls) || 0,
+          in: Number(t.in) || 0,
+          out: Number(t.out) || 0,
+          internal: Number(t.internal) || 0,
+          /* Not in the list's totals today (CONTRACT-calls-list.md); read when a server sends them. */
+          ...(t.missed !== undefined && t.missed !== null ? { missed: Number(t.missed) || 0 } : {}),
+          ...(t.voicemail !== undefined && t.voicemail !== null ? { voicemail: Number(t.voicemail) || 0 } : {}),
+        }
+      : null,
   };
 };
 
@@ -170,8 +180,11 @@ const CallsTable = ({
   title = 'All calls',
   exportName = 'calls',
   defaultRange,
+  chipCounts,
 }: {
   tileCalls?: number | null;
+  /** Counts for chips the list's own totals do not carry (Missed, Voicemail), for the same calls and dates. */
+  chipCounts?: Partial<Record<CallChip, number | null | undefined>>;
   /** One person's calls only (People › a person › Calls): report/calls/list narrowed by user_uuids. */
   userUuids?: string[];
   title?: string;
@@ -319,7 +332,9 @@ const CallsTable = ({
       <div className="ab-ct-tools">
         <div className="ab-chips" role="group" aria-label="Call type">
           {CHIPS.map((c) => {
-            const n = data?.totals && c.total ? data.totals[c.total] : null;
+            const own = data?.totals && c.total ? data.totals[c.total] : undefined;
+            const given = chipCounts?.[c.key];
+            const n = own !== undefined && own !== null ? own : given !== undefined && given !== null ? given : null;
             return (
               <button key={c.key} type="button" className="ab-chip" aria-pressed={chip === c.key} onClick={() => setChip(c.key)}>
                 {c.label}
