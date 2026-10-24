@@ -447,3 +447,46 @@ test('P41 Person Today export writes times as the strip shows them, not raw UTC'
     expect(time).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   }
 });
+
+/* ---------------------------------------------------------------- P44 */
+
+test('P44 Call quality: Worst calls show when, who and which way (Call-ID only in the export); one wording for Good', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/quality?range=7d', {
+    caps: { 'calls-quality': true },
+    extra: async (p) => {
+      await p.route(/\/api\/tenant\/report\/calls\/quality/, (route) =>
+        route.fulfill(
+          ok({
+            avg_mos: 4.3, measured: 17, poor: 2, dropped: 0,
+            bands: [{ band: 'good', count: 15 }, { band: 'fair', count: 0 }, { band: 'poor', count: 2 }],
+            by_office: [{ office: 'London', calls: 17, avg_mos: 4.3, poor: 2, jitter_ms: 3 }],
+            by_direction: [{ direction: 'out', label: 'Outgoing', calls: 17, avg_mos: 4.3, poor: 2, jitter_ms: 3 }],
+            worst: [
+              { sipcall_id: '66ac4087-461c-1240-bd93-0cc47ac36cf8', user: 'Ada Lovelace', extension: '1001', direction: 'out', mos: 2.1, jitter_ms: 40, has_recording: false, start_stamp: new Date(Date.now() - 3 * 3600_000).toISOString() },
+              { sipcall_id: 'l152vvhh9uk7vpht53ar', user: 'Grace Hopper', extension: '1002', direction: 'in', mos: 3.1, jitter_ms: 20, has_recording: true, start_stamp: new Date(Date.now() - 5 * 3600_000).toISOString() },
+            ],
+            thresholds: { good_above: 4, poor_below: 3.6 },
+          }),
+        ),
+      );
+    },
+  });
+  const worst = page.locator('.ab-panel', { has: page.getByText('Worst calls', { exact: true }) });
+  await expect(worst.locator('tbody tr')).toHaveCount(2);
+  await expect(worst).not.toContainText('66ac4087');
+  await expect(worst).not.toContainText('l152vvhh9uk7vpht53ar');
+  const first = worst.locator('tbody tr').first();
+  await expect(first).toContainText('Ada Lovelace');
+  await expect(first).toContainText('Outgoing');
+  await expect(first.getByRole('link')).toHaveAttribute('href', /\/analytics\/phone\/calls\?tab=calls&call=66ac4087-461c-1240-bd93-0cc47ac36cf8/);
+  await expect(worst.locator('tbody tr').nth(1)).toContainText('Incoming');
+  /* Tile and band say the same rule. */
+  await expect(page.getByText('above 4.0 is good')).toBeVisible();
+  await expect(page.getByText('Good (above 4.0)')).toBeVisible();
+  await expect(page.getByText(/or more is good/)).toHaveCount(0);
+  await fits(page, 'Call quality');
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
+  const csv = readFileSync(await download.path(), 'utf8');
+  expect(csv).toContain('66ac4087-461c-1240-bd93-0cc47ac36cf8');
+});

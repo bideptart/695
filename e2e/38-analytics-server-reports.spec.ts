@@ -191,7 +191,11 @@ test('Call quality: bands are named, and the split is by direction', async ({ pa
   const byDirection = page.locator('.ab-panel', { hasText: 'By direction' });
   await expect(byDirection.getByRole('row', { name: /Incoming/ })).toContainText('800');
   await expect(page.getByText('By device')).toHaveCount(0);
-  await expect(page.getByRole('cell', { name: 'call-worst-1' })).toBeVisible();
+  /* P44 (24 Oct 2026): a worst call reads as its time, person and direction; the Call-ID is in the export only. */
+  const worst = page.locator('.ab-panel', { hasText: 'Worst calls' }).getByRole('row', { name: /Ada Lovelace/ });
+  await expect(worst).toContainText('Outgoing');
+  await expect(worst.getByRole('link')).toHaveAttribute('href', /call=call-worst-1/);
+  await expect(page.getByRole('cell', { name: 'call-worst-1' })).toHaveCount(0);
   await fits(page, '/analytics/phone/quality');
 });
 

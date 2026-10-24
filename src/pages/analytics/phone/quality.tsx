@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import moment from 'moment';
+import { Link } from 'react-router-dom';
 import { bandForMos, readQualityFigures } from '@/lib/call-quality';
 import { callsQualityReport } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
@@ -9,6 +10,9 @@ import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
 import { LoadingNote, ReportFailed, SampleOf, useCallSample, useServerReport } from '../data/phone-data';
 import { useExportRows } from '../kit/head-actions';
 import { useAnalyticsTargets } from '../data/targets';
+
+const DIR_WORDS: Record<string, string> = { in: 'Incoming', out: 'Outgoing', internal: 'Internal' };
+const dirWord = (d?: string) => (d ? DIR_WORDS[d] || 'Other' : 'Not recorded');
 
 const mos2 = (v: number | null) => (v == null ? 'Not measured' : v.toFixed(2));
 const jit = (v: number | null) => (v == null ? 'Not measured' : `${Math.round(v)} ms`);
@@ -47,7 +51,18 @@ interface ServerQuality {
   by_office: { office: string; calls: number; avg_mos: number | null; poor: number; jitter_ms: number | null }[];
   /* The call log records no device, so the server splits by direction instead. */
   by_direction: { direction: string; label: string; calls: number; avg_mos: number | null; poor: number; jitter_ms: number | null }[];
-  worst: { sipcall_id: string; user: string; mos: number; jitter_ms: number | null; has_recording: boolean }[];
+  worst: {
+    sipcall_id: string;
+    user: string;
+    extension?: string;
+    /** in | out | internal | other */
+    direction?: string;
+    mos: number;
+    jitter_ms: number | null;
+    has_recording: boolean;
+    /** UTC ISO */
+    start_stamp?: string | null;
+  }[];
   /** The thresholds the server counted bands and poor calls with. */
   thresholds?: { good_above: number; poor_below: number };
 }
@@ -55,10 +70,21 @@ interface ServerQuality {
 const ServerQualityView = () => {
   const { data, isPending, isError } = useServerReport<ServerQuality>('calls-quality', callsQualityReport);
   const rule = useMosRule();
+  /* The Call-ID stays in the export only: on screen a call is its time, person and direction. */
   useExportRows(
     'worst-calls',
-    ['Call', 'Person', 'MOS', 'Jitter ms', 'Recorded'],
-    data ? (data.worst || []).map((w) => [w.sipcall_id, w.user || '', w.mos, w.jitter_ms ?? '', w.has_recording ? 'yes' : 'no']) : null,
+    ['When', 'Person', 'Direction', 'MOS', 'Jitter ms', 'Recorded', 'Call ID'],
+    data
+      ? (data.worst || []).map((w) => [
+          w.start_stamp ? moment(w.start_stamp).format('YYYY-MM-DD HH:mm') : '',
+          w.user || '',
+          dirWord(w.direction),
+          w.mos,
+          w.jitter_ms ?? '',
+          w.has_recording ? 'yes' : 'no',
+          w.sipcall_id,
+        ])
+      : null,
   );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
@@ -71,7 +97,7 @@ const ServerQualityView = () => {
   const kpis = (
     <Kpis
       items={[
-        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${rule.good.toFixed(1)} or more is good`, tone: data.avg_mos != null && data.avg_mos < rule.good ? 'warn' : '' },
+        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `above ${counted.good.toFixed(1)} is good`, tone: data.avg_mos != null && !(data.avg_mos > counted.good) ? 'warn' : '' },
         { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${counted.poor.toFixed(1)}` },
         { label: 'Dropped calls', value: fmtN(data.dropped), sub: 'ended by the network' },
         { label: 'Calls measured', value: fmtN(data.measured) },
@@ -159,8 +185,9 @@ const ServerQualityView = () => {
             <table className="ab-table">
               <thead>
                 <tr>
-                  <th>Call</th>
+                  <th>When</th>
                   <th>Person</th>
+                  <th>Direction</th>
                   <th className="n">MOS</th>
                   <th className="n">Jitter</th>
                   <th>Recording</th>
@@ -169,8 +196,14 @@ const ServerQualityView = () => {
               <tbody>
                 {data.worst.map((w) => (
                   <tr key={w.sipcall_id}>
-                    <td className="ab-small">{w.sipcall_id}</td>
+                    <td>
+                      {/* Opens the call's own panel (legs, route, recording). */}
+                      <Link to={`/analytics/phone/calls?tab=calls&call=${encodeURIComponent(w.sipcall_id)}`} title="Open this call">
+                        {w.start_stamp ? moment(w.start_stamp).format('D MMM, HH:mm') : 'Open the call'}
+                      </Link>
+                    </td>
                     <td>{w.user || 'Not recorded'}</td>
+                    <td>{dirWord(w.direction)}</td>
                     <td className="n">
                       <MosPill mos={w.mos} rule={rule} />
                     </td>
@@ -240,7 +273,7 @@ const SampleQualityView = () => {
   const kpis = (
     <Kpis
       items={[
-        { label: 'Average MOS', value: mos2(q.avg), sub: `${rule.good.toFixed(1)} or more is good`, tone: q.avg != null && q.avg < rule.good ? 'warn' : '' },
+        { label: 'Average MOS', value: mos2(q.avg), sub: `above ${rule.good.toFixed(1)} is good`, tone: q.avg != null && !(q.avg > rule.good) ? 'warn' : '' },
         { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${rule.poor.toFixed(1)}` },
         { label: 'Calls measured', value: fmtN(q.count), sub: `of ${fmtN(s.shown)} read` },
       ]}
