@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ic } from './icons';
 import {
+  AUTO_LANGUAGE,
   loadLanguagePrefs,
   saveLanguagePrefs,
   translateStateLabel,
@@ -10,14 +11,17 @@ import {
 import type { CallTranslation } from './use-call-translation';
 import './translate-panel.css';
 
-/* The Translate card on the live call: who speaks what, start / pause / resume,
-   and switching languages while the call goes on. Same card shape as the
+/* The Translate card on the live call: which language each person hears,
+   start / pause / resume, and switching languages while the call goes on.
+   Either person may SPEAK any language: each sentence is recognised and
+   translated into the language the listener hears. Same card shape as the
    conference-members and call-script panels beside it. */
 const LanguageSelect = ({
   id,
   label,
   value,
   languages,
+  detected,
   disabled,
   onChange,
 }: {
@@ -25,12 +29,14 @@ const LanguageSelect = ({
   label: string;
   value: string;
   languages: TranslateLanguage[];
+  detected?: string | null;
   disabled?: boolean;
   onChange: (code: string) => void;
 }) => (
   <label className="xl-field" htmlFor={id}>
     <span className="xl-field-label">{label}</span>
     <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <option value={AUTO_LANGUAGE}>{detected ? `Auto-detect · ${detected}` : 'Auto-detect'}</option>
       {languages.map((l) => (
         <option key={l.code} value={l.code}>
           {l.name === l.native ? l.name : `${l.name} · ${l.native}`}
@@ -66,9 +72,16 @@ const TranslatePanel = ({
     if (live && status?.lang_b) setLangB(status.lang_b);
   }, [live, status?.lang_a, status?.lang_b]);
 
-  const same = langA === langB;
+  const same = langA === langB && langA !== AUTO_LANGUAGE;
   const changed = live && (langA !== status?.lang_a || langB !== status?.lang_b);
   const nameOf = (code: string) => languages.find((l) => l.code === code)?.name || code;
+  const detectedA = live && status?.detected_a ? nameOf(status.detected_a) : null;
+  const detectedB = live && status?.detected_b ? nameOf(status.detected_b) : null;
+  /* What a person hears, in words: a language, the detected one, or (Auto, not yet
+     recognised) the other person's own voice. */
+  const hearing = (code: string, detected: string | null) =>
+    code !== AUTO_LANGUAGE ? nameOf(code) : detected || 'their own language, once recognised';
+  const waiting = live && ((langA === AUTO_LANGUAGE && !detectedA) || (langB === AUTO_LANGUAGE && !detectedB));
 
   const start = async () => {
     saveLanguagePrefs(langA, langB);
@@ -98,9 +111,10 @@ const TranslatePanel = ({
       <div className="xl-pair">
         <LanguageSelect
           id="xl-lang-a"
-          label="You speak"
+          label="You hear"
           value={langA}
           languages={languages}
+          detected={detectedA}
           disabled={Boolean(busy)}
           onChange={setLangA}
         />
@@ -119,9 +133,10 @@ const TranslatePanel = ({
         </button>
         <LanguageSelect
           id="xl-lang-b"
-          label={`${otherPartyName || 'The other person'} speaks`}
+          label={`${otherPartyName || 'The other person'} hears`}
           value={langB}
           languages={languages}
+          detected={detectedB}
           disabled={Boolean(busy)}
           onChange={setLangB}
         />
@@ -129,14 +144,17 @@ const TranslatePanel = ({
 
       {state === 'on' ? (
         <p className="xl-note">
-          You hear {nameOf(langB)} in <strong>{nameOf(langA)}</strong>; they hear you in <strong>{nameOf(langB)}</strong>.
+          You hear them in <strong>{hearing(langA, detectedA)}</strong>; they hear you in{' '}
+          <strong>{hearing(langB, detectedB)}</strong>. Either of you can speak any language.
+          {waiting ? ' Until a language is recognised (a sentence or two), that person hears the original voice.' : ''}
         </p>
       ) : state === 'paused' ? (
         <p className="xl-note">Paused — you are both hearing each other’s own voices. Resume any time.</p>
       ) : (
         <p className="xl-note">
-          Each of you hears the other in your own language, about 3–4 seconds after they speak. The call stays
-          connected; a short pause while translation starts is normal.
+          Choose the language each of you hears; Auto-detect answers a person in the language they speak. Either of
+          you can speak any language — each sentence is recognised and translated about 3–4 seconds later. The call
+          stays connected; a short pause while translation starts is normal.
         </p>
       )}
 

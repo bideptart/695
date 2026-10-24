@@ -1,1 +1,0 @@
-import{j as s}from"./index-BaNASWuU.js";const i=({title:l,description:e,actions:a,children:r})=>s.jsxs("div",{className:"page",children:[s.jsxs("div",{className:"page-head",children:[s.jsxs("div",{children:[s.jsx("h1",{children:l}),e?s.jsx("p",{children:e}):null]}),a?s.jsx("div",{className:"ml-auto flex items-center gap-2 shrink-0",children:a}):null]}),r]});export{i as B};
