@@ -89,6 +89,7 @@ function TableManager({
   descriptionEmptyTable = '',
   imageSize = 'min-w-44  max-w-44',
   clientSideSearch = false,
+  recordCount,
   renderSubComponent,
 }: Readonly<{
   columns: any;
@@ -138,6 +139,10 @@ function TableManager({
   descriptionEmptyTable?: string;
   imageSize?: string;
   clientSideSearch?: boolean;
+  /** The "N record(s)" count, when the rows shown are cut in the browser
+      (a search over one page): given the answer and the rows drawn. Left
+      out, the server's total, as before. */
+  recordCount?: (response: any, rows: any[]) => number;
   renderSubComponent?: (rowOriginal: any) => React.ReactNode;
   /** Opens the record a row stands for. Interactive cells stop propagation. */
   onRowClick?: (rowOriginal: any) => void;
@@ -534,9 +539,11 @@ function TableManager({
                   <Label className="text-gray-900/80 sm:pr-3">per page</Label>
                 </div>
                 <Label className="text-gray-900/80 sm:pl-3">
-                  {tbldata?.data?.data?.result?.totalItems ||
-                    tbldata?.data?.data?.result?.total ||
-                    0}{' '}
+                  {recordCount
+                    ? recordCount(tbldata, tableData)
+                    : tbldata?.data?.data?.result?.totalItems ||
+                      tbldata?.data?.data?.result?.total ||
+                      0}{' '}
                   record(s)
                 </Label>
               </div>
