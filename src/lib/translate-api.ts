@@ -36,6 +36,8 @@ export type TranslateStatus = {
   /* the language each person was heard speaking (shown next to Auto-detect) */
   detected_a?: string | null;
   detected_b?: string | null;
+  /* you also hear the other person's own voice, quietly under the translation */
+  original_voice?: boolean;
   /* the company's add-on: null when the service does not meter (billing off) */
   plan?: TranslatePlan | null;
 };
@@ -129,6 +131,8 @@ export const translateApi = {
     call<TranslateStatus>('/call/start', { method: 'POST', body: JSON.stringify({ lang_a, lang_b }) }),
   setLanguages: (lang_a: string, lang_b: string) =>
     call<TranslateStatus>('/call/languages', { method: 'POST', body: JSON.stringify({ lang_a, lang_b }) }),
+  setOriginalVoice: (on: boolean) =>
+    call<TranslateStatus>('/call/original', { method: 'POST', body: JSON.stringify({ on }) }),
   pause: () => call<TranslateStatus>('/call/pause', { method: 'POST' }),
   resume: () => call<TranslateStatus>('/call/resume', { method: 'POST' }),
 };
