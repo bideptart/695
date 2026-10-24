@@ -71,6 +71,9 @@ const CoveragePage = () => {
   const first = days[0]?.data || {};
   const buckets: CoverageBucketLike[] = Array.isArray(first.buckets) ? first.buckets : [];
   const f = coverageFigures(buckets);
+  /* The server averages over the same weekdays that had calls (up to 4), so the label says how many. */
+  const weeksUsed = Number(first.weeks_used) || 0;
+  const callsHead = weeksUsed > 0 ? `Calls (average of ${weeksUsed} ${weeksUsed === 1 ? 'week' : 'weeks'})` : 'Calls (no history yet)';
   const setWhen = (v: When) => {
     const p = new URLSearchParams(params);
     if (v === 'today') p.delete('when');
@@ -94,7 +97,7 @@ const CoveragePage = () => {
 
   useExportRows(
     'coverage',
-    when === 'next7' ? ['Day', 'Needed (h)', 'Scheduled (h)', 'Short half hours', 'History weeks'] : ['Half hour', 'Calls (4-week average)', 'Needed', 'Scheduled', 'Gap'],
+    when === 'next7' ? ['Day', 'Needed (h)', 'Scheduled (h)', 'Short half hours', 'History weeks'] : ['Half hour', callsHead, 'Needed', 'Scheduled', 'Gap'],
     days.some((d) => d.pending)
       ? null
       : when === 'next7'
@@ -228,7 +231,7 @@ const CoveragePage = () => {
             <thead>
               <tr>
                 <th>Half hour</th>
-                <th className="n">Calls (4-week average)</th>
+                <th className="n">{callsHead}</th>
                 <th className="n">Needed</th>
                 <th className="n">Scheduled</th>
                 <th>Gap</th>
