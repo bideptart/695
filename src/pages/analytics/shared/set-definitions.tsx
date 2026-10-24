@@ -204,10 +204,12 @@ const FieldRow = ({
 
 /* Read-only: each queue's own goal, edited on the queue. */
 const QueueGoals = () => {
-  /* Same key as the live contact-centre hook, so this shares its cache. */
+  /* Campaign queues too (include_campaign; a server without it ignores the
+     flag and answers phone queues only, as before). Its own cache key: the
+     live contact-centre hook keeps the phone-queue list. */
   const { data: queues = [], isPending, isError } = useQuery({
-    queryKey: ['performanceQueueList'],
-    queryFn: () => callQueueList({ page: 1, limit: 200, filters: [], search: '' }),
+    queryKey: ['analyticsGoalQueueList'],
+    queryFn: () => callQueueList({ page: 1, limit: 200, filters: [], search: '', include_campaign: true } as any),
     select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
   });
   if (isPending) return <p className="ab-small ab-muted ab-set-pad">Loading queues…</p>;
