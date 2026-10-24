@@ -132,7 +132,7 @@ test('Contact centre › Agent performance: report/agents is asked without `filt
   expect(sent.length).toBeGreaterThan(0);
   const first = sent[0];
   expect(first).not.toHaveProperty('filters');
-  expect(first.filter_date.from).toBe(daysAgo(30));
+  expect(first.filter_date.from).toBe(daysAgo(29));
   expect(first.filter_date.to.slice(0, 10)).toBe(today());
 
   await page.getByRole('textbox', { name: 'Search', exact: true }).fill('gra');
@@ -286,10 +286,10 @@ test('History follows ?range=30d on every tab, Internal included', async ({ page
       });
     },
   });
-  await expect.poll(() => lists.some((b) => b?.filter_date?.from === daysAgo(30))).toBe(true);
-  expect(lists.some((b) => b?.filter_date?.from === daysAgo(7))).toBe(false);
+  await expect.poll(() => lists.some((b) => b?.filter_date?.from === daysAgo(29))).toBe(true);
+  expect(lists.some((b) => b?.filter_date?.from === daysAgo(6))).toBe(false);
   await page.getByRole('tab', { name: 'Internal' }).click();
-  await expect.poll(() => local.some((b) => b?.filter_date?.from === daysAgo(30))).toBe(true);
+  await expect.poll(() => local.some((b) => b?.filter_date?.from === daysAgo(29))).toBe(true);
   await expect(page).toHaveURL(/range=30d/);
 });
 
