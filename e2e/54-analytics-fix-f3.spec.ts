@@ -378,6 +378,12 @@ test('P55 dark mode: the app top bar is dark; light mode keeps it white', async 
     return { kbd: bg('.global-search-kbd'), avatar: bg('.mcm-avatar') };
   });
   for (const v of Object.values(boxes)) expect(v).not.toMatch(/^rgb\(255, 255, 255\)$/);
+  /* The avatar's initials read on the dark circle: light text, not the dark shade drawn for white. */
+  const initials = await page.locator('header.mcm-app-header .mcm-avatar > div.rounded-full').first().evaluate((n) => {
+    const m = getComputedStyle(n).color.match(/\d+(\.\d+)?/g)!.map(Number);
+    return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255;
+  });
+  expect(initials).toBeGreaterThan(0.6);
   for (const [w, h] of [[1366, 768], [1365, 615]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.screenshot({ path: test.info().outputPath(`p55-dark-${w}x${h}.png`) });

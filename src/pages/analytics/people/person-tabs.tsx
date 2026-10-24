@@ -602,8 +602,8 @@ export const PerformanceTab = ({ ctx }: { ctx: PersonCtx }) => {
           { label: 'Calls made', value: usage.on ? (usage.isPending ? 'Loading' : fmtN(me.made ?? 0)) : 'Not counted', sub: teamSub(T.made, n1) },
           { label: 'Avg handle time', value: summary.isPending ? 'Loading' : me.aht == null ? 'No calls' : mmss(me.aht), sub: teamSub(T.aht, mmss) },
           { label: 'Occupancy', value: summary.isPending ? 'Loading' : fmtP(me.occ, 0, 'Not on duty'), sub: `target ${targets.occupancyTargetPct}%${T.occ == null ? '' : ` · team ${fmtP(T.occ)}`}` },
-          { label: 'Productive', value: summary.isPending ? 'Loading' : fmtP(me.prod, 0, 'Not signed in'), sub: 'calls + wrap-up ÷ signed in' },
-          { label: 'Missed', value: usage.on ? (usage.isPending ? 'Loading' : fmtN(me.missed ?? 0)) : 'Not counted', sub: 'calls they did not take', tone: me.missed ? 'warn' : '' },
+          { label: 'Productive', value: summary.isPending ? 'Loading' : fmtP(me.prod, 0, 'Not signed in'), sub: T.prod == null ? 'calls + wrap-up ÷ signed in' : `team avg ${fmtP(T.prod)}` },
+          { label: 'Missed', value: usage.on ? (usage.isPending ? 'Loading' : fmtN(me.missed ?? 0)) : 'Not counted', sub: teamSub(T.missed, n1) || 'calls they did not take', tone: me.missed ? 'warn' : '' },
         ]}
       />
       <div className={series.length > 1 ? 'ab-cols2' : ''}>
