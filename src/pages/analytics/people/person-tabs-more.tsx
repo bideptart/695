@@ -406,14 +406,23 @@ export const QualityTab = ({ ctx }: { ctx: PersonCtx }) => {
           { label: 'Poor calls', value: calls.isPending ? 'Loading' : fmtN(poor), sub: `MOS below ${targets.mosPoor.toFixed(1)}`, tone: poor ? 'warn' : '' },
           ...(ccOn
             ? [
-                { label: 'AI-scored calls', value: ai.isPending ? 'Loading' : fmtN(scored.length), sub: 'evaluated interactions' },
-                { label: 'Predicted CSAT', value: ai.isPending ? 'Loading' : csat.length ? `${(csat.reduce((a, b) => a + b, 0) / csat.length).toFixed(1)} / 4` : 'None', sub: '0 very dissatisfied, 4 very satisfied' },
+                { label: 'AI-scored calls', value: ai.isPending ? 'Loading' : fmtN(scored.length), sub: scored.length ? 'evaluated interactions' : 'No AI-scored calls in these dates' },
+                {
+                  label: 'Predicted CSAT',
+                  value: ai.isPending ? 'Loading' : csat.length ? `${(csat.reduce((a, b) => a + b, 0) / csat.length).toFixed(1)} / 4` : 'Not measured',
+                  sub: csat.length ? `of ${fmtN(csat.length)} judged ${csat.length === 1 ? 'call' : 'calls'} · 0 to 4` : 'No AI-scored calls',
+                },
                 {
                   label: 'Escalation needed',
-                  value: ai.isPending ? 'Loading' : fmtN(scored.filter((r) => r.escalation_needed).length),
+                  value: ai.isPending ? 'Loading' : scored.length ? fmtN(scored.filter((r) => r.escalation_needed).length) : 'Not measured',
+                  sub: scored.length ? `of ${fmtN(scored.length)} judged ${scored.length === 1 ? 'call' : 'calls'}` : 'No AI-scored calls',
                   tone: scored.some((r) => r.escalation_needed) ? ('warn' as const) : ('' as const),
                 },
-                { label: 'Policy followed', value: ai.isPending ? 'Loading' : fmtP(pct(policyKnown.filter((r) => r.policy_adherence).length, policyKnown.length), 0, 'Not judged') },
+                {
+                  label: 'Policy followed',
+                  value: ai.isPending ? 'Loading' : fmtP(pct(policyKnown.filter((r) => r.policy_adherence).length, policyKnown.length), 0, 'Not measured'),
+                  sub: policyKnown.length ? `of ${fmtN(policyKnown.length)} judged ${policyKnown.length === 1 ? 'call' : 'calls'}` : 'No AI-scored calls',
+                },
               ]
             : []),
         ]}
