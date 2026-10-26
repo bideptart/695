@@ -523,8 +523,12 @@
   background: var(--surface);
   color: var(--pc-green);
 }
+/* Filled green with a white handset. The pale wash it had kept the base
+   rule's white icon, so the handset vanished on hover. */
 .mcm-console.pc-redesign .dres-call:hover:not(:disabled) {
-  background: var(--pc-green-wash);
+  border-color: var(--pc-green);
+  background: var(--pc-green);
+  color: #fff;
 }
 
 /* ready state */
