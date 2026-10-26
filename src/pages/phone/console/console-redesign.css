@@ -207,16 +207,20 @@
   font-size: 12px !important;
   height: 28px !important;
 }
-/* Same height, border and corners as the keys below it. 40px each side leaves
-   room for the flag on the left once a number is typed, so the digits stay
-   centred over the keypad. */
+/* Same height, border and corners as the keys below it. The number reads on
+   from the country flag at the left, in the console's own sans at body size,
+   the way a phone field does - not centred in a big monospace. */
 .mcm-console.pc-redesign .pc-dialer .dial-display {
   height: 50px;
-  padding: 0 40px;
+  padding: 0 14px 0 46px;
   border: 1px solid var(--pc-edge);
   border-radius: 12px;
   background: var(--surface);
-  font-size: 20px;
+  font-family: var(--sans);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: left;
 }
 /* Empty, the placeholder sits on the left, after the country button. */
 .mcm-console.pc-redesign .pc-dialer .dial-display:placeholder-shown {
