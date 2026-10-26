@@ -249,8 +249,11 @@
 .mcm-console.pc-redesign .dial-row .dial-display {
   padding-right: 46px;
 }
-.mcm-console.pc-redesign .cbp-trigger {
-  margin-left: 2px;
+/* Doubled class so it beats the .ccp-trigger rules further down, which made
+   this a square pressed against the field's right border. Inset 7px from the
+   edge, the same as the globe on the left. */
+.mcm-console.pc-redesign .ccp-trigger.cbp-trigger {
+  margin: 0 7px 0 auto;
   border-radius: 50%;
   background: var(--pc-wash);
 }
