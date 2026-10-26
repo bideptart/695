@@ -18,6 +18,8 @@
    break with any reason. Nothing here invents a number: where a figure has no
    source the functions return null and the page says so. */
 
+import { dayWindows } from './agent-day';
+
 export type Bucket = 'on_duty' | 'on_break' | 'off_duty';
 
 export interface Block {
@@ -427,22 +429,58 @@ export interface BreakRowLike {
 
 export const breakKey = (b: { reason_id?: string; reason?: string }) => String(b.reason_id || b.reason || 'break');
 
-export const breakFigures = (rows: BreakRowLike[]) => {
-  const over = rows.filter((b) => n(b.over_by_s) > 0);
+/* The span of days a page shows, as epoch ms in the company's zone: from
+   midnight of the first day to midnight after the last. */
+export interface MsWindow {
+  start: number;
+  end: number;
+}
+export const rangeWindow = (from: string, to: string, tz: string): MsWindow | null => {
+  const days = dayWindows(from, to, tz);
+  return days.length ? { start: days[0].start, end: days[days.length - 1].end } : null;
+};
+
+/* Where a break ends: when it ended, or now (never before what the server
+   already measured) while it is still going. */
+export const breakEndMs = (b: Pick<BreakRowLike, 'started' | 'ended' | 'seconds'>, nowMs: number = Date.now()) =>
+  b.ended ?? Math.max(nowMs, n(b.started) + n(b.seconds) * 1000);
+
+/* The part of a break inside a window. A break that began before the window
+   ("carried over" from an earlier day) is cut at the window's start. This is
+   the agent-day summary's own rule (src/lib/agent-day.ts summariseWindow): a
+   break COUNTS once, on the day it began; its MINUTES count on each day it
+   covers. */
+export const breakInWindow = (b: Pick<BreakRowLike, 'started' | 'ended' | 'seconds'>, w: MsWindow | null, nowMs: number = Date.now()) => {
+  const end = breakEndMs(b, nowMs);
+  if (!w) return { start: n(b.started), end, seconds: n(b.seconds), carried: false, began: true };
+  const start = Math.max(n(b.started), w.start);
+  const cut = Math.min(end, w.end);
+  return { start, end: cut, seconds: Math.max(0, Math.round((cut - start) / 1000)), carried: n(b.started) < w.start, began: n(b.started) >= w.start && n(b.started) < w.end };
+};
+
+/* Break counts and minutes. With a window, the summary's rule: only breaks
+   that began inside it are counted (and judged against their allowance);
+   every break adds only its minutes inside it. `carried` is how many listed
+   breaks began before the window. */
+export const breakFigures = (rows: BreakRowLike[], window: MsWindow | null = null, nowMs: number = Date.now()) => {
+  const parts = rows.map((b) => ({ b, part: breakInWindow(b, window, nowMs) }));
+  const counted = parts.filter((x) => x.part.began).map((x) => x.b);
+  const over = counted.filter((b) => n(b.over_by_s) > 0);
   const byReason = new Map<string, { key: string; reason: string; count: number; seconds: number; over: number; limit: number | null }>();
-  rows.forEach((b) => {
+  parts.forEach(({ b, part }) => {
     const k = breakKey(b);
     const e = byReason.get(k) || { key: k, reason: b.reason || 'Break', count: 0, seconds: 0, over: 0, limit: b.allowance_minutes ?? null };
-    e.count += 1;
-    e.seconds += n(b.seconds);
-    if (n(b.over_by_s) > 0) e.over += 1;
+    if (part.began) e.count += 1;
+    e.seconds += part.seconds;
+    if (part.began && n(b.over_by_s) > 0) e.over += 1;
     if (e.limit === null && b.allowance_minutes !== null && b.allowance_minutes !== undefined) e.limit = b.allowance_minutes;
     byReason.set(k, e);
   });
   const longestOver = over.reduce<BreakRowLike | null>((m, b) => (!m || n(b.over_by_s) > n(m.over_by_s) ? b : m), null);
   return {
-    count: rows.length,
-    seconds: rows.reduce((s, b) => s + n(b.seconds), 0),
+    count: counted.length,
+    carried: parts.filter((x) => x.part.carried).length,
+    seconds: parts.reduce((s, x) => s + x.part.seconds, 0),
     over: over.length,
     overSeconds: over.reduce((s, b) => s + n(b.over_by_s), 0),
     longestOver,

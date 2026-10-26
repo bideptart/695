@@ -72,8 +72,25 @@ export const localTime = (ms: number | null | undefined, timeZone: string): stri
   }
 };
 
+/* A break counts once, on the day it began; its minutes count on every day
+   it covers (src/lib/agent-day.ts summariseWindow). So a reason with minutes
+   but no count on a day is a break carried over from an earlier day. */
 export const breaksText = (breaks: any[] | undefined | null): string =>
-  (breaks || []).map((b: any) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join('; ') || 'No breaks';
+  (breaks || [])
+    .map((b: any) =>
+      Number(b?.count) > 0 ? `${b.reason} ×${b.count} ${clockText(b.seconds)}` : `${b.reason} (began on an earlier day) ${clockText(b.seconds)}`,
+    )
+    .join('; ') || 'No breaks';
+
+/* The Adherence cell. campaign-api measures adherence on every summary row
+   whose person-day has a PUBLISHED schedule (mcm-analytics applyAdherence);
+   a published day with nothing to judge yet carries the server's reason
+   ("not started yet", "nothing scheduled"); any other day has no schedule. */
+export const adherenceCell = (row: any): string => {
+  if (typeof row?.adherence === 'number' && Number.isFinite(row.adherence)) return `${Math.round(row.adherence)}%`;
+  const why = text(row?.adherence_reason);
+  return why && why !== 'needs schedules' ? why.charAt(0).toUpperCase() + why.slice(1) : 'No schedule';
+};
 
 export const setByText = (source: unknown): string =>
   source === 'supervisor' ? 'a manager' : source === 'system' ? 'the system' : 'the agent';
@@ -122,7 +139,7 @@ export const dayRows = (
     Number(row?.connected_calls || 0),
     pctText(row?.occupancy_pct),
     pctText(row?.productive_pct),
-    'Needs schedules',
+    adherenceCell(row),
     localTime(row?.first_start, options.timeZone),
     localTime(row?.last_end, options.timeZone),
   ]);
@@ -198,8 +215,8 @@ export const statusSummaryRows = (rows: any[], users: DirectoryUser[] = []): (st
     Number(row?.connected_calls || 0),
     pctText(row?.occupancy_pct),
     pctText(row?.productive_pct),
-    'Needs schedules',
+    adherenceCell(row),
   ]);
 
 export const STATUS_SUMMARY_NOTE =
-  'From the duty history (start shift, breaks, end shift). On calls is the call log: queue, direct and campaign calls that reached somebody. ≈ because wrap-up is only what the browser reported on a campaign call — a queue call\u2019s wrap-up is not recorded anywhere yet, so occupancy reads a little low for queue agents. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.';
+  'From the duty history (start shift, breaks, end shift). On calls is the call log: queue, direct and campaign calls that reached somebody. ≈ because wrap-up is only what the browser reported on a campaign call — a queue call\u2019s wrap-up is not recorded anywhere yet, so occupancy reads a little low for queue agents. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on calls + wrap-up) ÷ signed in. Adherence is measured on a day with a published schedule (Workforce › Schedules); a day without one says No schedule.';

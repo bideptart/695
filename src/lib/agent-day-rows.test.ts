@@ -56,7 +56,7 @@ test('dayRows: sixteen cells in the order of the heading, the day in plain text'
   assert.equal(row.length, DAY_HEAD.length);
   assert.deepEqual(row, [
     'Asha Rao', DAY, '8:00:00', '7:45:00', '2:00:00', '10:00', '5:35:00', '15:00', 'Lunch ×1 15:00', '0:00', 2, '28%', '27%',
-    'Needs schedules', '08 Sep, 09:00', '08 Sep, 17:00',
+    'No schedule', '08 Sep, 09:00', '08 Sep, 17:00',
   ]);
   assert.equal(DAY_HEAD[13], 'Adherence');
   assert.ok(DAY_HEAD[4].includes('≈') && DAY_HEAD[5].includes('≈'), 'the estimate columns carry ≈ in the heading');
@@ -65,6 +65,15 @@ test('dayRows: sixteen cells in the order of the heading, the day in plain text'
   assert.equal(bare[0], 'u-9');
   assert.equal(bare[8], 'No breaks');
   assert.equal(bare[11], '0%');
+});
+
+test('dayRows: adherence measured against a published schedule is shown; a carried-over break reads as one', () => {
+  const [measured] = dayRows([{ ...summaryRow, adherence: 6.4, adherence_reason: undefined }], { timeZone: TZ, users });
+  assert.equal(measured[13], '6%');
+  const [waiting] = dayRows([{ ...summaryRow, adherence: null, adherence_reason: 'not started yet' }], { timeZone: TZ, users });
+  assert.equal(waiting[13], 'Not started yet');
+  const [carried] = dayRows([{ ...summaryRow, breaks: [{ reason: 'Lunch', reason_id: 'lunch', count: 0, seconds: 12000 }] }], { timeZone: TZ, users });
+  assert.equal(carried[8], 'Lunch (began on an earlier day) 3:20:00');
 });
 
 test('breakRows: one line per break, still-open breaks say so, source in plain words', () => {

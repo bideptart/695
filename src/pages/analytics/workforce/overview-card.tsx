@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { AttentionItem } from '@/pages/dashboard/home/attention';
-import { BUCKET_LABEL, bucketAt, breakFigures, hourlyAdherence } from '@/lib/workforce-analytics';
+import { BUCKET_LABEL, bucketAt, breakFigures, hourlyAdherence, rangeWindow } from '@/lib/workforce-analytics';
 import { useAnalyticsAccess } from '../access';
 import { ITEM_BY_ID } from '../nav';
 import { useAnalyticsTargets } from '../data/targets';
@@ -44,7 +44,8 @@ export const useWfOverview = (enabled: boolean) => {
     ).map((h) => h.adherence);
     const buckets = Array.isArray((cov?.data as any)?.buckets) ? (cov!.data as any).buckets : [];
     const now = coverageOn ? bucketAt(buckets, clock.nowMin) : null;
-    const br = breakFigures(breaks.rows);
+    /* Counted on the day a break began, as the Breaks page counts it. */
+    const br = breakFigures(breaks.rows, rangeWindow(clock.today, clock.today, clock.tz));
     const openOver = breaks.rows.filter((b) => b.ended === null && b.over_by_s > 0);
 
     const tone: 'good' | 'warn' | 'crit' | 'mute' =
