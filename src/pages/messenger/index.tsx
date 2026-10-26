@@ -47,6 +47,8 @@ import { canUseOmniChannel, getAllowedOmniChannels } from './omni-permissions';
 import useDebounce from '@/hooks/use-debounce';
 import { useLoadMoreUsersObserver, useMessengerUsers } from './hooks/use-messenger-users';
 import '@/components/mcm/mcm-page.css';
+import './chat-redesign.css';
+import { ChatLine } from '@/assets/icons';
 import { chatDraftKey } from '@/lib/chat-drafts';
 
 type ChannelType = keyof typeof CHANNELS_ICON;
@@ -1562,7 +1564,12 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
 
   return (
     <div className="mcm-page mcm-admin">
-      <div className="w-full h-full min-h-0 flex overflow-hidden bg-white dark:bg-card">
+      <div
+        className={cn(
+          'w-full h-full min-h-0 flex overflow-hidden bg-white dark:bg-card',
+          chatType !== 'chat' && 'mx-shell',
+        )}
+      >
         {chatType === 'chat' ? (
           <>
             <section
@@ -1618,7 +1625,7 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
                 squeezing its header into "Unkn.../Websi..." truncation. */}
             <section
               className={cn(
-                'h-full min-h-0 w-full min-w-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card',
+                'mx-panel h-full min-h-0 w-full min-w-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card',
                 'lg:w-80 lg:min-w-80 lg:max-w-80 xl:w-[340px] xl:min-w-[340px] xl:max-w-[340px] xxl:w-[380px] xxl:min-w-[380px] xxl:max-w-[380px]',
                 conversationList.selectedConversationId ? 'hidden lg:block' : 'block',
               )}
@@ -1632,7 +1639,7 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
             </section>
             <section
               className={cn(
-                'h-full min-h-0 w-full min-w-0 flex-1 bg-white dark:bg-card',
+                'mx-panel h-full min-h-0 w-full min-w-0 flex-1 bg-white dark:bg-card',
                 conversationList.selectedConversationId ? 'block' : 'hidden lg:block',
               )}
             >
@@ -1654,10 +1661,16 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
                    omni-channel Content component's own empty state just
                    below, which stays exactly as it was for the real
                    whatsapp/website/instagram/... deep links. */
-                <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-white dark:bg-card p-6 text-center">
-                  <p className="text-sm font-medium text-gray-900 dark:text-foreground">Select a conversation</p>
-                  <p className="text-sm text-gray-500 dark:text-muted-foreground">
-                    Choose a conversation from the list to start messaging.
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-white dark:bg-card p-6 text-center">
+                  <span className="mb-2 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <ChatLine className="size-6" />
+                  </span>
+                  <p className="text-base font-semibold text-gray-900 dark:text-foreground">
+                    Pick a conversation
+                  </p>
+                  <p className="max-w-xs text-sm leading-relaxed text-gray-500 dark:text-muted-foreground">
+                    Choose one from the list to read and reply, or start a new message with the
+                    + button.
                   </p>
                 </div>
               ) : (

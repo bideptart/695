@@ -79,6 +79,8 @@ const ConversationList = ({ list, teams, labels, agentOptions }: ConversationLis
 
   const currentStatusLabel = STATUS_OPTIONS.find((opt) => opt.value === statusFilter)?.label ?? '';
 
+  /* The search box is always visible now; `searchOpen` means "the agent is
+     searching", which is what the focus-keeping effect below keys off. */
   const [searchOpen, setSearchOpen] = useState(false);
   const [newMessageOpen, setNewMessageOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -109,108 +111,113 @@ const ConversationList = ({ list, teams, labels, agentOptions }: ConversationLis
   const closeSearch = () => {
     setSearchOpen(false);
     setSearch('');
+    searchInputRef.current?.blur();
   };
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-white dark:bg-gray-900">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-3 dark:border-gray-800">
-        {searchOpen ? (
-          <div className="flex flex-1 items-center gap-2">
-            <Icon name="SearchLine" className="size-4 shrink-0 text-gray-400" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              placeholder="Search conversations..."
-              value={search}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (value.startsWith(' ')) return;
-                setSearch(value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') closeSearch();
-              }}
-              className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none dark:text-gray-100"
-            />
-            <button
-              type="button"
-              title="Close search"
-              onClick={closeSearch}
-              className="flex size-6 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="truncate text-base font-semibold text-gray-900 dark:text-gray-100">
-              Conversations
-            </h2>
-            <span className="shrink-0 rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-              {currentStatusLabel}
-            </span>
-          </div>
-        )}
-
-        <div className="flex shrink-0 items-center gap-1">
-          {!searchOpen && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => setSearchOpen(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
-                >
-                  <Icon name="SearchLine" className="size-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Search conversations</TooltipContent>
-            </Tooltip>
-          )}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => setNewMessageOpen(true)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
-              >
-                <SquarePen className="size-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">New message</TooltipContent>
-          </Tooltip>
+      {/* Header: title + status, then the filters popover and a round
+          new-message button. */}
+      <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-[15px] font-semibold text-gray-900 dark:text-gray-100">
+            Conversations
+          </h2>
+          <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            {currentStatusLabel}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <ListFiltersPopover
             status={statusFilter}
             onStatusChange={setStatusFilter}
             sortOrder={sortOrder}
             onSortOrderChange={setSortOrder}
           />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="New message"
+                onClick={() => setNewMessageOpen(true)}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <SquarePen className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">New message</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
-      {/* Mine / Unassigned / All */}
-      <div className="flex items-center gap-4 border-b border-gray-200 px-4 dark:border-gray-800">
+      {/* Search: always visible, a pill. Escape or the X clears it. */}
+      <div className="px-4 pb-3">
+        <label className="flex h-10 items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-3.5 transition-colors focus-within:border-primary focus-within:bg-white dark:border-gray-700 dark:bg-gray-800 dark:focus-within:bg-gray-900">
+          <Icon name="SearchLine" className="size-4 shrink-0 text-gray-400" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            placeholder="Search people or messages"
+            aria-label="Search conversations"
+            value={search}
+            onFocus={() => setSearchOpen(true)}
+            onBlur={() => {
+              if (!search) setSearchOpen(false);
+            }}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value.startsWith(' ')) return;
+              setSearch(value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') closeSearch();
+            }}
+            className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none dark:text-gray-100"
+          />
+          {search ? (
+            <button
+              type="button"
+              title="Clear search"
+              onClick={closeSearch}
+              className="flex size-6 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
+        </label>
+      </div>
+
+      {/* Mine / Unassigned / All as pills; the open one filled dark. */}
+      <div className="flex items-center gap-1.5 px-4 pb-3" role="tablist" aria-label="Assigned to">
         {ASSIGNEE_TABS.map((tab) => (
           <button
             key={tab.key}
             type="button"
+            role="tab"
+            aria-selected={assigneeTab === tab.key}
             onClick={() => setAssigneeTab(tab.key)}
             className={cn(
-              '-mb-px border-b-2 py-2.5 text-xs font-semibold transition-colors',
+              'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
               assigneeTab === tab.key
-                ? 'border-primary text-primary'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
+                ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
+                : 'border border-gray-200 text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:text-gray-100',
             )}
           >
-            {tab.label}{' '}
-            <span className="ml-0.5 text-[10px] font-bold">{assigneeCounts[tab.key]}</span>
+            {tab.label}
+            <span
+              className={cn(
+                'text-[11px] font-medium',
+                assigneeTab === tab.key ? 'opacity-70' : 'text-gray-400',
+              )}
+            >
+              {assigneeCounts[tab.key]}
+            </span>
           </button>
         ))}
       </div>
 
       {/* Conversations / Search Results */}
-      <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar pb-6">
+      <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar px-2 pb-6">
         {debouncedSearch && (
           <div className="px-4 py-3 pb-2 text-sm font-semibold text-gray-900 dark:text-gray-100 border-b border-gray-100 dark:border-gray-800">
             Messages
@@ -267,15 +274,18 @@ const ConversationList = ({ list, teams, labels, agentOptions }: ConversationLis
         )}
         <div className="flex flex-col">
           {conversations.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 py-10 text-center">
-              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                {debouncedSearch ? `No conversations found for query '${debouncedSearch}'` : 'No conversations here'}
+            <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
+              <span className="mb-1 flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Icon name="SearchLine" className="size-5" />
+              </span>
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                {debouncedSearch ? `Nothing matches “${debouncedSearch}”` : 'No conversations here'}
               </p>
-              {!debouncedSearch && (
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Try a different filter, or clear your search.
-                </p>
-              )}
+              <p className="max-w-[240px] text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                {debouncedSearch
+                  ? 'Try a name, a number or a word from the message.'
+                  : 'Try another filter on the left, or start a new message.'}
+              </p>
             </div>
           ) : (
             conversations.map((conversation) => (

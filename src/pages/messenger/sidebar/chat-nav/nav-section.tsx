@@ -22,7 +22,7 @@ const ChatNavSection = ({ title, expanded, onToggle, children, action }: ChatNav
         <button
           type="button"
           onClick={onToggle}
-          className="flex flex-1 items-center justify-between rounded-md py-1.5 text-xs font-semibold tracking-wide text-gray-400 uppercase hover:text-gray-600 dark:hover:text-gray-300"
+          className="flex flex-1 items-center justify-between rounded-md py-1.5 text-xs font-semibold text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
         >
           <span>{title}</span>
           <ChevronDown className={cn('size-3.5 transition-transform', !expanded && '-rotate-90')} />

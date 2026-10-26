@@ -66,7 +66,7 @@ const ChatNavColumn = ({
   return (
     <div
       className={cn(
-        'relative h-full min-h-0 shrink-0',
+        'mx-nav relative h-full min-h-0 shrink-0',
         hiddenWhenCompact
           ? 'hidden lg:block'
           : forceCompactOnMobile
