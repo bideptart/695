@@ -661,8 +661,6 @@ const StageColumn = ({
   const {
     callerIdOptions,
     defaultCallerIdOption,
-    isCallerIdFallback,
-    hasAssignedNumber,
     isCallerIdUpdating,
     updateCallerIdSelection,
   } = useDialpadCallerIdOptions();
@@ -1225,6 +1223,7 @@ const StageColumn = ({
                   type="button"
                   className="key"
                   key={d}
+                  data-key={d}
                   disabled={!canTone}
                   onClick={() => {
                     pressKey(d);
@@ -1375,23 +1374,6 @@ const StageColumn = ({
                   </>
                 ) : null}
               </div>
-
-              {/* Nothing chose this number — it is simply first in the assigned
-                  list. Saying so before the call beats finding out from whoever
-                  answered it. */}
-              {isCallerIdFallback ? (
-                <span
-                  className="chip"
-                  title={
-                    hasAssignedNumber
-                      ? 'No caller ID is saved for you, so the first assigned number is being used. Pick one to save it.'
-                      : 'You have no number of your own, so a company number is being used for this call. An admin can assign you one under Admin › Numbers.'
-                  }
-                  style={{ height: 26, fontSize: 11, color: 'var(--warn, #c2670a)' }}
-                >
-                  default
-                </span>
-              ) : null}
             </div>
             <div style={{ display: 'flex', alignItems: 'center' }}>
               <span className="dial-flag-slot">
@@ -1510,7 +1492,7 @@ const StageColumn = ({
 
             <div className="keypad">
               {KEYS.map(([d, l]) => (
-                <button type="button" className="key" key={d} onClick={() => pressKey(d)}>
+                <button type="button" className="key" key={d} data-key={d} onClick={() => pressKey(d)}>
                   <b>{d}</b>
                   <i>{l}</i>
                 </button>
@@ -2025,7 +2007,7 @@ const StageColumn = ({
               </div>
               <div className="keypad">
               {KEYS.map(([d, l]) => (
-                <button type="button" className="key" key={d} onClick={() => pressKey(d)}>
+                <button type="button" className="key" key={d} data-key={d} onClick={() => pressKey(d)}>
                   <b>{d}</b>
                   <i>{l}</i>
                 </button>

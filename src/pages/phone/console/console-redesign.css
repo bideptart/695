@@ -244,13 +244,34 @@
   background: var(--pc-wash);
 }
 .mcm-console.pc-redesign .key b {
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 500;
+  line-height: 1;
 }
 .mcm-console.pc-redesign .key i {
   margin-top: 2px;
-  font-size: 8.5px;
+  font-size: 10px;
+  line-height: 1.1;
   letter-spacing: 0.1em;
+}
+/* The + under 0 is something you press for, not a hint: as big as it can be
+   without pushing the 0 off line with the other digits. */
+.mcm-console.pc-redesign .key[data-key='0'] i {
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 0.7;
+}
+/* * and # carry no letters, so they drop the empty letters line and sit in
+   the middle of the key. The asterisk is drawn near the top of its line box,
+   hence the nudge down. (1 keeps its line so it stays level with 2 and 3.) */
+.mcm-console.pc-redesign .key[data-key='*'] i,
+.mcm-console.pc-redesign .key[data-key='#'] i {
+  display: none;
+}
+.mcm-console.pc-redesign .key[data-key='*'] b {
+  font-size: 36px;
+  transform: translateY(0.17em);
 }
 .mcm-console.pc-redesign .key:disabled {
   opacity: 0.45;
@@ -1719,11 +1740,14 @@
     border-radius: 10px;
   }
   .mcm-console.pc-redesign .key b {
-    font-size: 18px;
+    font-size: 24px;
   }
   .mcm-console.pc-redesign .key i {
     margin-top: 0;
-    font-size: 8px;
+    font-size: 9.5px;
+  }
+  .mcm-console.pc-redesign .key[data-key='*'] b {
+    font-size: 34px;
   }
   .mcm-console.pc-redesign .dial-actions > .btn {
     height: 40px;
