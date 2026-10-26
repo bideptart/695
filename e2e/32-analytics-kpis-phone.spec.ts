@@ -1,3 +1,4 @@
+import { lowContrast } from './support/contrast';
 import { expect, test, type Page } from '@playwright/test';
 import { ME_UUID, mockApi, signedIn, socketConnected, socketEmits } from './support/api-mock';
 
@@ -312,4 +313,14 @@ test('dark theme: the record KPI rows and the Library cards read in dark', async
   const parkBg = await page.locator('.park-report-tile').first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(parkBg).not.toBe('rgb(255, 255, 255)');
   await shot(page, 'kpi32-park-dark');
+});
+
+test('dark theme: every text and placeholder on the phone report pages meets the contrast floor', async ({ page }) => {
+  /* WCAG AA against what is really behind each text (see-through layers blended): 4.5:1, 3:1 large or bold 14 px+. */
+  for (const path of ['/analytics/phone/calls', '/analytics/phone/quality', '/analytics/phone/history', '/analytics/phone/sms']) {
+    await open(page, path, { theme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.waitForTimeout(800);
+    expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), `dark ${path}`).toEqual([]);
+  }
 });

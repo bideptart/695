@@ -81,7 +81,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
             aria-required={required || undefined}
             aria-describedby={errorText ? errorId : undefined}
             className={cn(
-              'border normal-case focus:outline-none disabled:bg-gray-300 disabled:text-slate-500 disabled:border-gray-200 disabled:shadow-none text-gray-700 placeholder:text-gray-700 bg-white shadow-sm text-sm  rounded-xl w-full px-3 min-h-10',
+              'border normal-case focus:outline-none disabled:bg-gray-300 disabled:text-slate-500 disabled:border-gray-200 disabled:shadow-none text-gray-700 placeholder:text-gray-700 dark:placeholder:text-slate-400 bg-white shadow-sm text-sm  rounded-xl w-full px-3 min-h-10',
               error
                 ? 'border-red-500 focus:border-red-500 focus:ring-0'
                 : 'border-gray-300 focus:shadow-secondary/5 focus:ring-white shadow-secondary/5 focus:border-primary hover:border-primary',
