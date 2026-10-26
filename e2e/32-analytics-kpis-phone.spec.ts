@@ -331,4 +331,10 @@ test('A page opened on a custom range shows those dates in the Date Range picker
   await expect(picker).toBeVisible();
   await expect(picker).toHaveValue(/18.*24|2026-10-18/);
   await expect(picker).not.toHaveValue(new RegExp(new Date().toISOString().slice(0, 10)));
+  /* The whole range fits in the field at 1366 and 1365x615 (it was cut to "2026-10-23 - 2026-10"). */
+  for (const [w, h] of [[1366, 768], [1365, 615]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const fit = await picker.evaluate((el: HTMLInputElement) => ({ scroll: el.scrollWidth, client: el.clientWidth, value: el.value }));
+    expect(fit.scroll, `${w}x${h}: "${fit.value}" fits (${fit.scroll} <= ${fit.client})`).toBeLessThanOrEqual(fit.client);
+  }
 });
