@@ -1805,6 +1805,15 @@
 .mcm-console.pc-redesign .ptab.on {
   font-weight: 600;
 }
+/* Copilot selected is the same blue as every other selected tab, not purple. */
+.mcm-console.pc-redesign .ptab.ai-tab.on {
+  color: var(--accent-ink);
+  border-bottom-color: var(--accent);
+}
+.mcm-console.pc-redesign .ptab.ai-tab.on .cnt {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
 /* Each tab is its label plus an equal share of the spare width, so the gaps
    between labels are all the same. The record tab keeps its compact size. */
 .mcm-console.pc-redesign .panel-tabs .ptab:not(.record-tab) {
