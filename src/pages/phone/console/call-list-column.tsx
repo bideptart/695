@@ -1048,21 +1048,6 @@ const CallListColumn = ({
                 </span>
               </div>
             ) : null}
-            <div className="search-mini">
-              <Ic n="search" size={13} />
-              <input
-                placeholder={
-                  source === 'call'
-                    ? 'Search contacts & calls…'
-                    : source === 'recording'
-                      ? 'Search recordings, name or number…'
-                      : 'Search voicemails, name or number…'
-                }
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label={source === 'call' ? 'Search contacts and calls' : 'Search calls'}
-              />
-            </div>
           </>
         ) : null}
         {variant === 'column' ? (
@@ -1096,25 +1081,47 @@ const CallListColumn = ({
           </>
         ) : null}
 
-        <div className="pc-filter-row">
         {source !== 'voicemail' ? (
-          <div className="seg" role="tablist">
-            {DIRECTION_FILTERS.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                role="tab"
-                aria-selected={direction === f.key}
-                className={direction === f.key ? 'on' : ''}
-                onClick={() => setDirection(f.key)}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="pc-filter-row">
+            <div className="seg" role="tablist" aria-label="Call direction">
+              {DIRECTION_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={direction === f.key}
+                  className={direction === f.key ? 'on' : ''}
+                  onClick={() => setDirection(f.key)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
-        {variant === 'tab' ? dateFilter : null}
-        </div>
+
+        {/* In the phone tab: direction toggle on top, then search and the date
+            range together on one row under it. */}
+        {variant === 'tab' ? (
+          <div className="pc-search-row">
+            <div className="search-mini">
+              <Ic n="search" size={13} />
+              <input
+                placeholder={
+                  source === 'call'
+                    ? 'Search contacts & calls…'
+                    : source === 'recording'
+                      ? 'Search recordings, name or number…'
+                      : 'Search voicemails, name or number…'
+                }
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label={source === 'call' ? 'Search contacts and calls' : 'Search calls'}
+              />
+            </div>
+            {dateFilter}
+          </div>
+        ) : null}
 
         {variant === 'column' ? (
           <div className="search-mini">

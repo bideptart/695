@@ -1768,36 +1768,54 @@
   gap: 8px;
   min-width: 0;
 }
+/* All | Inbound | Outbound | Missed as one segmented toggle across the
+   column, the same switch as Contacts | Team in the dialler. */
 .mcm-console.pc-redesign .pc-list .seg {
+  display: grid;
   flex: 1;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   min-width: 0;
-  gap: 6px;
-  padding: 0;
-  background: transparent;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--pc-wash);
 }
 .mcm-console.pc-redesign .pc-list .seg button {
-  flex: none;
-  padding: 4px 10px;
-  border: 1px solid var(--pc-edge-2);
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
   border-radius: 8px;
-  background: var(--pc-wash);
+  background: transparent;
   color: var(--ink-3);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
   box-shadow: none;
 }
-.mcm-console.pc-redesign .pc-list .seg button.on {
-  border-color: var(--accent);
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-  font-weight: 600;
+.mcm-console.pc-redesign .pc-list .seg button:hover {
+  color: var(--ink);
 }
-.mcm-console.pc-redesign .pc-filter-row .console-datefilter {
+.mcm-console.pc-redesign .pc-list .seg button.on {
+  background: var(--surface);
+  color: var(--accent-ink);
+  box-shadow: var(--pc-shadow);
+}
+/* Search fills the row; the date range keeps its width beside it. */
+.mcm-console.pc-redesign .pc-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mcm-console.pc-redesign .pc-search-row .search-mini {
+  flex: 1;
+  min-width: 0;
+}
+.mcm-console.pc-redesign .pc-search-row .console-datefilter {
   flex: 0 0 auto;
   width: 140px;
-  margin-left: auto;
 }
 .mcm-console.pc-redesign .pc-list .list {
   padding: 2px 13px 13px;
@@ -2067,14 +2085,8 @@
   }
 }
 @media (max-width: 520px) {
-  .mcm-console.pc-redesign .pc-filter-row {
-    flex-wrap: wrap;
-  }
-  .mcm-console.pc-redesign .pc-list .seg {
-    flex-basis: 100%;
-  }
-  .mcm-console.pc-redesign .pc-filter-row .console-datefilter {
-    margin-left: 0;
+  .mcm-console.pc-redesign .pc-search-row .console-datefilter {
+    width: 120px;
   }
 }
 @media (max-width: 420px) {
