@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useConsoleDialer } from './dial-number';
 import ParkedCallsStrip from './parked-calls-strip';
+import { Ic } from './icons';
 import './parked-calls-list.css';
 
 interface Props {
@@ -27,10 +28,20 @@ const ParkedCallsList = ({ socketEventsManager, ownExtension = '' }: Props) => {
             toast.info('Taking the call. Your phone will ring; answer it to talk to the caller.');
           else toast.error(error || 'That call could not be taken.');
         }}
-        emptyText="No calls are parked right now. During a call, press Park: the call waits here for whoever takes it."
+        renderEmpty={() => (
+          <div className="empty parked-empty" role="status">
+            <Ic n="park" size={30} />
+            <p>
+              <strong>No parked calls</strong>
+              During a call, press Park. Anyone in the company can then pick it up here, or by
+              dialling *71 to *79.
+            </p>
+          </div>
+        )}
       />
       <Link to="/call-park" className="parked-list-board">
-        Open the full park board
+        <Ic n="grid" size={14} />
+        Open the park board
       </Link>
     </section>
   );
