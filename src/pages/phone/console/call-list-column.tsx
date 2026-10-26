@@ -790,7 +790,21 @@ const CallListColumn = ({
   const directionFilter =
     source === 'voicemail' || filterMissedLocally ? [] : activeDirection.filter;
 
-  const { data, isPending, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } =
+  /* The log endpoint can take several seconds. The first page of the last
+     answer for this exact view is kept in sessionStorage (this tab only,
+     gone when it closes) and shown at once on the next visit or reload,
+     while the real request runs behind it and replaces it. */
+  const listCacheKey = `console-call-list:${source}:${source === 'voicemail' ? 'all' : direction}:${filterDate?.from}:${filterDate?.to}`;
+  const cachedFirstPage = useMemo(() => {
+    try {
+      const raw = window.sessionStorage.getItem(listCacheKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, [listCacheKey]);
+
+  const { data, isPending, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } =
     useInfiniteQuery({
       queryKey: [
         'console-call-list',
@@ -799,6 +813,11 @@ const CallListColumn = ({
         filterDate?.from,
         filterDate?.to,
       ],
+      initialData: cachedFirstPage
+        ? { pages: [{ data: { data: { result: cachedFirstPage } } }], pageParams: [1] }
+        : undefined,
+      // Saved data counts as stale straight away, so the real fetch always runs.
+      initialDataUpdatedAt: 0,
       queryFn: ({ pageParam = 1 }) =>
         fetchPhone({
           page: pageParam,
@@ -831,9 +850,22 @@ const CallListColumn = ({
       setSlowLoad(false);
       return undefined;
     }
-    const timer = window.setTimeout(() => setSlowLoad(true), 6000);
+    const timer = window.setTimeout(() => setSlowLoad(true), 12000);
     return () => window.clearTimeout(timer);
   }, [isPending]);
+
+  // Keep the newest first page for the next visit (see listCacheKey above).
+  const freshFirstPage = data?.pages?.[0] as any;
+  useEffect(() => {
+    if (isFetching) return;
+    const result = freshFirstPage?.data?.data?.result;
+    if (!result?.rows) return;
+    try {
+      window.sessionStorage.setItem(listCacheKey, JSON.stringify(result));
+    } catch {
+      /* storage full or blocked: the list still works, just not instantly */
+    }
+  }, [freshFirstPage, isFetching, listCacheKey]);
 
   /* Live update: cdr-ingest (server 121) pushes one event per call it writes
      or merges. Re-running the existing query on that signal - rather than
@@ -1112,6 +1144,14 @@ const CallListColumn = ({
       </div>
 
       <div className="list">
+        {/* Showing the saved list while the fresh one loads: say it's refreshing. */}
+        {isFetching && !isPending && !isFetchingNextPage ? (
+          <div className="cr-refresh-bar" role="status" aria-label="Refreshing calls">
+            <span className="cr-progress" aria-hidden="true">
+              <i />
+            </span>
+          </div>
+        ) : null}
         {isPending ? (
           <div className="cr-loading" role="status" aria-live="polite">
             <span className="cr-progress" aria-hidden="true">

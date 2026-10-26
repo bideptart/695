@@ -1788,6 +1788,14 @@
 .mcm-console .cr-loading .cr-skel-note {
   max-width: 300px;
 }
+/* The same bar over a list that is already showing, while it refreshes. */
+.mcm-console .cr-refresh-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 3px;
+  margin-bottom: 6px;
+}
 .mcm-console .cr-progress {
   position: absolute;
   top: 0;
