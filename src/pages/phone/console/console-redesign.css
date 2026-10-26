@@ -68,9 +68,11 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(62px, 1fr);
+  align-content: center;
   gap: 2px;
   flex: none;
-  padding: 6px 8px 0;
+  height: 52px;
+  padding: 0 8px;
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: 1px solid var(--line);
@@ -1611,7 +1613,8 @@
   border-left: 0;
 }
 .mcm-console.pc-redesign .panel-tabs {
-  align-items: center;
+  align-items: flex-end;
+  height: 52px;
   padding: 0 10px;
 }
 .mcm-console.pc-redesign .ptab {
@@ -1621,6 +1624,19 @@
 }
 .mcm-console.pc-redesign .ptab.on {
   font-weight: 600;
+}
+/* Stretch the main workspace tabs to fill the row, same filled look as the
+   dialer card's tabs on the left, instead of leaving a dead gap before the
+   full-screen button. The record tab (a past call's own details) stays its
+   natural compact size since it isn't one of the six fixed tabs. */
+.mcm-console.pc-redesign .panel-tabs .ptab:not(.record-tab) {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  border-radius: 10px 10px 0 0;
+}
+.mcm-console.pc-redesign .panel-tabs .ptab:not(.record-tab).on {
+  background: var(--pc-wash);
 }
 .mcm-console.pc-redesign .ptab:disabled {
   opacity: 0.45;
@@ -1712,6 +1728,10 @@
   
   
   
+  .mcm-console.pc-redesign .pc-tabs,
+  .mcm-console.pc-redesign .panel-tabs {
+    height: 46px;
+  }
   .mcm-console.pc-redesign .ptab {
     padding: 11px 9px 9px;
   }
