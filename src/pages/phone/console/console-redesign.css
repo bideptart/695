@@ -393,7 +393,7 @@
   background: var(--pc-wash);
 }
 .mcm-console.pc-redesign .key b {
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 500;
   line-height: 1;
 }
@@ -407,7 +407,7 @@
    without pushing the 0 off line with the other digits. */
 .mcm-console.pc-redesign .key[data-key='0'] i {
   margin-top: 2px;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 0.7;
 }
@@ -419,7 +419,7 @@
   display: none;
 }
 .mcm-console.pc-redesign .key[data-key='*'] b {
-  font-size: 36px;
+  font-size: 30px;
   transform: translateY(0.17em);
 }
 .mcm-console.pc-redesign .key:disabled {
@@ -1898,14 +1898,14 @@
     border-radius: 10px;
   }
   .mcm-console.pc-redesign .key b {
-    font-size: 24px;
+    font-size: 20px;
   }
   .mcm-console.pc-redesign .key i {
     margin-top: 0;
-    font-size: 9.5px;
+    font-size: 9px;
   }
   .mcm-console.pc-redesign .key[data-key='*'] b {
-    font-size: 34px;
+    font-size: 28px;
   }
   .mcm-console.pc-redesign .dial-actions > .btn {
     height: 40px;
