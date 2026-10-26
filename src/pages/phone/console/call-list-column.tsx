@@ -1114,7 +1114,9 @@ const CallListColumn = ({
       <div className="list">
         {isPending ? (
           <div className="cr-loading" role="status" aria-live="polite">
-            <span className="cr-spinner" aria-hidden="true" />
+            <span className="cr-progress" aria-hidden="true">
+              <i />
+            </span>
             <p>
               Loading{' '}
               {source === 'voicemail' ? 'voicemails' : source === 'recording' ? 'recordings' : 'calls'}
