@@ -1632,6 +1632,12 @@
   justify-content: center;
   min-width: 0;
 }
+/* The bar clips vertically (overflow-y: hidden), so the base -1px bottom
+   margin pushed half the active underline out of view. */
+.mcm-console.pc-redesign .panel-tabs .ptab {
+  margin-bottom: 0;
+  border-bottom-width: 2px;
+}
 .mcm-console.pc-redesign .ptab:disabled {
   opacity: 0.45;
   cursor: not-allowed;
