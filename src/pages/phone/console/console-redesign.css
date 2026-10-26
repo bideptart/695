@@ -1799,7 +1799,7 @@
 }
 .mcm-console.pc-redesign .pc-list .seg button.on {
   background: var(--surface);
-  color: var(--accent-ink);
+  color: var(--ink);
   box-shadow: var(--pc-shadow);
 }
 /* Search fills the row; the date range keeps its width beside it. */
