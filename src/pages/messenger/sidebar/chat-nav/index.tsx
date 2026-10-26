@@ -258,7 +258,7 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
     <>
       <PageSidebarLayout
         icon={<ChatLine className="h-6 w-6 text-gray-900" />}
-        title={isCompact ? '' : 'Chat'}
+        title=""
         fillWidth
         showCollapseButton={false}
         // The header previously carried a pin/unpin button here; removed.

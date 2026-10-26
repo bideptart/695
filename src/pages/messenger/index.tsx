@@ -27,8 +27,6 @@ import {
   XIcon,
   LucideUser,
   Loader2,
-  MessageSquareText,
-  Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
@@ -49,7 +47,6 @@ import { canUseOmniChannel, getAllowedOmniChannels } from './omni-permissions';
 import useDebounce from '@/hooks/use-debounce';
 import { useLoadMoreUsersObserver, useMessengerUsers } from './hooks/use-messenger-users';
 import '@/components/mcm/mcm-page.css';
-import './chat-redesign.css';
 import { chatDraftKey } from '@/lib/chat-drafts';
 
 type ChannelType = keyof typeof CHANNELS_ICON;
@@ -1565,12 +1562,7 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
 
   return (
     <div className="mcm-page mcm-admin">
-      <div
-        className={cn(
-          'w-full h-full min-h-0 flex overflow-hidden bg-white dark:bg-card',
-          chatType !== 'chat' && 'mx-shell',
-        )}
-      >
+      <div className="w-full h-full min-h-0 flex overflow-hidden bg-white dark:bg-card">
         {chatType === 'chat' ? (
           <>
             <section
@@ -1626,7 +1618,7 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
                 squeezing its header into "Unkn.../Websi..." truncation. */}
             <section
               className={cn(
-                'mx-panel h-full min-h-0 w-full min-w-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card',
+                'h-full min-h-0 w-full min-w-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card',
                 'lg:w-80 lg:min-w-80 lg:max-w-80 xl:w-[340px] xl:min-w-[340px] xl:max-w-[340px] xxl:w-[380px] xxl:min-w-[380px] xxl:max-w-[380px]',
                 conversationList.selectedConversationId ? 'hidden lg:block' : 'block',
               )}
@@ -1640,7 +1632,7 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
             </section>
             <section
               className={cn(
-                'mx-panel h-full min-h-0 w-full min-w-0 flex-1 bg-white dark:bg-card',
+                'h-full min-h-0 w-full min-w-0 flex-1 bg-white dark:bg-card',
                 conversationList.selectedConversationId ? 'block' : 'hidden lg:block',
               )}
             >
@@ -1663,23 +1655,48 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
                    below, which stays exactly as it was for the real
                    whatsapp/website/instagram/... deep links. */
                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-white dark:bg-card p-6 text-center">
-                  {/* Two chat bubbles on a soft disc, drawn from icons so it
-                      follows the tenant's primary colour and dark mode. */}
-                  <div className="relative mb-4 size-36" aria-hidden="true">
-                    <span className="absolute inset-0 rounded-full bg-primary/5" />
-                    <span className="absolute inset-5 rounded-full bg-primary/10" />
-                    <span className="absolute top-9 left-7 flex size-16 items-center justify-center rounded-2xl rounded-bl-md bg-primary text-primary-foreground shadow-lg shadow-primary/20">
-                      <MessageSquareText className="size-8" />
-                    </span>
-                    <span className="absolute top-[4.5rem] right-5 flex h-11 w-14 items-center justify-center gap-1 rounded-2xl rounded-br-md bg-white shadow-md ring-1 ring-primary/10 dark:bg-gray-800">
-                      <span className="size-1.5 rounded-full bg-primary/50" />
-                      <span className="size-1.5 rounded-full bg-primary/50" />
-                      <span className="size-1.5 rounded-full bg-primary/50" />
-                    </span>
-                    <Sparkles className="absolute top-2 right-6 size-4 text-primary/70" />
-                    <span className="absolute bottom-6 left-4 size-1.5 rounded-full bg-primary/40" />
-                    <span className="absolute top-6 left-3 size-1 rounded-full bg-primary/30" />
-                  </div>
+                  {/* Two chat bubbles on a soft halo. Drawn in currentColor
+                      (text-primary) so it follows the tenant's brand colour;
+                      the reply bubble switches to grey-800 in dark mode. */}
+                  <svg
+                    className="mb-5 h-[132px] w-[168px] text-primary"
+                    viewBox="0 0 168 132"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <filter id="mx-empty-shadow" x="-30%" y="-30%" width="160%" height="170%">
+                        <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#1e3a8a" floodOpacity="0.14" />
+                      </filter>
+                    </defs>
+                    <circle cx="84" cy="66" r="62" fill="currentColor" opacity="0.05" />
+                    <circle cx="84" cy="66" r="44" fill="currentColor" opacity="0.07" />
+                    {/* Message, with three lines of text and a tail. */}
+                    <g filter="url(#mx-empty-shadow)">
+                      <path
+                        d="M48 30h48a14 14 0 0 1 14 14v22a14 14 0 0 1-14 14H64l-12 10v-10h-4a14 14 0 0 1-14-14V44a14 14 0 0 1 14-14Z"
+                        fill="currentColor"
+                      />
+                    </g>
+                    <rect x="48" y="44" width="40" height="5" rx="2.5" fill="#fff" opacity="0.95" />
+                    <rect x="48" y="54" width="48" height="5" rx="2.5" fill="#fff" opacity="0.7" />
+                    <rect x="48" y="64" width="28" height="5" rx="2.5" fill="#fff" opacity="0.5" />
+                    {/* Reply being typed. */}
+                    <g filter="url(#mx-empty-shadow)">
+                      <path
+                        className="fill-white dark:fill-gray-800"
+                        d="M94 66h38a12 12 0 0 1 12 12v12a12 12 0 0 1-12 12h-2v9l-11-9H94a12 12 0 0 1-12-12V78a12 12 0 0 1 12-12Z"
+                      />
+                    </g>
+                    <circle cx="101" cy="84" r="3.2" fill="currentColor" opacity="0.35" />
+                    <circle cx="113" cy="84" r="3.2" fill="currentColor" opacity="0.55" />
+                    <circle cx="125" cy="84" r="3.2" fill="currentColor" opacity="0.8" />
+                    {/* Sparkles and specks. */}
+                    <path d="M138 18c1.2 5 3 6.8 8 8-5 1.2-6.8 3-8 8-1.2-5-3-6.8-8-8 5-1.2 6.8-3 8-8Z" fill="currentColor" opacity="0.75" />
+                    <path d="M30 22c.7 2.9 1.8 4 4.6 4.6-2.8.7-3.9 1.8-4.6 4.6-.7-2.8-1.8-3.9-4.6-4.6 2.8-.6 3.9-1.7 4.6-4.6Z" fill="currentColor" opacity="0.45" />
+                    <circle cx="24" cy="92" r="2.5" fill="currentColor" opacity="0.3" />
+                    <circle cx="150" cy="56" r="2" fill="currentColor" opacity="0.3" />
+                  </svg>
                   <p className="text-lg font-semibold text-gray-900 dark:text-foreground">
                     No conversation selected
                   </p>

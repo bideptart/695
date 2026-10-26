@@ -187,33 +187,34 @@ const ConversationList = ({ list, teams, labels, agentOptions }: ConversationLis
         </label>
       </div>
 
-      {/* Mine / Unassigned / All as pills; the open one filled dark. */}
-      <div className="flex items-center gap-1.5 px-4 pb-3" role="tablist" aria-label="Assigned to">
-        {ASSIGNEE_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={assigneeTab === tab.key}
-            onClick={() => setAssigneeTab(tab.key)}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
-              assigneeTab === tab.key
-                ? 'bg-primary/10 text-primary'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-gray-100',
-            )}
-          >
-            {tab.label}
-            <span
+      {/* Mine / Unassigned / All: the same segmented toggle as the call
+          history's All / Inbound / Outbound / Missed on the Phone page - a
+          light track, equal segments, the open one white with dark text. */}
+      <div className="px-4 pb-3">
+        <div
+          className="grid auto-cols-fr grid-flow-col gap-1 rounded-[10px] bg-[#eff4ff] p-1 dark:bg-[#142039]"
+          role="tablist"
+          aria-label="Assigned to"
+        >
+          {ASSIGNEE_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={assigneeTab === tab.key}
+              onClick={() => setAssigneeTab(tab.key)}
               className={cn(
-                'text-[11px] font-medium',
-                assigneeTab === tab.key ? 'text-primary' : 'text-gray-400',
+                'inline-flex h-[30px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-1.5 text-[12.5px] font-semibold whitespace-nowrap transition-colors',
+                assigneeTab === tab.key
+                  ? 'bg-white text-[#0d1526] shadow-[0_1px_3px_rgba(37,76,150,0.06)] dark:bg-gray-900 dark:text-gray-100'
+                  : 'text-[#6b7891] hover:text-[#0d1526] dark:text-gray-400 dark:hover:text-gray-100',
               )}
             >
-              {assigneeCounts[tab.key]}
-            </span>
-          </button>
-        ))}
+              {tab.label}
+              <span className="text-[11px] font-medium text-[#93a0b8]">{assigneeCounts[tab.key]}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Conversations / Search Results */}

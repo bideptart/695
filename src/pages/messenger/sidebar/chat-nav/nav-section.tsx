@@ -20,7 +20,7 @@ interface ChatNavSectionProps {
  * rather than a small-caps heading. */
 const ChatNavSection = ({ title, icon, expanded, onToggle, children, action }: ChatNavSectionProps) => {
   return (
-    <div className="mx-nav-section mt-0.5">
+    <div className="mt-0.5">
       <div className="group flex items-center gap-1 rounded-lg pr-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
         <button
           type="button"
