@@ -1012,13 +1012,6 @@ const CallListColumn = ({
     { key: 'voicemail', label: 'Voicemails', show: true },
   ];
 
-  const sourceHead =
-    source === 'recording'
-      ? { icon: 'rec' as const, title: 'Recordings', sub: 'Review and listen to your recorded calls.' }
-      : source === 'voicemail'
-        ? { icon: 'vm' as const, title: 'Voicemails', sub: 'Listen to messages callers left for you.' }
-        : null;
-  const listCount = `${rows.length}${hasNextPage ? '+' : ''}`;
   const dateFilter = (
     <div className="console-datefilter">
       <DateDropdown
@@ -1032,24 +1025,6 @@ const CallListColumn = ({
   return (
     <div className={`col calls${variant === 'tab' ? ' pc-list' : ''}`}>
       <div className="col-head">
-        {variant === 'tab' ? (
-          <>
-            {sourceHead ? (
-              <div className="pc-list-head">
-                <span className="pc-list-ic" aria-hidden="true">
-                  <Ic n={sourceHead.icon} size={16} />
-                </span>
-                <span className="pc-list-title">
-                  <strong>{sourceHead.title}</strong>
-                  <small>{sourceHead.sub}</small>
-                </span>
-                <span className="pc-list-count num" title={`${listCount} in this date range`}>
-                  {isPending ? '' : listCount}
-                </span>
-              </div>
-            ) : null}
-          </>
-        ) : null}
         {variant === 'column' ? (
           <>
         {/* The column heading said "Calls" directly above a "Calls" tab, which

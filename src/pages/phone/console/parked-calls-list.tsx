@@ -16,9 +16,6 @@ const ParkedCallsList = ({ socketEventsManager, ownExtension = '' }: Props) => {
   const { dial } = useConsoleDialer();
   return (
     <section className="parked-list" aria-label="Parked calls">
-      <p className="parked-list-note">
-        Anyone in the company can pick these up, here or by dialling the slot code (*71 to *79).
-      </p>
       <ParkedCallsStrip
         socketEventsManager={socketEventsManager}
         ownExtension={ownExtension}

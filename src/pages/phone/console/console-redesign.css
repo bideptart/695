@@ -1714,42 +1714,6 @@
   padding: 13px 13px 10px;
   border-bottom: 0;
 }
-.mcm-console.pc-redesign .pc-list-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.mcm-console.pc-redesign .pc-list-ic {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border: 1px solid var(--pc-edge);
-  border-radius: 10px;
-  background: var(--pc-wash);
-  color: var(--accent-ink);
-}
-.mcm-console.pc-redesign .pc-list-title {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-}
-.mcm-console.pc-redesign .pc-list-title strong {
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
-}
-.mcm-console.pc-redesign .pc-list-title small {
-  color: var(--ink-4);
-  font-size: 11.5px;
-}
-.mcm-console.pc-redesign .pc-list-count {
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
 .mcm-console.pc-redesign .pc-list .search-mini input {
   height: 40px;
   border: 1px solid var(--pc-edge);

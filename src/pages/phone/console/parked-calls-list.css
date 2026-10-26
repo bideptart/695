@@ -4,10 +4,10 @@
   gap: 10px;
   padding: 10px 12px 14px;
 }
-.mcm-console .parked-list-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-3, #5b6478);
+/* The tab names the list already; the strip keeps its own heading on the call
+   screen, where it is the only label. */
+.mcm-console .parked-list .pc-parked-head {
+  display: none;
 }
 .mcm-console .pc-parked.is-empty .pc-parked-empty {
   margin: 0;
