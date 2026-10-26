@@ -21,13 +21,14 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
    counted, never enforced. Managers change it from here; the change is
    parked while the person is on a queue call and applied when it ends. */
 const DUTY_TONE_CLASS: Record<string, string> = {
-  good: 'bg-green-100 text-green-800',
-  warn: 'bg-amber-100 text-amber-800',
-  busy: 'bg-red-100 text-red-800',
+  /* dark: a deep wash with light text, as the top bar's duty chip (light boxes on a dark page read 4.2:1). */
+  good: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300',
+  warn: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  busy: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
   /* Working away from the queues (Busy, a meeting, training) is neither a
      rest break nor a fault, so it is neither amber nor red. */
-  work: 'bg-sky-100 text-sky-800',
-  idle: 'bg-gray-100 text-gray-700',
+  work: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+  idle: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
 };
 
 export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {

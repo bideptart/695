@@ -20,34 +20,34 @@ const messageStatus = function (key: string = '') {
   const status = {
     Delivered: (
       <div className="w-full flex">
-        <div className="flex items-center gap-1 bg-ucass-active-bg rounded-full px-2 py-1">
-          <CheckCheckIcon width={16} height={16} className="text-primary" />
-          <div className="text-xs xxl:text-sm text-primary flex">Delivered</div>
+        <div className="flex items-center gap-1 bg-ucass-active-bg dark:bg-blue-950 rounded-full px-2 py-1">
+          <CheckCheckIcon width={16} height={16} className="text-primary dark:text-blue-300" />
+          <div className="text-xs xxl:text-sm text-primary dark:text-blue-300 flex">Delivered</div>
         </div>
       </div>
     ),
 
     Success: (
       <div className="flex items-end gap-1">
-        <CheckCheckIcon width={12} height={12} className="text-primary" />
-        <div className="text-[10px] text-primary flex">Success</div>
+        <CheckCheckIcon width={12} height={12} className="text-primary dark:text-blue-300" />
+        <div className="text-[10px] text-primary dark:text-blue-300 flex">Success</div>
       </div>
     ),
 
     Pending: (
       <div className="w-full flex">
-        <div className="flex items-center gap-1 bg-green-50 rounded-full px-2 py-1">
-          <CheckIcon width={16} height={16} className="text-green-500" />
-          <div className="text-xs xxl:text-sm text-green-500 flex">Pending</div>
+        <div className="flex items-center gap-1 bg-green-50 dark:bg-green-950 rounded-full px-2 py-1">
+          <CheckIcon width={16} height={16} className="text-green-500 dark:text-green-300" />
+          <div className="text-xs xxl:text-sm text-green-500 dark:text-green-300 flex">Pending</div>
         </div>
       </div>
     ),
 
     Reset: (
       <div className="w-full flex">
-        <div className="flex items-center gap-1 bg-yellow-50 rounded-full px-2 py-1">
-          <ClockFading width={16} height={16} className="text-yellow-500" />
-          <div className="text-xs xxl:text-sm text-yellow-500 flex">{key}</div>
+        <div className="flex items-center gap-1 bg-yellow-50 dark:bg-yellow-950 rounded-full px-2 py-1">
+          <ClockFading width={16} height={16} className="text-yellow-500 dark:text-yellow-300" />
+          <div className="text-xs xxl:text-sm text-yellow-500 dark:text-yellow-300 flex">{key}</div>
         </div>
       </div>
     ),
@@ -56,9 +56,9 @@ const messageStatus = function (key: string = '') {
   return (
     status[key as keyof typeof status] || (
       <div className="w-full flex">
-        <div className="flex items-center gap-1 bg-red-50 rounded-full px-2 py-1">
-          <TriangleAlert width={16} height={16} className="text-red-500" />
-          <div className="text-xs xxl:text-sm text-red-500 flex">{key}</div>
+        <div className="flex items-center gap-1 bg-red-50 dark:bg-red-950 rounded-full px-2 py-1">
+          <TriangleAlert width={16} height={16} className="text-red-500 dark:text-red-300" />
+          <div className="text-xs xxl:text-sm text-red-500 dark:text-red-300 flex">{key}</div>
         </div>
       </div>
     )

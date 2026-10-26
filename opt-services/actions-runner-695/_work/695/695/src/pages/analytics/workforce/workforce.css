@@ -124,3 +124,7 @@
 /* The editors' own filled buttons (Send request, Approve) in the accent with
    white text, readable in light and dark. */
 .analytics-b .wf-manage .analytics-report-page__body button[class*='bg-ucass-primary-200']:not(:disabled) { border-color: var(--accent); background: var(--accent); color: #fff; }
+/* Dark mode's accent is light: white on it was 3.1:1, the page ground reads 6:1 or more. */
+.dark .analytics-b .wf-manage .analytics-report-page__toolbar button[class*='bg-ucass-primary-200'],
+.dark .analytics-b .wf-manage .analytics-report-page__toolbar button[class*='bg-ucass-primary-200']:not(:disabled):hover,
+.dark .analytics-b .wf-manage .analytics-report-page__body button[class*='bg-ucass-primary-200']:not(:disabled) { color: var(--ground); }

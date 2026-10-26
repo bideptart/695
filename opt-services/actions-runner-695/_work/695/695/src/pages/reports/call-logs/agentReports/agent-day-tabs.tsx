@@ -82,7 +82,7 @@ const ExportButton = ({ name, head, rows }: { name: string; head: readonly strin
     <Button
       type="button"
       variant="outline"
-      className="h-8 shrink-0 gap-1 text-xs"
+      className="h-8 shrink-0 gap-1 text-xs dark:text-blue-300"
       disabled={!rows.length}
       onClick={() => downloadCsv(name, [...head], rows)}
     >

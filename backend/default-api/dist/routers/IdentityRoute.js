@@ -68,6 +68,23 @@ const identityProofUpload = (fieldName) => {
     };
 };
 const identityRoute = express_1.default.Router();
+/* MCM_IDENTITY_LOCAL_V1 - identities, proofs and supporting documents are kept
+   on 695 and reviewed by the company's admins (owner's decision, 20 Oct 2026).
+   Registered first, so these answer before the supplier-bound handlers below. */
+const IdentityLocal_1 = require("../controllers/Identity/IdentityLocalController").live;
+const RoleGuard_1 = require("../middlewares/RoleGuard");
+const local_1 = (name) => (0, responseHelper_1.catchErrors)(IdentityLocal_1[name]);
+identityRoute.get("/requirements", AuthMiddleware_1.default, local_1("requirements"));
+identityRoute.post("/proof/types", AuthMiddleware_1.default, local_1("proofTypes"));
+identityRoute.get("/supporting/document/templates", AuthMiddleware_1.default, local_1("supportingDocumentTemplates"));
+identityRoute.post("/create", AuthMiddleware_1.default, (0, validator_1.validate)(IdentityValidator_1.identityCreateValidation), local_1("create"));
+identityRoute.post("/update", AuthMiddleware_1.default, local_1("update"));
+identityRoute.delete("/delete/:identity_id", AuthMiddleware_1.default, local_1("remove"));
+identityRoute.post("/upload/proof", AuthMiddleware_1.default, identityProofUpload("identity_proof"), local_1("uploadProofs"));
+identityRoute.post("/upload/supporting/document", AuthMiddleware_1.default, identityProofUpload("identity_supporting_document"), local_1("uploadSupportingDocuments"));
+identityRoute.delete("/address/delete/proof/:proof_id/:type", AuthMiddleware_1.default, (req, res, next) => (String(req.params.type) === "address" ? next() : local_1("removeDocument")(req, res, next)));
+identityRoute.post("/review", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, local_1("review"));
+identityRoute.get("/document/:uuid", AuthMiddleware_1.default, local_1("openDocument"));
 const { identityList, identityCreate, identityAddressCreate, uploadDidIdentityProof, didRequirements, getProofTypes, getSupportingDocumentTemplates, uploadSupportingDocument, identityUpdate, identityDelete, identityAddressUpdate, assignDidToIdentity, assignDidToIdentityCallBack, identityAddressList, identityAddressUploadProof, identityAddressDelete, identityAddressProofDelete, didIdentityVerificationList } = new IdentityController_1.default();
 identityRoute.post("/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(identityList));
 identityRoute.post("/create", AuthMiddleware_1.default, (0, validator_1.validate)(IdentityValidator_1.identityCreateValidation), (0, responseHelper_1.catchErrors)(identityCreate));

@@ -1053,6 +1053,16 @@
     cursor: not-allowed !important;
     opacity: 50 !important;
   }
+  /* The same switched-off look in dark mode, instead of light-grey boxes on a dark page. */
+  .dark button:disabled,
+  .dark input:disabled,
+  .dark select:disabled,
+  .dark textarea:disabled,
+  .dark .custom-react-select__control--is-disabled {
+    background-color: var(--color-gray-800) !important;
+    border-color: var(--color-gray-700) !important;
+    color: var(--color-gray-400) !important;
+  }
 
   input[type='radio']:disabled,
   input[type='checkbox']:disabled {
@@ -2012,7 +2022,8 @@ a:has(> div > .mcm-rail-label)::after {
   color: var(--mcm-ink);
 }
 .dark .mcm-app-header .global-search-input::placeholder {
-  color: var(--mcm-ink-4);
+  /* ink-4 read 3.8:1 on the search field; ink-3 is 6.3:1. */
+  color: var(--mcm-ink-3);
 }
 /* The Ctrl K hint and the avatar's ring were white boxes on the dark bar. */
 .dark .mcm-app-header .global-search-kbd {

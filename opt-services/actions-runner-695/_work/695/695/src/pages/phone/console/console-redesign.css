@@ -68,9 +68,11 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(62px, 1fr);
-  gap: 2px;
+  align-content: stretch;
+  gap: 0;
   flex: none;
-  padding: 6px 8px 0;
+  height: 52px;
+  padding: 0;
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: 1px solid var(--line);
@@ -89,7 +91,7 @@
   min-width: 0;
   padding: 6px 2px 7px;
   border-bottom: 2px solid transparent;
-  border-radius: 10px 10px 0 0;
+  border-radius: 0;
   color: var(--ink-3);
   font-size: 10.5px;
   font-weight: 500;
@@ -1611,7 +1613,8 @@
   border-left: 0;
 }
 .mcm-console.pc-redesign .panel-tabs {
-  align-items: center;
+  align-items: flex-end;
+  height: 52px;
   padding: 0 10px;
 }
 .mcm-console.pc-redesign .ptab {
@@ -1621,6 +1624,19 @@
 }
 .mcm-console.pc-redesign .ptab.on {
   font-weight: 600;
+}
+/* Each tab is its label plus an equal share of the spare width, so the gaps
+   between labels are all the same. The record tab keeps its compact size. */
+.mcm-console.pc-redesign .panel-tabs .ptab:not(.record-tab) {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+}
+/* The bar clips vertically (overflow-y: hidden), so the base -1px bottom
+   margin pushed half the active underline out of view. */
+.mcm-console.pc-redesign .panel-tabs .ptab {
+  margin-bottom: 0;
+  border-bottom-width: 2px;
 }
 .mcm-console.pc-redesign .ptab:disabled {
   opacity: 0.45;
@@ -1642,7 +1658,8 @@
   width: 32px;
   height: 32px;
   flex: none;
-  margin-left: auto;
+  align-self: center;
+  margin-left: 8px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface);
@@ -1712,6 +1729,10 @@
   
   
   
+  .mcm-console.pc-redesign .pc-tabs,
+  .mcm-console.pc-redesign .panel-tabs {
+    height: 46px;
+  }
   .mcm-console.pc-redesign .ptab {
     padding: 11px 9px 9px;
   }

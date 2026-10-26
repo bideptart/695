@@ -1,3 +1,4 @@
+import { lowContrast } from './support/contrast';
 import { expect, test, type Page } from '@playwright/test';
 import { ME_UUID, OTHER_UUID } from './support/api-mock';
 import { ALAN, KATH, fits, json, menu, ok, open, tile } from './support/people-world';
@@ -384,47 +385,51 @@ test('P55 dark mode: the app top bar is dark; light mode keeps it white', async 
     return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255;
   });
   expect(initials).toBeGreaterThan(0.6);
-  /* Every piece of text in the dark bar reads against what is behind it (WCAG AA: 4.5:1, 3:1 for large or bold 14 px+). */
-  const weak = await page.locator('header.mcm-app-header').evaluate((root) => {
-    /* Any CSS colour (rgb, oklab, color-mix, ...) to [r, g, b, a] through a canvas pixel. */
-    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-    const rgb = (c: string) => {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = '#000';
-      ctx.fillStyle = c;
-      ctx.fillRect(0, 0, 1, 1);
-      const d = ctx.getImageData(0, 0, 1, 1).data;
-      return [d[0], d[1], d[2], d[3] / 255];
-    };
-    const lum = ([r, g, b]: number[]) => {
-      const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-    };
-    const bgOf = (el: Element | null): number[] => {
-      for (let n = el; n; n = n.parentElement) {
-        const c = rgb(getComputedStyle(n).backgroundColor);
-        if (c[3] > 0.5) return c.slice(0, 3);
-      }
-      return [0, 0, 0];
-    };
-    const out: string[] = [];
-    root.querySelectorAll('*').forEach((el) => {
-      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
-      const r = el.getBoundingClientRect();
-      const cs = getComputedStyle(el);
-      if (!own || !r.width || !r.height || cs.visibility === 'hidden' || Number(cs.opacity) < 0.5) return;
-      const a = lum(rgb(cs.color).slice(0, 3)), b = lum(bgOf(el));
-      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
-      const need = size >= 18.66 || (bold && size >= 14) ? 3 : 4.5;
-      if (ratio < need) out.push(`${el.textContent!.trim().slice(0, 20)} ${ratio.toFixed(2)}:1`);
-    });
-    return out;
-  });
-  expect(weak, 'text in the dark top bar below the contrast floor').toEqual([]);
+  /* Every text, placeholder and tooltip in the dark bar and on the page reads against what is
+     really behind it (see-through layers blended in): WCAG AA 4.5:1, 3:1 for large or bold 14 px+. */
+  expect.soft(await lowContrast(page, 'header.mcm-app-header'), 'dark top bar').toEqual([]);
+  expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), 'dark Overview page').toEqual([]);
+  const tip = page.locator('header.mcm-app-header [data-slot="tooltip-trigger"]').first();
+  if (await tip.count()) {
+    await tip.hover();
+    await expect(page.locator('[data-slot="tooltip-content"]').first()).toBeVisible();
+    expect.soft(await lowContrast(page, '[data-slot="tooltip-content"]'), 'dark tooltip').toEqual([]);
+  }
   for (const [w, h] of [[1366, 768], [1365, 615]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.screenshot({ path: test.info().outputPath(`p55-dark-${w}x${h}.png`) });
+  }
+});
+
+test('P55 dark mode: Contact centre, Workforce, People and Captain pages meet the contrast floor', async ({ page }) => {
+  test.setTimeout(240_000);
+  const paths = [
+    '/analytics/contact-centre/queues-live', '/analytics/contact-centre/agents-live', '/analytics/contact-centre/queues',
+    '/analytics/contact-centre/agents', '/analytics/contact-centre/flows', '/analytics/contact-centre/campaigns-live',
+    '/analytics/workforce/real-time', '/analytics/workforce/schedules', '/analytics/workforce/time-off',
+    '/analytics/people', '/analytics/captain/live', '/analytics/workforce/manage',
+    '/analytics/contact-centre/queues?range=7d', '/analytics/contact-centre/agents?range=7d',
+  ];
+  for (const path of paths) {
+    await open(page, 'ADMIN', path, { theme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect.soft(page.locator('.ab-main'), `${path} draws`).toBeVisible();
+    await page.waitForTimeout(800);
+    expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), `dark ${path}`).toEqual([]);
+  }
+  /* Every tab of Edit schedules & time off, and of the agent and queue reports. */
+  for (const [path, tabs] of [
+    ['/analytics/workforce/manage', ['Time off', 'Schedules']],
+    ['/analytics/contact-centre/agents?range=7d', ['Day', 'Breaks']],
+  ] as const) {
+    await open(page, 'ADMIN', path, { theme: 'dark' });
+    for (const name of tabs) {
+      const tab = page.getByRole('tab', { name, exact: true }).or(page.getByRole('button', { name, exact: true })).first();
+      if (!(await tab.count())) continue;
+      await tab.click();
+      await page.waitForTimeout(600);
+      expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), `dark ${path} › ${name}`).toEqual([]);
+    }
   }
 });
 
