@@ -2046,6 +2046,55 @@
   letter-spacing: -0.01em;
 }
 
+/* ---- workspace panes (Call details … Contact): one type system ----
+   Numbers, times and durations in the sans with even-width digits, not a
+   monospace; label/value values at medium weight in the softer ink rather
+   than bold; the provenance chips ("derived", "live", "live calls only")
+   as small grey pills (green when live) instead of monospace badges; the
+   Copilot card in the console's blue, not purple; and the past-call tab is
+   only blue while it is the open tab, like every other tab. */
+.mcm-console.pc-redesign .panel-col .num {
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.mcm-console.pc-redesign .panel-col .kv .v {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.mcm-console.pc-redesign .panel-col .src {
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+.mcm-console.pc-redesign .panel-col .src.live {
+  background: var(--pc-green-wash);
+  color: var(--pc-green-ink);
+}
+.mcm-console.pc-redesign .panel-col .aicard {
+  border-color: var(--pc-edge);
+  background: var(--pc-wash);
+}
+.mcm-console.pc-redesign .panel-col .aicard .ac-head,
+.mcm-console.pc-redesign .panel-col .aicard .ac-kind,
+.mcm-console.pc-redesign .panel-col .aicard .ac-head .ic {
+  color: var(--accent-ink);
+}
+.mcm-console.pc-redesign .ptab.record-tab {
+  color: var(--ink-3);
+}
+.mcm-console.pc-redesign .ptab.record-tab.on {
+  background: transparent;
+  color: var(--accent-ink);
+}
+
 /* ---- call record legs: one call per row, three lines ---- */
 .mcm-console.pc-redesign .leg .cr-av {
   width: 36px;

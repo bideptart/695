@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import CreateContactNew from '@/pages/new-contact/create-new-contact';
+import NumberWithFlag from '@/components/custom/number-with-flag';
 import { useDialpad } from '@/hooks/use-dialpad';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { Ic } from '../icons';
@@ -137,7 +138,9 @@ const ContactPane = ({
         <div className="pc-body tight">
           <div className="kv">
             <span className="k">Number</span>
-            <span className="v num">{number}</span>
+            <span className="v num">
+              <NumberWithFlag number={number} />
+            </span>
           </div>
           <div className="kv">
             <span className="k">Company</span>

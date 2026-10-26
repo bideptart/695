@@ -77,7 +77,7 @@ const SummaryPane = ({
         ) : DEMO_ENABLED ? (
           <DemoChip />
         ) : (
-          <span className="tag">No recap yet</span>
+          <span className="src">No recap yet</span>
         )}
       </div>
 
