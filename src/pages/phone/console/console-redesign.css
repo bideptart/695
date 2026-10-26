@@ -1871,10 +1871,25 @@
 .mcm-console.pc-redesign .col.panel-col {
   border-left: 0;
 }
-/* A pane's empty state (Copilot armed, "pick a call…") sits in the middle of
-   the pane, not up against the tabs. */
+/* Every tab's empty state (Copilot armed, "pick a call…") puts its icon on
+   the same spot, so switching tabs doesn't make it jump. Anchored to the
+   whole pane - Copilot's ask box under it would otherwise lift it - and by
+   its top, not its middle, because Copilot's message runs a line longer.
+   The padding and icon size are pinned for the same reason. */
+.mcm-console.pc-redesign .panel-col .ppane {
+  position: relative;
+}
 .mcm-console.pc-redesign .pscroll > .empty:only-child {
-  margin-block: auto;
+  position: absolute;
+  top: max(12px, calc(50% - 84px));
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  padding: 36px 24px !important;
+}
+.mcm-console.pc-redesign .pscroll > .empty:only-child > svg {
+  width: 30px;
+  height: 30px;
 }
 .mcm-console.pc-redesign .panel-tabs {
   align-items: flex-end;

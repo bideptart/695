@@ -399,8 +399,8 @@ const CopilotPane = ({
               </div>
             </>
           ) : (
-            <div className="empty" style={{ padding: '20px 0' }}>
-              <Ic n="spark" size={34} fill />
+            <div className="empty">
+              <Ic n="spark" size={30} fill />
               {String(getEnv().VITE_AI_SOCKET_URL || '').trim() ? (
                 <p>
                   <strong style={{ color: 'var(--ink)' }}>Copilot is armed.</strong>
