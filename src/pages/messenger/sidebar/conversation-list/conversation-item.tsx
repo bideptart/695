@@ -47,14 +47,14 @@ const ConversationItem = ({
       onContextMenu={onContextMenu}
       aria-pressed={selected}
       className={cn(
-        'mb-0.5 flex w-full items-start gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors',
+        'mb-0.5 flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors',
         selected ? 'bg-primary/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800',
       )}
     >
       <div className="relative shrink-0">
         <CustomAvatar
           name={conversation.contact.name || 'Unknown Contact'}
-          size="40"
+          size="44"
           showPresence={false}
           textClass="text-xs leading-none"
         />

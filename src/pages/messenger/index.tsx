@@ -27,6 +27,8 @@ import {
   XIcon,
   LucideUser,
   Loader2,
+  MessageSquareText,
+  Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
@@ -48,7 +50,6 @@ import useDebounce from '@/hooks/use-debounce';
 import { useLoadMoreUsersObserver, useMessengerUsers } from './hooks/use-messenger-users';
 import '@/components/mcm/mcm-page.css';
 import './chat-redesign.css';
-import { ChatLine } from '@/assets/icons';
 import { chatDraftKey } from '@/lib/chat-drafts';
 
 type ChannelType = keyof typeof CHANNELS_ICON;
@@ -1662,15 +1663,29 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
                    below, which stays exactly as it was for the real
                    whatsapp/website/instagram/... deep links. */
                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-white dark:bg-card p-6 text-center">
-                  <span className="mb-2 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                    <ChatLine className="size-6" />
-                  </span>
-                  <p className="text-base font-semibold text-gray-900 dark:text-foreground">
-                    Pick a conversation
+                  {/* Two chat bubbles on a soft disc, drawn from icons so it
+                      follows the tenant's primary colour and dark mode. */}
+                  <div className="relative mb-4 size-36" aria-hidden="true">
+                    <span className="absolute inset-0 rounded-full bg-primary/5" />
+                    <span className="absolute inset-5 rounded-full bg-primary/10" />
+                    <span className="absolute top-9 left-7 flex size-16 items-center justify-center rounded-2xl rounded-bl-md bg-primary text-primary-foreground shadow-lg shadow-primary/20">
+                      <MessageSquareText className="size-8" />
+                    </span>
+                    <span className="absolute top-[4.5rem] right-5 flex h-11 w-14 items-center justify-center gap-1 rounded-2xl rounded-br-md bg-white shadow-md ring-1 ring-primary/10 dark:bg-gray-800">
+                      <span className="size-1.5 rounded-full bg-primary/50" />
+                      <span className="size-1.5 rounded-full bg-primary/50" />
+                      <span className="size-1.5 rounded-full bg-primary/50" />
+                    </span>
+                    <Sparkles className="absolute top-2 right-6 size-4 text-primary/70" />
+                    <span className="absolute bottom-6 left-4 size-1.5 rounded-full bg-primary/40" />
+                    <span className="absolute top-6 left-3 size-1 rounded-full bg-primary/30" />
+                  </div>
+                  <p className="text-lg font-semibold text-gray-900 dark:text-foreground">
+                    No conversation selected
                   </p>
-                  <p className="max-w-xs text-sm leading-relaxed text-gray-500 dark:text-muted-foreground">
-                    Choose one from the list to read and reply, or start a new message with the
-                    + button.
+                  <p className="max-w-sm text-sm leading-relaxed text-gray-500 dark:text-muted-foreground">
+                    Choose a conversation from the list to start messaging, or start a new one with
+                    the + button.
                   </p>
                 </div>
               ) : (

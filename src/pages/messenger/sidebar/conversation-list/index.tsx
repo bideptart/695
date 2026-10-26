@@ -199,15 +199,15 @@ const ConversationList = ({ list, teams, labels, agentOptions }: ConversationLis
             className={cn(
               'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
               assigneeTab === tab.key
-                ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
-                : 'border border-gray-200 text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:text-gray-100',
+                ? 'bg-primary/10 text-primary'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-gray-100',
             )}
           >
             {tab.label}
             <span
               className={cn(
                 'text-[11px] font-medium',
-                assigneeTab === tab.key ? 'opacity-70' : 'text-gray-400',
+                assigneeTab === tab.key ? 'text-primary' : 'text-gray-400',
               )}
             >
               {assigneeCounts[tab.key]}
