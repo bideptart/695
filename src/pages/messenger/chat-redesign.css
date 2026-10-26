@@ -31,9 +31,19 @@
 
 /* The shared sidebar layout sets its title in small caps ("CHAT"); here it
    reads as a normal sentence-case heading. */
-.mx-shell .mx-nav [class*='uppercase'] {
+.mx-shell .mx-nav [class*='uppercase'],
+.mx-shell .mx-nav h4 {
   letter-spacing: 0;
   text-transform: none;
+}
+/* Same weight and size as the Conversations title next to it. */
+.mx-shell .mx-nav h4 {
+  color: #111827;
+  font-size: 15px;
+  font-weight: 600;
+}
+.dark .mx-shell .mx-nav h4 {
+  color: #f3f4f6;
 }
 
 /* The inbox panel's resize handle sits in the gap between panels. */
