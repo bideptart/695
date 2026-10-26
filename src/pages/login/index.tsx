@@ -37,6 +37,7 @@ import packageJson from '../../../package.json';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { useOrganization } from '@/hooks/use-organisation';
+import { rememberReportLink, returnToReportLink } from '@/pages/analytics/shared/report-file-link';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import { ArrowLeft } from 'lucide-react';
 
@@ -114,7 +115,12 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   /* The sign-up flow sends people here with their email when the account
      already exists, so the box is not empty again. */
-  const arrivedWith = useLocation().state as { email?: string } | null;
+  const arrivedWith = useLocation().state as { email?: string; from?: { pathname?: string; search?: string } } | null;
+  /* A scheduled report e-mail's link opened signed out (pages/analytics/shared/report-file-link.ts): it is kept for
+     this tab and opened once the person is signed in, so the download still happens. */
+  useEffect(() => {
+    rememberReportLink(arrivedWith?.from);
+  }, []);
   const {
     handleSubmit,
     control,
@@ -196,6 +202,7 @@ const Login = () => {
         handleAlert({ text: 'SSO sign-in failed. Please try again.', type: 'error' });
         return;
       }
+      returnToReportLink();
       window.location.reload();
       return;
     }
@@ -458,6 +465,7 @@ const Login = () => {
       clearStalePaymentFlag();
       sessionStorage.setItem('welcomePopup', 'true');
       handleSetUser({ ...userData, token });
+      returnToReportLink();
       window.location.reload();
     }
   };

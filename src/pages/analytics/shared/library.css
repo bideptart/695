@@ -28,6 +28,12 @@
 .ab-lib-note { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-3); font-size: 12.5px; line-height: 1.5; }
 .ab-lib-note svg { flex: none; margin-top: 2px; }
 .ab-lib-note.info { border-color: var(--accent-edge); background: var(--accent-wash); color: var(--accent-ink); }
+.ab-lib-note.warn { border-color: color-mix(in srgb, var(--crit) 45%, var(--line)); background: color-mix(in srgb, var(--crit) 8%, var(--surface)); color: var(--ink); }
+.ab-lib-note.warn svg { color: var(--crit); }
+/* the scheduled report e-mail's link (?file=) */
+.ab-report-file { align-items: center; }
+.ab-report-file-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ab-report-file-actions { display: flex; gap: 6px; flex: none; align-items: center; }
 .ab-lib-row-acts { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
 .ab-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; font-size: 12.5px; color: var(--ink-2); }
 .ab-confirm b { color: var(--ink); }
