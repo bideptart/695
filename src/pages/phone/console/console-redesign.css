@@ -1804,6 +1804,11 @@
 .mcm-console.pc-redesign .col.panel-col {
   border-left: 0;
 }
+/* A pane's empty state (Copilot armed, "pick a call…") sits in the middle of
+   the pane, not up against the tabs. */
+.mcm-console.pc-redesign .pscroll > .empty:only-child {
+  margin-block: auto;
+}
 .mcm-console.pc-redesign .panel-tabs {
   align-items: flex-end;
   height: 52px;
