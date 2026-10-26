@@ -113,9 +113,13 @@
   font-weight: 600;
   border-bottom-color: var(--accent);
 }
-.mcm-console.pc-redesign .pc-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+/* Keyboard focus on a tab is the hover wash, not the console's 2px focus box:
+   the tab bars clip vertically, so the box lost its top edge and read as a
+   broken frame - and Chrome also shows it on a click right after typing. */
+.mcm-console.pc-redesign .pc-tab:focus-visible,
+.mcm-console.pc-redesign .panel-tabs .ptab:focus-visible {
+  outline: none;
+  background: var(--pc-wash);
 }
 .mcm-console.pc-redesign .pc-tab-ping {
   position: absolute;
