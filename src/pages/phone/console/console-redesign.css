@@ -1829,10 +1829,25 @@
   border-radius: 12px 0 0 12px;
   background: var(--accent);
 }
+/* Direction as a round badge: green for inbound, grey for outbound, red for
+   missed, each a handset with its own arrow. */
 .mcm-console.pc-redesign .pc-list .cr-av {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 50%;
+  box-shadow: none;
+}
+.mcm-console.pc-redesign .pc-list .cr-av.in {
+  background: var(--pc-green-wash);
+  color: var(--pc-green-ink);
+}
+.mcm-console.pc-redesign .pc-list .cr-av.out {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+.mcm-console.pc-redesign .pc-list .cr-av.miss {
+  background: var(--pc-red-wash);
+  color: var(--pc-red);
 }
 .mcm-console.pc-redesign .pc-list .cr-name {
   font-size: 13.5px;

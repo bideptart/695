@@ -1192,12 +1192,12 @@ const CallListColumn = ({
                         row.conference
                           ? 'users'
                           : row.direction === 'out'
-                            ? 'arrow-out'
+                            ? 'phone-out'
                             : row.direction === 'miss'
-                              ? 'miss'
-                              : 'arrow-in'
+                              ? 'phone-miss'
+                              : 'phone-in'
                       }
-                      size={15}
+                      size={16}
                     />
                   </div>
                   <div className="cr-body">
