@@ -321,7 +321,7 @@ const Header = () => {
   return (
     <>
       <div className="fixed left-0 top-0 z-30 w-full">
-        <header ref={headerRef} className="mcm-app-header bg-white min-h-16 text-gray-900/80 border-b border-gray-200 px-3 py-3 md:pr-6">
+        <header ref={headerRef} className="mcm-app-header bg-white min-h-16 text-gray-900/80 border-b border-gray-200 px-3 py-3">
           <nav
             className="flex w-full flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-3"
             aria-label="Global"

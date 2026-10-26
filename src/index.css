@@ -1908,13 +1908,22 @@ a:has(> div > .mcm-rail-label)::after {
      40px in): 12px header padding + 8px here + half of the 40px mark. It sat
      10px left of the side bar's icons, so the corner looked off. */
   margin-left: 8px;
-  /* With the brand bar's own 12px gap, 40px clear between the mark and the
-     first area tab. */
-  margin-right: 28px;
   border-radius: 10px;
   text-decoration: none;
   color: inherit;
   white-space: nowrap;
+}
+/* Room to breathe only where the bar has it: 40px clear after the mark (with
+   the brand bar's own 12px gap) and 24px at the right edge. Below 1440px the
+   tabs, search, clock, wallet and duty chip need every pixel; with these on,
+   a 1280px screen pushed the search box over the Settings tab. */
+@media (min-width: 1440px) {
+  .mcm-brand {
+    margin-right: 28px;
+  }
+  .mcm-app-header {
+    padding-right: 24px;
+  }
 }
 .mcm-brand:focus-visible {
   outline: 2px solid var(--primary);
