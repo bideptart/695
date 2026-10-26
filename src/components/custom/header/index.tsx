@@ -321,7 +321,7 @@ const Header = () => {
   return (
     <>
       <div className="fixed left-0 top-0 z-30 w-full">
-        <header ref={headerRef} className="mcm-app-header bg-white min-h-16 text-gray-900/80 border-b border-gray-200 px-3 py-3">
+        <header ref={headerRef} className="mcm-app-header bg-white min-h-16 text-gray-900/80 border-b border-gray-200 px-3 py-3 md:pr-6">
           <nav
             className="flex w-full flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-3"
             aria-label="Global"
@@ -434,7 +434,7 @@ const Header = () => {
                   showing, this slot refused to shrink below it, overflowed its
                   column, and the search box ran underneath the bell, hiding
                   the bell's grey square against its own light fill. */}
-              <div className="flex min-w-0 flex-1 items-center justify-center">
+              <div className="flex min-w-0 flex-1 items-center justify-end">
                 <GlobalSearch />
               </div>
               <button
