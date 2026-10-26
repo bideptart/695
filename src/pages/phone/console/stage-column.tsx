@@ -8,7 +8,7 @@ import DialpadConferenceMembersList from '@/components/dialpad/components/dialpa
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
+import { useContactBook, useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
@@ -22,6 +22,7 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { Ic } from './icons';
 import { KEYPAD_KEYS } from './keypad-keys';
 import CountryCodePicker from './country-code-picker';
+import ContactsPicker from './contacts-picker';
 import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
@@ -1035,18 +1036,26 @@ const StageColumn = ({
      share one scroller below so a long list cannot push the keypad off-card. */
   const { matches: contactHits } = useContactSuggestions(dial);
 
+  /* Everyone with an extension: the Team list in the contacts picker, and the
+     pool the typed suggestions search. */
+  const team = useMemo(
+    () =>
+      (users || [])
+        .map((u: any) => ({
+          name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
+          extension: String(u?.extension || u?.user_info?.extension || '').trim(),
+          role: String(u?.role || u?.department_name || 'Extension'),
+        }))
+        .filter((u) => u.extension),
+    [users],
+  );
+  const { contacts: contactBook } = useContactBook();
+
   const directoryHits = useMemo(() => {
     const q = dial.trim().toLowerCase();
     if (!q) return [];
-    return (users || [])
-      .map((u: any) => ({
-        name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
-        extension: String(u?.extension || u?.user_info?.extension || '').trim(),
-        role: u?.role || u?.department_name || 'Extension',
-      }))
-      .filter((u: any) => u.extension && `${u.name} ${u.extension}`.toLowerCase().includes(q))
-      .slice(0, 6);
-  }, [users, dial]);
+    return team.filter((u) => `${u.name} ${u.extension}`.toLowerCase().includes(q)).slice(0, 6);
+  }, [team, dial]);
 
   const dialIssue = dialTargetIssue(dial);
 
@@ -1400,7 +1409,17 @@ const StageColumn = ({
                 autoComplete="off"
                 style={{ flex: 1 }}
               />
-              <span className="dial-flag-slot" aria-hidden="true" />
+              <span className="dial-flag-slot">
+                <ContactsPicker
+                  contacts={contactBook}
+                  team={team}
+                  onPick={(target) => {
+                    pickSuggestion(target);
+                    dialInputRef.current?.focus();
+                  }}
+                  onCall={placeCall}
+                />
+              </span>
             </div>
             {/* Suggestions sit ABOVE the keypad, never instead of it. They used
                 to replace it, so typing "9" — which matches ext 9088 — made the

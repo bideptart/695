@@ -234,11 +234,63 @@
 }
 
 /* ---- country-code picker -------------------------------------------------- */
-/* The slot stays static so the list anchors to the whole field row. */
+/* The slots stay static so each list anchors to the whole field row: the
+   country button tucked inside the left edge, contacts inside the right. */
 .mcm-console.pc-redesign .dial-row .dial-flag-slot:first-child {
   position: static;
   width: 40px;
   margin-right: -40px;
+}
+.mcm-console.pc-redesign .dial-row .dial-flag-slot:last-child {
+  position: static;
+  width: 40px;
+  margin-left: -40px;
+}
+.mcm-console.pc-redesign .dial-row .dial-display {
+  padding-right: 46px;
+}
+.mcm-console.pc-redesign .cbp-trigger {
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--pc-wash);
+}
+/* Contacts | Team switch, under the search box. */
+.mcm-console.pc-redesign .cbp-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 10px 10px 2px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--pc-wash);
+}
+.mcm-console.pc-redesign .cbp-seg button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mcm-console.pc-redesign .cbp-seg button.on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--pc-shadow);
+}
+.mcm-console.pc-redesign .cbp-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.mcm-console.pc-redesign .cbp-pop {
+  max-height: 420px;
 }
 .mcm-console.pc-redesign .ccp-trigger {
   position: relative;
