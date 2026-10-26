@@ -1,9 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
-import Flag from '@/components/flag';
 import { DIAL_COUNTRIES, findCountry, type DialCountry } from '@/lib/broadcasting/countries';
 
 const POPULAR: CountryCode[] = ['US', 'CA', 'GB', 'IN', 'AU'];
+
+/* SVG flags, not emoji: Windows draws flag emoji from a colour font that
+   blurs at this size. Same CDN the flag-emoji font already comes from, pinned
+   to one release so a flag can't change under us. */
+const FLAG_CDN = 'https://cdn.jsdelivr.net/npm/flag-icons@7.2.3/flags/4x3/';
+
+const SvgFlag = ({ code }: { code: string }) => (
+  <img
+    className="ccp-flag"
+    src={`${FLAG_CDN}${code.toLowerCase()}.svg`}
+    alt=""
+    width={20}
+    height={15}
+    loading="lazy"
+    decoding="async"
+  />
+);
 
 /* Longest calling code the typed digits start with, so +1242 (Bahamas) wins
    over +1 and a number never keeps half of its old code. */
@@ -121,7 +137,7 @@ const CountryCodePicker = ({
       className={`ccp-row${showsChosen && chosen === c.code ? ' on' : ''}`}
       onClick={() => pick(c)}
     >
-      <Flag countryCode={c.code} className="ccp-flag" />
+      <SvgFlag code={c.code} />
       <span className="ccp-name">{c.name}</span>
       <span className="ccp-code">{c.dialCode}</span>
     </button>
@@ -144,7 +160,7 @@ const CountryCodePicker = ({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {flagCode ? <Flag countryCode={flagCode} className="ccp-flag" /> : <GlobeIcon />}
+        {flagCode ? <SvgFlag code={flagCode} /> : <GlobeIcon />}
       </button>
       {open ? (
         <div className="ccp-pop">

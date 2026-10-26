@@ -369,9 +369,13 @@
   font-variant-numeric: tabular-nums;
 }
 .mcm-console.pc-redesign .ccp-flag {
-  display: inline-flex;
   flex: none;
-  line-height: 1;
+  width: 20px;
+  height: 15px;
+  border-radius: 3px;
+  object-fit: cover;
+  /* A hairline so white-edged flags (Japan, Canada) don't melt into the list. */
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.1);
 }
 .mcm-console.pc-redesign .ccp-empty {
   padding: 18px 10px;
