@@ -587,7 +587,7 @@ export const WIDGETS: WidgetDef[] = [
         return (
           <Kv
             value={mos.toFixed(2)}
-            sub={`above ${d.targets.mosGood.toFixed(1)} is good · ${fmtN(d.quality.data.measured)} calls`}
+            sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
             tone={mosTileTone(mos, d.targets)}
           />
         );
@@ -598,7 +598,7 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <Kv
           value={mos.toFixed(2)}
-          sub={`above ${d.targets.mosGood.toFixed(1)} is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
+          sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
           tone={mosTileTone(mos, d.targets)}
         />
       );

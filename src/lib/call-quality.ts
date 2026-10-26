@@ -39,7 +39,8 @@ export const readQualityFigures = (row: any): QualityFigures => ({
 /* Analytics passes the company's own thresholds (Analytics › Settings); the
    call badge and history use the platform defaults. */
 export const bandForMos = (mos: number, good: number = GOOD_MOS, fair: number = FAIR_MOS): QualityBand =>
-  mos > good ? 'good' : mos >= fair ? 'fair' : 'poor';
+  /* The owner's rule (26 Oct 2026): the good line itself is good - 4.0 or more. */
+  mos >= good ? 'good' : mos >= fair ? 'fair' : 'poor';
 
 export const BAND_LABEL: Record<QualityBand, string> = {
   good: 'Good',

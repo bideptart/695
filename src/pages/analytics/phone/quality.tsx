@@ -30,7 +30,7 @@ const MosPill = ({ mos, rule }: { mos: number; rule: Mos }) => {
 };
 
 const bandsOf = (rule: Mos) => [
-  { band: 'good', label: `Good (above ${rule.good.toFixed(1)})` },
+  { band: 'good', label: `Good (${rule.good.toFixed(1)} or more)` },
   { band: 'fair', label: `Fair (${rule.poor.toFixed(1)} to ${rule.good.toFixed(1)})` },
   { band: 'poor', label: `Poor (below ${rule.poor.toFixed(1)})` },
 ];
@@ -97,7 +97,7 @@ const ServerQualityView = () => {
   const kpis = (
     <Kpis
       items={[
-        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `above ${counted.good.toFixed(1)} is good`, tone: data.avg_mos != null && !(data.avg_mos > counted.good) ? 'warn' : '' },
+        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${counted.good.toFixed(1)} or more is good`, tone: data.avg_mos != null && !(data.avg_mos >= counted.good) ? 'warn' : '' },
         { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${counted.poor.toFixed(1)}` },
         { label: 'Dropped calls', value: fmtN(data.dropped), sub: 'ended by the network' },
         { label: 'Calls measured', value: fmtN(data.measured) },
@@ -273,7 +273,7 @@ const SampleQualityView = () => {
   const kpis = (
     <Kpis
       items={[
-        { label: 'Average MOS', value: mos2(q.avg), sub: `above ${rule.good.toFixed(1)} is good`, tone: q.avg != null && !(q.avg > rule.good) ? 'warn' : '' },
+        { label: 'Average MOS', value: mos2(q.avg), sub: `${rule.good.toFixed(1)} or more is good`, tone: q.avg != null && !(q.avg >= rule.good) ? 'warn' : '' },
         { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${rule.poor.toFixed(1)}` },
         { label: 'Calls measured', value: fmtN(q.count), sub: `of ${fmtN(s.shown)} read` },
       ]}

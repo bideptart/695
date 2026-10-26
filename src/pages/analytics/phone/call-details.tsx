@@ -403,7 +403,7 @@ const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallVi
                 ) : (
                   <p className="ab-small">
                     <Pill tone={band === 'good' ? 'good' : band === 'fair' ? 'warn' : 'crit'}>{call.mos.toFixed(2)}</Pill>{' '}
-                    {`MOS, ${BAND_LABEL[band!].toLowerCase()} against your targets (good above ${targets.mosGood.toFixed(1)}, poor below ${targets.mosPoor.toFixed(1)})`}
+                    {`MOS, ${BAND_LABEL[band!].toLowerCase()} against your targets (good from ${targets.mosGood.toFixed(1)}, poor below ${targets.mosPoor.toFixed(1)})`}
                     {legJitter.length ? `. Jitter up to ${Math.max(...legJitter).toFixed(0)} ms` : ''}
                     {legLoss.length ? `, packet loss up to ${Math.max(...legLoss).toFixed(1)}%` : ''}
                   </p>
