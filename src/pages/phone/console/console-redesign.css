@@ -1717,17 +1717,47 @@
   padding: 13px 13px 10px;
   border-bottom: 0;
 }
+/* The list search is the same bar as the dialler's field on the Keypad tab:
+   white, same border, height, corners, type and icon size. */
 .mcm-console.pc-redesign .pc-list .search-mini input {
-  height: 40px;
+  height: 50px;
+  padding-left: 46px;
   border: 1px solid var(--pc-edge);
   border-radius: 12px;
-  background: var(--pc-wash);
-  font-size: 13px;
-  padding-left: 36px;
+  background: var(--surface);
+  font-size: 13.5px;
+}
+.mcm-console.pc-redesign .pc-list .search-mini input::placeholder {
+  color: var(--ink-4);
+  font-weight: 400;
 }
 .mcm-console.pc-redesign .pc-list .search-mini svg {
-  top: 13px;
-  left: 13px;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+}
+/* The date range box beside it, to match. The app-wide select styles sit in
+   @layer base with !important, and an unlayered !important loses to a
+   layered one, so this has to live in that layer to win on specificity. */
+@layer base {
+  .mcm-console.pc-redesign .pc-search-row .console-datefilter .custom-react-select__control {
+    min-height: 50px !important;
+    height: 50px !important;
+    border: 1px solid var(--pc-edge) !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+  }
+  @media (min-width: 980px) and (max-height: 860px) {
+    .mcm-console.pc-redesign .pc-search-row .console-datefilter .custom-react-select__control {
+      min-height: 42px !important;
+      height: 42px !important;
+      border-radius: 10px !important;
+    }
+  }
+}
+.mcm-console.pc-redesign .pc-search-row .console-datefilter .custom-react-select__single-value {
+  font-size: 13.5px;
 }
 .mcm-console.pc-redesign .pc-filter-row {
   display: flex;
@@ -1969,6 +1999,10 @@
   .mcm-console.pc-redesign .stage-inner {
     padding: 10px 12px;
     gap: 10px;
+  }
+  .mcm-console.pc-redesign .pc-list .search-mini input {
+    height: 42px;
+    border-radius: 10px;
   }
   .mcm-console.pc-redesign .pc-dialer .dial-display {
     height: 42px;

@@ -1080,7 +1080,7 @@ const CallListColumn = ({
         {variant === 'tab' ? (
           <div className="pc-search-row">
             <div className="search-mini">
-              <Ic n="search" size={13} />
+              <Ic n="search" size={17} />
               <input
                 placeholder={
                   source === 'call'
