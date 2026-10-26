@@ -1989,6 +1989,70 @@
 .mcm-console.pc-redesign .record-head {
   flex-wrap: wrap;
 }
+/* Semibold and a step softer than body ink: at 800 the name shouted over
+   everything else on the card. */
+.mcm-console.pc-redesign .record-name {
+  color: var(--ink-2);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* ---- call record legs: one call per row, three lines ---- */
+.mcm-console.pc-redesign .leg .cr-av {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  box-shadow: none;
+}
+.mcm-console.pc-redesign .leg .cr-av.in {
+  background: var(--pc-green-wash);
+  color: var(--pc-green-ink);
+}
+.mcm-console.pc-redesign .leg .cr-av.out {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+.mcm-console.pc-redesign .leg .cr-av.miss {
+  background: var(--pc-red-wash);
+  color: var(--pc-red);
+}
+.mcm-console.pc-redesign .leg-row {
+  align-items: center;
+  gap: 12px;
+}
+.mcm-console.pc-redesign .leg-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mcm-console.pc-redesign .leg-top .leg-by {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.mcm-console.pc-redesign .leg-top .tag {
+  flex: none;
+}
+.mcm-console.pc-redesign .leg-meta {
+  margin-top: 3px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.mcm-console.pc-redesign .leg-meta .leg-when {
+  font-weight: 500;
+}
+.mcm-console.pc-redesign .leg-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--ink-4);
+  font-size: 12px;
+}
+.mcm-console.pc-redesign .leg-note:empty {
+  display: none;
+}
 .mcm-console.pc-redesign .record-head .record-close {
   order: 10;
   width: 32px;
