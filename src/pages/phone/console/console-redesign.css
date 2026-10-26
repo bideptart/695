@@ -207,14 +207,24 @@
   font-size: 12px !important;
   height: 28px !important;
 }
+/* Same height, border and corners as the keys below it. 40px each side leaves
+   room for the flag on the left once a number is typed, so the digits stay
+   centred over the keypad. */
 .mcm-console.pc-redesign .pc-dialer .dial-display {
   height: 50px;
-  border: 1px solid var(--pc-edge-2);
+  padding: 0 40px;
+  border: 1px solid var(--pc-edge);
+  border-radius: 12px;
   background: var(--surface);
   font-size: 20px;
 }
+/* Empty, it reads as a search field: icon and placeholder on the left. */
 .mcm-console.pc-redesign .pc-dialer .dial-display:placeholder-shown {
   font-size: 13.5px;
+  text-align: left;
+  background: var(--surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2393a0b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E")
+    no-repeat 14px center;
 }
 .mcm-console.pc-redesign .pc-dialer .dial-display:focus {
   border-color: var(--accent);
@@ -1698,7 +1708,8 @@
     gap: 10px;
   }
   .mcm-console.pc-redesign .pc-dialer .dial-display {
-    height: 44px;
+    height: 42px;
+    border-radius: 10px;
   }
   .mcm-console.pc-redesign .keypad {
     gap: 6px;
