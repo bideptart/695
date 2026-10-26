@@ -153,27 +153,29 @@ const AskDock = ({ session }: { session: DialpadSession | null }) => {
 
   return (
     <>
-      <div className="pscroll" style={{ borderTop: '1px solid var(--line)' }}>
-        {messages.length
-          ? messages.map((m, i) => (
-              <div className="qa" key={i}>
-                {m.role === 'q' ? (
-                  <div className="bub-q">{m.text}</div>
-                ) : m.pending ? (
-                  <div className="bub-a">
-                    <span className="typing">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  </div>
-                ) : (
-                  <div className="bub-a">{m.text}</div>
-                )}
-              </div>
-            ))
-          : null}
-      </div>
+      {/* Only once something has been asked: an empty answers area took half
+          the pane and pushed the Copilot message up against the tabs. */}
+      {messages.length ? (
+        <div className="pscroll" style={{ borderTop: '1px solid var(--line)' }}>
+          {messages.map((m, i) => (
+            <div className="qa" key={i}>
+              {m.role === 'q' ? (
+                <div className="bub-q">{m.text}</div>
+              ) : m.pending ? (
+                <div className="bub-a">
+                  <span className="typing">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </div>
+              ) : (
+                <div className="bub-a">{m.text}</div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="askdock">
         <div className="scope">
           <span className="scopebtn">Answers from this call</span>
@@ -397,8 +399,8 @@ const CopilotPane = ({
               </div>
             </>
           ) : (
-            <div className="empty" style={{ padding: '20px 0' }}>
-              <Ic n="spark" size={34} fill />
+            <div className="empty">
+              <Ic n="spark" size={30} fill />
               {String(getEnv().VITE_AI_SOCKET_URL || '').trim() ? (
                 <p>
                   <strong style={{ color: 'var(--ink)' }}>Copilot is armed.</strong>

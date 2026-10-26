@@ -1210,9 +1210,9 @@
      duty chip arrived, and the bell ended up on top of the search text. */
   container-type: inline-size;
   /* A set width that grows a little with the screen (about 256px on a
-     1280px laptop, 360px at most), centred in the space between the tabs and
-     the icons so the gap either side is even. It gives way, never under
-     150px, when an agent's duty chip needs the room. */
+     1280px laptop, 360px at most), sitting at the right of its slot so it
+     joins the icons with the same 12px gap they keep between themselves. It
+     gives way, never under 150px, when an agent's duty chip needs the room. */
   flex: 0 1 clamp(220px, 20vw, 360px);
   width: clamp(220px, 20vw, 360px);
   min-width: 150px;
@@ -1897,9 +1897,6 @@ a:has(> div > .mcm-rail-label)::after {
 .mcm-brandbar {
   flex: none;
   height: 100%;
-  padding-right: 10px;
-  border-right: 1px solid #e2e8f0;
-  margin-right: 2px;
 }
 
 /* Mark only, no wordmark - the area tabs, the search box and the account
@@ -1915,6 +1912,18 @@ a:has(> div > .mcm-rail-label)::after {
   text-decoration: none;
   color: inherit;
   white-space: nowrap;
+}
+/* Room to breathe only where the bar has it: 40px clear after the mark (with
+   the brand bar's own 12px gap) and 24px at the right edge. Below 1440px the
+   tabs, search, clock, wallet and duty chip need every pixel; with these on,
+   a 1280px screen pushed the search box over the Settings tab. */
+@media (min-width: 1440px) {
+  .mcm-brand {
+    margin-right: 28px;
+  }
+  .mcm-app-header {
+    padding-right: 24px;
+  }
 }
 .mcm-brand:focus-visible {
   outline: 2px solid var(--primary);
@@ -1993,8 +2002,7 @@ a:has(> div > .mcm-rail-label)::after {
   border-color: var(--mcm-line);
   color: var(--mcm-ink-2);
 }
-.dark .mcm-app-header .border-gray-200,
-.dark .mcm-app-header .mcm-brandbar {
+.dark .mcm-app-header .border-gray-200 {
   border-color: var(--mcm-line);
 }
 .dark .mcm-app-header .bg-gray-100 {

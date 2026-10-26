@@ -8,7 +8,7 @@ import DialpadConferenceMembersList from '@/components/dialpad/components/dialpa
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
+import { useContactBook, useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
@@ -21,6 +21,8 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { Ic } from './icons';
 import { KEYPAD_KEYS } from './keypad-keys';
+import CountryCodePicker from './country-code-picker';
+import ContactsPicker from './contacts-picker';
 import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
@@ -613,6 +615,7 @@ const StageColumn = ({
   onShowActive,
 }: StageProps) => {
   const [dial, setDial] = useState('');
+  const dialInputRef = useRef<HTMLInputElement>(null);
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<
@@ -661,8 +664,6 @@ const StageColumn = ({
   const {
     callerIdOptions,
     defaultCallerIdOption,
-    isCallerIdFallback,
-    hasAssignedNumber,
     isCallerIdUpdating,
     updateCallerIdSelection,
   } = useDialpadCallerIdOptions();
@@ -1035,18 +1036,26 @@ const StageColumn = ({
      share one scroller below so a long list cannot push the keypad off-card. */
   const { matches: contactHits } = useContactSuggestions(dial);
 
+  /* Everyone with an extension: the Team list in the contacts picker, and the
+     pool the typed suggestions search. */
+  const team = useMemo(
+    () =>
+      (users || [])
+        .map((u: any) => ({
+          name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
+          extension: String(u?.extension || u?.user_info?.extension || '').trim(),
+          role: String(u?.role || u?.department_name || 'Extension'),
+        }))
+        .filter((u) => u.extension),
+    [users],
+  );
+  const { contacts: contactBook } = useContactBook();
+
   const directoryHits = useMemo(() => {
     const q = dial.trim().toLowerCase();
     if (!q) return [];
-    return (users || [])
-      .map((u: any) => ({
-        name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
-        extension: String(u?.extension || u?.user_info?.extension || '').trim(),
-        role: u?.role || u?.department_name || 'Extension',
-      }))
-      .filter((u: any) => u.extension && `${u.name} ${u.extension}`.toLowerCase().includes(q))
-      .slice(0, 6);
-  }, [users, dial]);
+    return team.filter((u) => `${u.name} ${u.extension}`.toLowerCase().includes(q)).slice(0, 6);
+  }, [team, dial]);
 
   const dialIssue = dialTargetIssue(dial);
 
@@ -1225,6 +1234,7 @@ const StageColumn = ({
                   type="button"
                   className="key"
                   key={d}
+                  data-key={d}
                   disabled={!canTone}
                   onClick={() => {
                     pressKey(d);
@@ -1375,29 +1385,19 @@ const StageColumn = ({
                   </>
                 ) : null}
               </div>
-
-              {/* Nothing chose this number — it is simply first in the assigned
-                  list. Saying so before the call beats finding out from whoever
-                  answered it. */}
-              {isCallerIdFallback ? (
-                <span
-                  className="chip"
-                  title={
-                    hasAssignedNumber
-                      ? 'No caller ID is saved for you, so the first assigned number is being used. Pick one to save it.'
-                      : 'You have no number of your own, so a company number is being used for this call. An admin can assign you one under Admin › Numbers.'
-                  }
-                  style={{ height: 26, fontSize: 11, color: 'var(--warn, #c2670a)' }}
-                >
-                  default
-                </span>
-              ) : null}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
+            <div className="dial-row" style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
               <span className="dial-flag-slot">
-                {dial ? <NumberWithFlag number={dial} isFlagOnly /> : null}
+                <CountryCodePicker
+                  dial={dial}
+                  onPick={(next) => {
+                    setDial(next);
+                    dialInputRef.current?.focus();
+                  }}
+                />
               </span>
               <input
+                ref={dialInputRef}
                 className="dial-display num"
                 placeholder="Search contacts or dial a number"
                 value={dial}
@@ -1409,7 +1409,17 @@ const StageColumn = ({
                 autoComplete="off"
                 style={{ flex: 1 }}
               />
-              <span className="dial-flag-slot" aria-hidden="true" />
+              <span className="dial-flag-slot">
+                <ContactsPicker
+                  contacts={contactBook}
+                  team={team}
+                  onPick={(target) => {
+                    pickSuggestion(target);
+                    dialInputRef.current?.focus();
+                  }}
+                  onCall={placeCall}
+                />
+              </span>
             </div>
             {/* Suggestions sit ABOVE the keypad, never instead of it. They used
                 to replace it, so typing "9" — which matches ext 9088 — made the
@@ -1510,7 +1520,7 @@ const StageColumn = ({
 
             <div className="keypad">
               {KEYS.map(([d, l]) => (
-                <button type="button" className="key" key={d} onClick={() => pressKey(d)}>
+                <button type="button" className="key" key={d} data-key={d} onClick={() => pressKey(d)}>
                   <b>{d}</b>
                   <i>{l}</i>
                 </button>
@@ -2025,7 +2035,7 @@ const StageColumn = ({
               </div>
               <div className="keypad">
               {KEYS.map(([d, l]) => (
-                <button type="button" className="key" key={d} onClick={() => pressKey(d)}>
+                <button type="button" className="key" key={d} data-key={d} onClick={() => pressKey(d)}>
                   <b>{d}</b>
                   <i>{l}</i>
                 </button>
