@@ -21,6 +21,7 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { Ic } from './icons';
 import { KEYPAD_KEYS } from './keypad-keys';
+import CountryCodePicker from './country-code-picker';
 import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
@@ -613,6 +614,7 @@ const StageColumn = ({
   onShowActive,
 }: StageProps) => {
   const [dial, setDial] = useState('');
+  const dialInputRef = useRef<HTMLInputElement>(null);
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<
@@ -1375,11 +1377,18 @@ const StageColumn = ({
                 ) : null}
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
+            <div className="dial-row" style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
               <span className="dial-flag-slot">
-                {dial ? <NumberWithFlag number={dial} isFlagOnly /> : null}
+                <CountryCodePicker
+                  dial={dial}
+                  onPick={(next) => {
+                    setDial(next);
+                    dialInputRef.current?.focus();
+                  }}
+                />
               </span>
               <input
+                ref={dialInputRef}
                 className="dial-display num"
                 placeholder="Search contacts or dial a number"
                 value={dial}

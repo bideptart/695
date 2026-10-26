@@ -218,13 +218,162 @@
   background: var(--surface);
   font-size: 20px;
 }
-/* Empty, it reads as a search field: icon and placeholder on the left. */
+/* Empty, the placeholder sits on the left, after the country button. */
 .mcm-console.pc-redesign .pc-dialer .dial-display:placeholder-shown {
   font-size: 13.5px;
   text-align: left;
-  background: var(--surface)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2393a0b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E")
-    no-repeat 14px center;
+  padding-left: 46px;
+}
+
+/* ---- country-code picker -------------------------------------------------- */
+/* The slot stays static so the list anchors to the whole field row. */
+.mcm-console.pc-redesign .dial-row .dial-flag-slot:first-child {
+  position: static;
+  width: 40px;
+  margin-right: -40px;
+}
+.mcm-console.pc-redesign .ccp-trigger {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 6px;
+  border-radius: 8px;
+  color: var(--ink-3);
+}
+.mcm-console.pc-redesign .ccp-trigger:hover,
+.mcm-console.pc-redesign .ccp-trigger.open {
+  background: var(--pc-wash);
+  color: var(--accent-ink);
+}
+.mcm-console.pc-redesign .ccp-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mcm-console.pc-redesign .ccp-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow: hidden;
+  border: 1px solid var(--pc-edge);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--pc-shadow-lg);
+}
+.mcm-console.pc-redesign .ccp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.mcm-console.pc-redesign .ccp-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--pc-edge-2);
+  border-radius: 10px;
+  color: var(--ink-4);
+}
+.mcm-console.pc-redesign .ccp-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--pc-wash);
+}
+.mcm-console.pc-redesign .ccp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+.mcm-console.pc-redesign .ccp-search input::placeholder {
+  color: var(--ink-4);
+}
+.mcm-console.pc-redesign .ccp-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--pc-edge);
+  border-radius: 10px;
+  color: var(--ink-3);
+}
+.mcm-console.pc-redesign .ccp-close:hover {
+  background: var(--pc-wash);
+  color: var(--accent-ink);
+}
+.mcm-console.pc-redesign .ccp-list {
+  overflow-y: auto;
+  padding: 4px 6px 8px;
+}
+.mcm-console.pc-redesign .ccp-group {
+  padding: 10px 10px 6px;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.mcm-console.pc-redesign .ccp-group + .ccp-row {
+  margin-top: 0;
+}
+.mcm-console.pc-redesign .ccp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 13.5px;
+  text-align: left;
+}
+.mcm-console.pc-redesign .ccp-row:hover,
+.mcm-console.pc-redesign .ccp-row:focus-visible {
+  background: var(--pc-wash);
+  outline: none;
+}
+.mcm-console.pc-redesign .ccp-row.on {
+  background: var(--pc-wash);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.mcm-console.pc-redesign .ccp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console.pc-redesign .ccp-code {
+  flex: none;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.mcm-console.pc-redesign .ccp-flag {
+  display: inline-flex;
+  flex: none;
+  line-height: 1;
+}
+.mcm-console.pc-redesign .ccp-empty {
+  padding: 18px 10px;
+  color: var(--ink-4);
+  font-size: 13px;
+  text-align: center;
 }
 .mcm-console.pc-redesign .pc-dialer .dial-display:focus {
   border-color: var(--accent);
