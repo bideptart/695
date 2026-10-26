@@ -1892,13 +1892,10 @@
   border-color: var(--accent);
   background: var(--pc-wash);
 }
+/* The selected row is marked by its border and wash alone - no stripe down
+   the left edge. */
 .mcm-console.pc-redesign .pc-list .call-row.on::before {
-  top: -1px;
-  bottom: -1px;
-  left: -1px;
-  width: 3px;
-  border-radius: 12px 0 0 12px;
-  background: var(--accent);
+  display: none;
 }
 /* Direction as a round badge: green for inbound, grey for outbound, red for
    missed, each a handset with its own arrow. */
