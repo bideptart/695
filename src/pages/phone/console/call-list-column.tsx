@@ -1113,22 +1113,18 @@ const CallListColumn = ({
 
       <div className="list">
         {isPending ? (
-          <div className="cr-skel-list" role="status" aria-live="polite" aria-label="Loading calls">
+          <div className="cr-loading" role="status" aria-live="polite">
+            <span className="cr-spinner" aria-hidden="true" />
+            <p>
+              Loading{' '}
+              {source === 'voicemail' ? 'voicemails' : source === 'recording' ? 'recordings' : 'calls'}
+              …
+            </p>
             {slowLoad ? (
               <p className="cr-skel-note">
                 The server is taking longer than usual to send your calls. They will appear here as soon as it answers.
               </p>
             ) : null}
-            {Array.from({ length: 6 }, (_, i) => (
-              <div key={i} className="cr-skel-row" aria-hidden="true">
-                <span className="cr-skel av" />
-                <span className="cr-skel-body">
-                  <span className="cr-skel line" style={{ width: `${58 - ((i * 9) % 22)}%` }} />
-                  <span className="cr-skel line short" style={{ width: `${40 - ((i * 7) % 14)}%` }} />
-                  <span className="cr-skel pill" />
-                </span>
-              </div>
-            ))}
           </div>
         ) : !rows.length ? (
           <div className="empty" style={{ height: 200 }}>

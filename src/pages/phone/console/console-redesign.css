@@ -1769,6 +1769,44 @@
   gap: 8px;
   min-width: 0;
 }
+/* Loading the list: one spinner and a line saying what is loading, in the
+   middle of the list - not a stack of grey placeholder bars. */
+.mcm-console .cr-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 240px;
+  padding: 40px 16px;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+}
+.mcm-console .cr-loading p {
+  margin: 0;
+}
+.mcm-console .cr-loading .cr-skel-note {
+  max-width: 300px;
+}
+.mcm-console .cr-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--pc-edge, var(--line));
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: cr-spin 0.8s linear infinite;
+}
+@keyframes cr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-console .cr-spinner {
+    animation-duration: 2.4s;
+  }
+}
 /* All | Inbound | Outbound | Missed as one segmented toggle across the
    column, the same switch as Contacts | Team in the dialler. */
 .mcm-console.pc-redesign .pc-list .seg {
