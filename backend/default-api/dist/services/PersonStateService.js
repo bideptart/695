@@ -273,6 +273,8 @@ class PersonStateService {
             }
             yield DeviceSecurityModel_1.default.destroy({ where: whereCond });
             const escaped = user_uuid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const mcmDutyDone = yield require("./McmDutyAutoV1").signedOut(user_uuid); /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_DUTY_STATE_V1 (Analytics fix P6): every session ended - the duty rule, with a history row */
+            if (!mcmDutyDone) /*MCM_GATEWAY_DUTY_AGENTS_V1: the old write only if the rule failed */
             try {
                 yield QueueAgentModel_1.default.updateMany({
                     $or: [

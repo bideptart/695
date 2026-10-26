@@ -243,6 +243,7 @@ class ApiRoute {
         this.router.post(`${this.path}/company/:uuid/call-history`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_history.list); //admin api
         this.router.post(`${this.path}/dashboard/call-history-graph`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_history.callHistoryGraph); //without company_uuid global
         this.router.post(`${this.path}/internal/live-call-today-summary`, PrivateCallAuth_1.PrivateCallAuth, this.call_history.liveCallTodaySummary);
+        this.router.post(`${this.path}/internal/agent-calls`, PrivateCallAuth_1.PrivateCallAuth, require("../controllers/McmAgentCallsInternalV1").agentCalls); /*MCM_TENANT_AGENT_CALLS_V1 (24 Oct 2026): connected non-campaign calls per person for campaign-api's agent-day (AHT, occupancy) - controllers/McmAgentCallsInternalV1.js */
         this.router.post(`${this.path}/xml/call-logs`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_history.xmlBasedCallLogs);
         this.router.post(`${this.path}/update/contact-data`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_history.updateContactDataInCallHistory);
         this.router.post(`${this.path}/user/involvement`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.user.userInvolvement);

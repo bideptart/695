@@ -1,9 +1,9 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, ReactNode, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UserPlus, Pencil } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import NumberWithFlag from '@/components/custom/number-with-flag';
-import SideDrawer from '@/components/custom/side-drawer';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import CustomSelect from '@/components/custom/custom-select';
 import { Button } from '@/components/ui/button';
 import CreateContactNew from '@/pages/new-contact/create-new-contact';
@@ -81,6 +81,33 @@ export default ContactNumber;
  * covered the Submit button. New contact by default; "Add to an
  * existing contact" puts the number on someone already saved instead.
  */
+/* A centred window, like the app's other dialogs, rather than a sheet off the
+   right edge. `tall` gives the contact form a fixed height to fill: it scrolls
+   inside itself and keeps its Add/Save button pinned at the bottom. */
+const ContactWindow: FC<{ title: string; onClose: () => void; tall?: boolean; children: ReactNode }> = ({
+  title,
+  onClose,
+  tall = false,
+  children,
+}) => (
+  <Dialog
+    open
+    onOpenChange={(open) => {
+      if (!open) onClose();
+    }}
+  >
+    <DialogContent
+      className={`flex w-[min(720px,calc(100vw-2rem))] max-w-none flex-col gap-0 rounded-2xl p-0 ${tall ? 'h-[min(760px,88vh)] overflow-hidden' : 'overflow-visible'}`}
+    >
+      <DialogHeader className="border-b border-gray-100 px-6 py-4 text-left">
+        <DialogTitle className="text-base">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{title}</DialogDescription>
+      </DialogHeader>
+      <div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-5">{children}</div>
+    </DialogContent>
+  </Dialog>
+);
+
 export const QuickContactDrawer: FC<{
   number: string;
   contactId?: string | null;
@@ -123,33 +150,22 @@ export const QuickContactDrawer: FC<{
   // Editing someone already saved: straight to their sheet.
   if (existing) {
     return (
-      <SideDrawer
-        isOpen
-        isHeader
-        title="Edit contact"
-        handleClose={onClose}
-        content={
-          <CreateContactNew
-            contactData={existing.raw || { _id: existing.id }}
-            isDisable={false}
-            setIsDisable={() => void 0}
-            setDrawerState={() => void 0}
-            keepFormDataAfterSave
-            isLead={false}
-            handleClose={onClose}
-          />
-        }
-      />
+      <ContactWindow title="Edit contact" onClose={onClose} tall>
+        <CreateContactNew
+          contactData={existing.raw || { _id: existing.id }}
+          isDisable={false}
+          setIsDisable={() => void 0}
+          setDrawerState={() => void 0}
+          keepFormDataAfterSave
+          isLead={false}
+          handleClose={onClose}
+        />
+      </ContactWindow>
     );
   }
 
   return (
-    <SideDrawer
-      isOpen
-      isHeader
-      title="Add to contacts"
-      handleClose={onClose}
-      content={
+    <ContactWindow title="Add to contacts" onClose={onClose} tall={mode === 'new'}>
         <div className="flex h-full min-h-0 flex-col gap-3">
           <div className="flex gap-2 text-sm">
             <button
@@ -192,6 +208,10 @@ export const QuickContactDrawer: FC<{
                 options={options}
                 value={target}
                 placeholder="Pick a contact"
+                /* In the window, not portalled to <body>: the modal blocks
+                   pointer events outside itself, so a body-level menu could
+                   not be clicked. */
+                menuPortalTarget={false}
                 handleChange={(v: any) => setTarget(v || null)}
               />
               <div className="flex justify-end gap-2">
@@ -205,7 +225,6 @@ export const QuickContactDrawer: FC<{
             </div>
           )}
         </div>
-      }
-    />
+    </ContactWindow>
   );
 };

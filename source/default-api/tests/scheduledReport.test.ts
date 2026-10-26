@@ -72,11 +72,15 @@ test("which types are agent reports; recipients and rows are read from either sh
 });
 
 test("the mail says what it covers and links the file; no rows says so", () => {
-    const m = describeMail(schedule(), { from: "2026-09-09 03:00:00", to: "2026-09-10 03:00:00" }, 0, "https://f/x.csv");
+    /*MCM_REPORT_MAIL_V1 the mail links only the Analytics sign-in page; a file URL or a row count is never in it */
+    const link = "https://695.example.test/analytics/library/scheduled?file=0b3e1c5a-2f4d-4c6b-8a9e-1d2c3b4a5f60";
+    const m = describeMail(schedule(), { from: "2026-09-09 03:00:00", to: "2026-09-10 03:00:00" }, 0, link);
     assert.equal(m.subject, "Agent day — 2026-09-09 to 2026-09-10");
-    assert.ok(m.body.includes("contains 0 rows") && m.body.includes("no activity") && m.body.includes('href="https://f/x.csv"'));
-    const one = describeMail(schedule(), { from: "2026-09-09", to: "2026-09-10" }, 1, "");
-    assert.ok(one.body.includes("1 row.") && one.body.includes("could not be linked"));
+    assert.ok(m.body.includes(`href="${link}"`) && m.body.includes("sign in") && !m.body.includes("rows"));
+    const raw = describeMail(schedule(), { from: "2026-09-09", to: "2026-09-10" }, 1, "https://f/x.csv");
+    assert.ok(!raw.body.includes("https://f/x.csv") && raw.body.includes("Scheduled &amp; exports"));
+    const named = describeMail(schedule({ name: "<b>Ops</b>" }), { from: "2026-09-09", to: "2026-09-10" }, 1, "");
+    assert.ok(named.body.includes("&lt;b&gt;Ops&lt;/b&gt;") && !named.body.includes("<b>Ops"));
 });
 
 /* A fake of everything outside: records every call, sends nothing. */
@@ -135,7 +139,8 @@ test("runDue: each company's agent-day report is asked for as that company, mail
     assert.equal(calls.stored[0].csv, 'Agent,Signed in\nAsha,8:00:00\n"Priya, P",7:00:00');
     /* mail: two to A's people, one to B's; nothing crossed */
     assert.deepEqual(calls.mail.map((m: any) => m.email), ["a1@x.com", "a2@x.com", "b@x.com"]);
-    assert.ok(calls.mail[0].body.includes("contains 2 rows"));
+    /*MCM_REPORT_MAIL_V1 the mail carries no row data and no row count */
+    assert.ok(!calls.mail[0].body.includes("Asha") && !/\b2 rows\b/.test(calls.mail[0].body) && calls.mail[0].body.includes("is ready"));
     /* the ok row is written with the next run in the schedule's zone (07:00 Kolkata = 01:30Z) */
     const okA = calls.queries.find((q: any) => q.db === "mcm_a" && q.sql.includes("'ok'"));
     assert.ok(okA, "A's row records ok");
@@ -168,6 +173,21 @@ test("runDue: no recipients is a recorded failure, not a silent success; a compa
     assert.equal(calls.mail.length, 0);
     const failed = calls.queries.find((q: any) => q.sql.includes("'failed'"));
     assert.equal(failed.replacements[0], "no recipients");
+});
+
+/*MCM_REPORT_MAIL_V1 a stored report: the mail has the sign-in link, the row notes the file id, nothing of the rows is mailed */
+test("runDue: the stored report is linked by its id only and the id is noted on the row", async () => {
+    const { ReportLink } = require("../src/services/analytics/McmReportMailV1");
+    const { deps, calls } = fakeDeps({ mcm_a: { due: [schedule({ id: 11, uuid: "s-a" })] } });
+    const id = "0b3e1c5a-2f4d-4c6b-8a9e-1d2c3b4a5f60";
+    const href = `https://695.example.test/analytics/library/scheduled?file=${id}`;
+    (deps as any).storeCsv = async () => new ReportLink(id, href);
+    const outcome = await runDue(deps);
+    assert.deepEqual(outcome, { ran: 1, failed: 0, skipped: 0 });
+    assert.ok(calls.mail[0].body.includes(`href="${href}"`) && !calls.mail[0].body.includes("Asha") && !calls.mail[0].body.includes("8:00:00"));
+    const noted = calls.queries.find((q: any) => q.sql.includes("last_file_id") && q.sql.startsWith("UPDATE"));
+    assert.ok(noted, "the file id is noted on the schedule row");
+    assert.deepEqual(noted.replacements, [id, 11]);
 });
 
 test("computeNextRun: daily, weekly and monthly land on the company's wall clock", () => {

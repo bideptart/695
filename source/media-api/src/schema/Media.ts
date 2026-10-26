@@ -10,6 +10,7 @@ export const uploadUrl = Joi.object().options({ abortEarly: false }).keys({
         "profile",
         "resource",
         "company_logo",
+        "reports" /*MCM_REPORT_MAIL_V1*/,
         "recording",
         "greeting",
         "voicemail",

@@ -3992,7 +3992,9 @@ class AuthController extends BaseController_1.default {
             }
             yield DeviceSecurityModel_1.default.destroy({ where: whereCond });
             const remainingDeviceCount = yield DeviceSecurityModel_1.default.count({ where: { user_uuid: normalizedUserUuid } });
-            if (normalizedUserUuid && remainingDeviceCount === 0) {
+            const mcmDutyDone = normalizedUserUuid && remainingDeviceCount === 0 ? yield require("../services/McmDutyAutoV1").signedOut(normalizedUserUuid) : false; /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_DUTY_STATE_V1 (Analytics fix P6): signed out of the last device - rows on duty / on break go Logged Out with a history row */
+            if (mcmDutyDone) { /*MCM_GATEWAY_DUTY_AGENTS_V1: done by the duty rule */ }
+            else if (normalizedUserUuid && remainingDeviceCount === 0) {
                 const escapedUserUuid = normalizedUserUuid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
                 yield QueueAgentModel_1.default.updateMany({
                     $or: [

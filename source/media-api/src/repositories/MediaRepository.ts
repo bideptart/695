@@ -53,6 +53,7 @@ export class MediaRepository {
                 "ai",
                 "slider_image",
                 "fax",
+                "reports", /*MCM_REPORT_MAIL_V1 scheduled report CSVs: random name, read only through default-api's signed-in media route */
             ];
 
             if (mediaType.includes(type) === false) {

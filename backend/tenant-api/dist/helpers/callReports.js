@@ -49,6 +49,9 @@
  *                          Targets & settings saved them (company_settings
  *                          section analytics_targets: mosGood / mosPoor), else
  *                          4.0 / 3.6; result.thresholds says which (source).
+ *                          MCM_TENANT_MOS_GOOD_AT_V1 (26 Oct 2026, AN-PH-3): good is
+ *                          from the good line (at or above: 4.0 is good), as the
+ *                          website's bandForMos; poor stays below the poor line.
  *   coaching notes         helpers/coachingNotes.js (capability "coaching-notes").
  *
  * MCM_TENANT_REPORTS_V5 (20 Oct 2026): an incoming call is credited to the
@@ -108,6 +111,21 @@
  *              read exactly as before (outgoing, no queue verdict): nothing
  *              is counted twice before or after its backfill.
  *   capabilities + "calls-person-voicemail".
+ *
+ * MCM_TENANT_CAMPAIGN_VM_V1 (26 Oct 2026, AN-PT-3 / AN-PT-4, owner decision):
+ *   a call no person placed - stored Outbound with no `extension` (a campaign
+ *   leg the dialler handed to a queue: UCaaS 3 row 608, "Test Progressive",
+ *   queue flowed out to voicemail) - that ended in a person's voicemail
+ *   (is_voicemail 1 on its first leg, vm_target_extension set) is that
+ *   person's VOICEMAIL, not an outgoing call: k.dir 'in', so k.outcome
+ *   'voicemail' (summary, calls/list, users, quality by direction); users
+ *   credits it to vm_target_extension. k.cvm = 1 marks it. Numbers (dids) and
+ *   cost read it exactly as before (the outgoing carrier leg: out_calls,
+ *   outgoing minutes, the caller ID it used); rings, repeat callers and the
+ *   queue verdict (qoutcome) leave it out, as before - nobody was rung, the
+ *   lead did not call us. A row with a person on `extension` (an internal
+ *   call to a colleague's voicemail) is not touched.
+ *   capabilities + "calls-campaign-voicemail".
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -132,7 +150,9 @@ exports.CAPABILITIES = {
     "calls-quality-targets": true, /*MCM_TENANT_REPORTS_V4*/
     "coaching-notes": true, /*MCM_TENANT_REPORTS_V4*/
     "calls-users-received": true, /*MCM_TENANT_REPORTS_V5*/
+    "calls-quality-good-at-line": true, /*MCM_TENANT_MOS_GOOD_AT_V1*/
     "calls-person-voicemail": true, /*MCM_TENANT_REPORTS_V5_1*/
+    "calls-campaign-voicemail": true, /*MCM_TENANT_CAMPAIGN_VM_V1*/
 };
 exports.OUTCOME_LABEL = {
     answered: "Answered",
@@ -147,8 +167,8 @@ exports.OUTCOME_LABEL = {
     internal_unanswered: "Internal, not answered",
     other: "Other",
 };
-const GOOD_MOS = 4.0; // lib/call-quality.ts on the website: good above 4.0
-const FAIR_MOS = 3.6; // fair 3.6 to 4.0, poor below 3.6
+const GOOD_MOS = 4.0; // lib/call-quality.ts on the website: good from 4.0 (at or above) /*MCM_TENANT_MOS_GOOD_AT_V1*/
+const FAIR_MOS = 3.6; // fair from 3.6 up to (not including) 4.0, poor below 3.6
 /* Answered calls the network ended rather than a person. */
 const DROPPED_CAUSES = [
     "MEDIA_TIMEOUT", "NORMAL_TEMPORARY_FAILURE", "NETWORK_OUT_OF_ORDER", "DESTINATION_OUT_OF_ORDER",
@@ -257,6 +277,8 @@ const extensionsOfUsers = async (companyUuid, userUuids) => {
     const rows = await (0, database_1.default)(process.env.DB_NAME).query("SELECT extension FROM users WHERE company_uuid = :c AND uuid IN (:u) AND extension IS NOT NULL AND extension <> ''", { replacements: { c: companyUuid, u: uuids }, type: sequelize_1.QueryTypes.SELECT });
     return rows.map((r) => String(r.extension));
 };
+/*MCM_TENANT_CAMPAIGN_VM_V1 a voicemail no person placed (see the header), over the first leg f */
+const CAMPAIGN_VM_SQL = "(f.direction = 'Outbound' AND COALESCE(f.is_voicemail, 0) = 1 AND COALESCE(f.extension, '') = '' AND COALESCE(f.vm_target_extension, '') <> '')";
 /**
  * The calls of a report, one row per call, as three CTEs: g (legs grouped by
  * call), c (with the first leg's fields) and k (with the outcome). `where` is
@@ -290,7 +312,9 @@ WITH g AS (
 ),
 c AS (
     SELECT g.*, f.sipcall_id, f.start_stamp,
-           CASE LOWER(f.direction) WHEN 'inbound' THEN 'in' WHEN 'outbound' THEN 'out' WHEN 'local' THEN 'internal' ELSE 'other' END AS dir,
+           CASE WHEN ${CAMPAIGN_VM_SQL} THEN 'in' /*MCM_TENANT_CAMPAIGN_VM_V1 a voicemail left for a person*/
+                ELSE CASE LOWER(f.direction) WHEN 'inbound' THEN 'in' WHEN 'outbound' THEN 'out' WHEN 'local' THEN 'internal' ELSE 'other' END END AS dir,
+           CASE WHEN ${CAMPAIGN_VM_SQL} THEN 1 ELSE 0 END AS cvm, /*MCM_TENANT_CAMPAIGN_VM_V1*/
            UPPER(COALESCE(f.status, '')) AS status,
            UPPER(COALESCE(f.forward_type, '')) AS ftype,
            f.forward_value, f.forward_name, f.extension, f.destination_number,
@@ -311,7 +335,7 @@ k AS (
              ELSE 'other'
            END AS outcome,
            CASE /*MCM_TENANT_REPORTS_V5_1 the queue's verdict, incoming or internal (an extension calling a queue is stored Local)*/
-             WHEN c.ftype <> 'QUEUE' OR c.dir NOT IN ('in', 'internal') OR c.status IN ('BLOCKED', 'SPAM') THEN NULL
+             WHEN c.ftype <> 'QUEUE' OR c.dir NOT IN ('in', 'internal') OR c.status IN ('BLOCKED', 'SPAM') OR c.cvm = 1 /*MCM_TENANT_CAMPAIGN_VM_V1*/ THEN NULL
              WHEN c.vm = 1 THEN 'voicemail'
              WHEN c.qmiss = 1 OR c.talk = 0 THEN IF(c.flow_out = 1, 'flowed_out', 'abandoned')
              ELSE 'answered'
@@ -396,7 +420,7 @@ const repeatCallers = async (tenantDbName, request, authUser) => {
     const cte = `${callsCte(sequelize, range, scope, where)},
         r AS (
           SELECT REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '') AS caller, k.*
-          FROM k WHERE k.dir = 'in' AND k.outcome <> 'blocked'
+          FROM k WHERE k.dir = 'in' AND k.outcome <> 'blocked' AND k.cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_V1 the lead did not call*/
         ),
         p AS (
           SELECT r.caller, COUNT(*) AS calls,
@@ -440,6 +464,7 @@ const dids = async (tenantDbName, request, authUser) => {
         run(sequelize, `${callsCte(sequelize, range, scope, where)},
         d AS (
           SELECT CASE
+                   WHEN k.cvm = 1 THEN IF(LENGTH(REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')) >= 7, REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', ''), '') /*MCM_TENANT_CAMPAIGN_VM_V1 as before: the outgoing leg*/
                    WHEN k.dir = 'in' AND COALESCE(k.caller_destination, '') <> '' THEN REGEXP_REPLACE(k.caller_destination, '[^0-9]', '')
                    WHEN k.dir = 'in' AND k.destination_number NOT REGEXP '[a-zA-Z]'
                         AND LENGTH(REGEXP_REPLACE(COALESCE(k.destination_number, ''), '[^0-9]', '')) >= 7
@@ -451,18 +476,18 @@ const dids = async (tenantDbName, request, authUser) => {
           FROM k
         )
         SELECT d.did,
-               SUM(d.dir = 'in' AND d.outcome <> 'blocked') AS offered,
+               SUM(d.dir = 'in' AND d.cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_V1*/ AND d.outcome <> 'blocked') AS offered,
                SUM(d.outcome = 'answered') AS answered,
                SUM(d.outcome IN ('missed', 'abandoned')) AS abandoned,
-               SUM(d.outcome = 'voicemail') AS voicemail,
+               SUM(d.outcome = 'voicemail' AND d.cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_V1*/) AS voicemail,
                SUM(d.outcome = 'flowed_out') AS flowed_out,
                SUM(d.outcome = 'blocked') AS blocked,
                SUM(d.outcome = 'answered' AND d.waitsec IS NOT NULL) AS answered_measured,
                SUM(d.outcome = 'answered' AND d.waitsec IS NOT NULL AND d.waitsec <= ${target}) AS answered_within,
-               SUM(d.dir = 'out') AS out_calls,
+               SUM(d.dir = 'out' OR d.cvm = 1 /*MCM_TENANT_CAMPAIGN_VM_V1*/) AS out_calls,
                SUM(d.talk) AS talk,
                SUM(d.charge) AS charge,
-               GROUP_CONCAT(DISTINCT CASE WHEN d.dir = 'in' THEN NULLIF(TRIM(d.forward_name), '') END SEPARATOR '\\n') AS routes
+               GROUP_CONCAT(DISTINCT CASE WHEN d.dir = 'in' AND d.cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_V1*/ THEN NULLIF(TRIM(d.forward_name), '') END SEPARATOR '\\n') AS routes
         FROM d WHERE d.did <> '' GROUP BY d.did ORDER BY offered DESC, out_calls DESC`),
         directoryOf(scope.company_uuid),
     ]);
@@ -516,8 +541,8 @@ const officeOf = (directory, ext, siteUuid, did) => {
  * the website reads them: each value must be a number from 1 to 4.5 (rounded to
  * one decimal) or it falls back on its own; a good line that is not above the
  * poor line is no rule, so both fall back. No row, no table, or an unreadable
- * row = the platform lines (4.0 / 3.6), source "default". Good stays "above"
- * the good line and poor "below" the poor line, as before. */
+ * row = the platform lines (4.0 / 3.6), source "default". Good is from the
+ * good line (at or above; MCM_TENANT_MOS_GOOD_AT_V1) and poor below the poor line. */
 const TARGET_MIN = 1, TARGET_MAX = 4.5;
 const checkMos = (value) => {
     if (value === null || value === undefined || value === "" || typeof value === "boolean")
@@ -566,7 +591,7 @@ const quality = async (tenantDbName, request, authUser) => {
     const [head, byDir, byExt, worst, directory] = await Promise.all([
         run(sequelize, `${cte}
             SELECT SUM(k.mos IS NOT NULL) AS measured, AVG(k.mos) AS avg_mos,
-                   SUM(k.mos > ${GOOD}) AS good, SUM(k.mos >= ${POOR} AND k.mos <= ${GOOD}) AS fair, SUM(k.mos < ${POOR}) AS poor,
+                   SUM(k.mos >= ${GOOD}) AS good, SUM(k.mos >= ${POOR} AND k.mos < ${GOOD}) AS fair, SUM(k.mos < ${POOR}) AS poor, /*MCM_TENANT_MOS_GOOD_AT_V1 4.0 is good*/
                    AVG(k.jitter) AS jitter, SUM(k.talk > 0) AS answered,
                    SUM(k.talk > 0 AND k.hangup_cause IN (${dropped})) AS dropped
             FROM k`),
@@ -648,8 +673,8 @@ const cost = async (tenantDbName, request, authUser) => {
     const cte = `${callsCte(sequelize, range, scope, where)},
         d AS (
           SELECT CASE
-                   WHEN k.dir = 'in' THEN REGEXP_REPLACE(COALESCE(k.caller_destination, ''), '[^0-9]', '')
-                   WHEN k.dir = 'out' AND LENGTH(REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')) >= 7
+                   WHEN k.dir = 'in' AND k.cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_V1*/ THEN REGEXP_REPLACE(COALESCE(k.caller_destination, ''), '[^0-9]', '')
+                   WHEN (k.dir = 'out' OR k.cvm = 1) AND LENGTH(REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')) >= 7
                      THEN REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')
                    ELSE ''
                  END AS did, k.*
@@ -659,14 +684,14 @@ const cost = async (tenantDbName, request, authUser) => {
         run(sequelize, `${cte}
             SELECT DATE_FORMAT(d.start_stamp, '%Y-%m-%d %H') AS h, FLOOR(MINUTE(d.start_stamp) / 15) AS q,
                    COUNT(*) AS n, SUM(d.charge > 0) AS billed, SUM(d.charge) AS charge,
-                   SUM(CASE WHEN d.dir = 'out' THEN d.talk ELSE 0 END) AS out_talk
+                   SUM(CASE WHEN d.dir = 'out' OR d.cvm = 1 /*MCM_TENANT_CAMPAIGN_VM_V1*/ THEN d.talk ELSE 0 END) AS out_talk
             FROM d GROUP BY h, q`),
         run(sequelize, `${cte}
             SELECT d.did, SUM(d.charge > 0) AS billed, COUNT(*) AS calls, SUM(d.charge) AS charge, SUM(d.talk) AS talk
             FROM d GROUP BY d.did HAVING SUM(d.charge) > 0 ORDER BY SUM(d.charge) DESC`),
         run(sequelize, `${cte}
             SELECT d.extension, d.site_uuid, d.did, COUNT(*) AS calls, SUM(d.charge) AS charge,
-                   SUM(CASE WHEN d.dir = 'out' THEN d.talk ELSE 0 END) AS out_talk
+                   SUM(CASE WHEN d.dir = 'out' OR d.cvm = 1 /*MCM_TENANT_CAMPAIGN_VM_V1*/ THEN d.talk ELSE 0 END) AS out_talk
             FROM d GROUP BY d.extension, d.site_uuid, d.did`),
         directoryOf(scope.company_uuid),
     ]);
@@ -752,6 +777,7 @@ exports.receiverOf = receiverOf;
 const USER_NOTES = [
     "An incoming call is credited to the person it reached: the extension it was forwarded to, else the queue agent on the call, else the extension dialled, else whose voicemail took it.",
     "Outgoing calls are credited to the caller; internal calls to the caller and to the person called.",
+    "A campaign call that ended in a person's voicemail is that person's voicemail, not an outgoing call.", /*MCM_TENANT_CAMPAIGN_VM_V1*/
 ];
 const users = async (tenantDbName, request, authUser) => {
     const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
@@ -763,7 +789,8 @@ const users = async (tenantDbName, request, authUser) => {
     const recv = receiverSql(sequelize, personExts);
     const rows = await run(sequelize, `${callsCte(sequelize, range, scope, where)},
         o AS (
-          SELECT CASE WHEN k.dir = 'in' THEN ${recv}
+          SELECT CASE WHEN k.cvm = 1 THEN COALESCE(f2.vm_target_extension, '') /*MCM_TENANT_CAMPAIGN_VM_V1 whose voicemail it is*/
+                      WHEN k.dir = 'in' THEN ${recv}
                       WHEN k.dir = 'internal' AND k.ftype = 'QUEUE' THEN COALESCE(k.caller_id_number, '') /*MCM_TENANT_REPORTS_V5_1 the caller; extension is the agent*/
                       ELSE COALESCE(k.extension, '') END AS ext, k.*
           FROM k JOIN call_history f2 ON f2.id = k.first_id
@@ -856,7 +883,7 @@ const rings = async (tenantDbName, request, authUser) => {
         SELECT k.dir, k.ftype, k.forward_value, k.forward_name, k.extension, k.destination_number, k.outcome, k.qoutcome /*MCM_TENANT_REPORTS_V5_1*/, k.vm, k.waitsec,
                f2.members, f2.vm_target_extension /*MCM_TENANT_REPORTS_V5*/, GREATEST(COALESCE(f2.duration, 0) - COALESCE(f2.billsec, 0), 0) AS ring_s
         FROM k JOIN call_history f2 ON f2.id = k.first_id
-        WHERE k.dir IN ('in', 'internal') AND k.outcome <> 'blocked'`),
+        WHERE k.dir IN ('in', 'internal') AND k.outcome <> 'blocked' AND k.cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_V1 nobody was rung*/`),
         directoryOf(scope.company_uuid),
     ]);
     const allowed = scope.level === "company" ? null : new Set(scope.extensions || []);
@@ -1115,7 +1142,7 @@ const callList = async (tenantDbName, request, authUser) => {
                 const via = numberOf(dialled);
                 did = via.info ? via.info.number : via.d.length >= 7 ? showNumber(via.d) : null;
                 const answeredBy = agentP || person(r.destination_number);
-                from = { number: nz(r.caller_id_number), name: nz(r.contact_name), extension: null };
+                from = { number: nz(r.caller_id_number), name: num(r.cvm) === 1 && /^outbound call$/i.test(String(r.contact_name || "").trim()) ? null : nz(r.contact_name), extension: null }; /*MCM_TENANT_CAMPAIGN_VM_V1 "Outbound Call" is the switch's placeholder, not the lead's name*/
                 to = {
                     number: dialled,
                     name: (via.info && via.info.label) || null,

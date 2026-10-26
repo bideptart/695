@@ -26,6 +26,7 @@ const CustomRole_1 = __importDefault(require("../../models/CustomRole"));
 const database_1 = require("../../config/database");
 const request_1 = require("../../utils/request");
 const sequelize_1 = require("sequelize");
+try { require("../../services/analytics/McmAgentsAllRolesV1"); } catch (mcmError) { console.warn("[MCM_AGENTS_ALL_ROLES_V1] not loaded:", mcmError && mcmError.message); } /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_AGENTS_ALL_ROLES_V1: announces capability agents-all-roles */
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const crypto_1 = require("crypto");
@@ -442,6 +443,7 @@ class TenantController extends BaseController_1.default {
                 ? explicitExtensions
                 : agentsData.rows.map((u) => { var _a; return u.extension || ((_a = u.dataValues) === null || _a === void 0 ? void 0 : _a.extension); }).filter(Boolean);
             callListRequest = Object.assign(Object.assign({}, callListRequest), { extensions: extensions });
+            delete callListRequest.all_roles; /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_AGENTS_ALL_ROLES_V1: tenant-api's report/agents schema refuses unknown keys */
             try {
                 // Call the tenant API using the service
                 const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "report/agents", // Tenant API endpoint
@@ -494,6 +496,7 @@ class TenantController extends BaseController_1.default {
             const agentsData = yield this.invitedAgentReportList(callListRequest, userData);
             const extensions = yield this.invitedAgentReportExtensions(callListRequest, userData);
             callListRequest = Object.assign(Object.assign({}, callListRequest), { extensions });
+            delete callListRequest.all_roles; /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_AGENTS_ALL_ROLES_V1 */
             try {
                 const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "report/agent/analytics", "POST", callListRequest, req === null || req === void 0 ? void 0 : req.auth);
                 const tenantResult = ((_c = (_b = tenantApiResponse === null || tenantApiResponse === void 0 ? void 0 : tenantApiResponse.data) === null || _b === void 0 ? void 0 : _b.data) === null || _c === void 0 ? void 0 : _c.result) || {};
@@ -1760,6 +1763,8 @@ class TenantController extends BaseController_1.default {
     }
     invitedAgentReportList(request, userData) {
         return __awaiter(this, void 0, void 0, function* () {
+            if ((request === null || request === void 0 ? void 0 : request.all_roles) === true) /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_AGENTS_ALL_ROLES_V1 (Analytics fix P18): every person with an extension, inside the caller's reach */
+                return yield require("../../services/analytics/McmAgentsAllRolesV1").list(request, userData);
             const page = (request === null || request === void 0 ? void 0 : request.page) || 1;
             const limit = (request === null || request === void 0 ? void 0 : request.limit) || 10;
             const sort = (request === null || request === void 0 ? void 0 : request.sort) ? request === null || request === void 0 ? void 0 : request.sort : {
@@ -1812,6 +1817,8 @@ class TenantController extends BaseController_1.default {
     }
     invitedAgentReportExtensions(request, userData) {
         return __awaiter(this, void 0, void 0, function* () {
+            if ((request === null || request === void 0 ? void 0 : request.all_roles) === true) /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_AGENTS_ALL_ROLES_V1 */
+                return yield require("../../services/analytics/McmAgentsAllRolesV1").extensions(request, userData);
             const sort = (request === null || request === void 0 ? void 0 : request.sort) ? request === null || request === void 0 ? void 0 : request.sort : {
                 key: "first_name",
                 desc: false

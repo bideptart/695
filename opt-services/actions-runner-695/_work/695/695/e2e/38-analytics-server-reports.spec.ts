@@ -186,7 +186,7 @@ test('Call quality: bands are named, and the split is by direction', async ({ pa
   await open(page, '/analytics/phone/quality');
   await expect(tile(page, 'Average MOS')).toHaveText('4.17');
   await expect(tile(page, 'Calls measured')).toHaveText('1,438');
-  await expect(page.getByText('Good (above 4.0)')).toBeVisible();
+  await expect(page.getByText('Good (4.0 or more)')).toBeVisible();
   await expect(page.getByText('Poor (below 3.6)')).toBeVisible();
   const byDirection = page.locator('.ab-panel', { hasText: 'By direction' });
   await expect(byDirection.getByRole('row', { name: /Incoming/ })).toContainText('800');

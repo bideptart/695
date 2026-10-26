@@ -23,6 +23,12 @@ const {
 mediaRoute.post("/upload/url", auth, catchErrors(getUploadSignedUrl));
 mediaRoute.post("/direct/upload/url", PrivateCallAuth, catchErrors(getUploadSignedUrl));
 mediaRoute.post("/upload/url/prosody", PrivateCallAuth, catchErrors(getUploadSignedUrlProsody));
+/*MCM_REPORT_MAIL_V1 (26 Oct 2026) scheduled report CSVs, <company>/reports/<uuid>.csv: signed in, the call reports permission,
+   the caller's own company and the whole company's reach (services/analytics/McmReportMailV1.ts reportFileGuard).
+   Streamed with Content-Disposition, never redirected to a storage URL. Only the type "reports" enters this
+   route; every other type (and the built-in /default/ folder) goes on to the routes below, unchanged. */
+const mcmReportMail = require("../services/analytics/McmReportMailV1");
+mediaRoute.get("/:uuid/:type/:file_name", mcmReportMail.onlyReports, auth, RequirePermission("reports.action.call"), catchErrors(mcmReportMail.reportFileGuard));
 /* Playing a call recording needs the "call recording listen" box in the
    caller's role tree - the same key every call-log page gates the play
    button on. Other media types are not the tree's business. */

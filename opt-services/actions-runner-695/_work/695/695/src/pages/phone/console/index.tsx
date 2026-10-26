@@ -63,14 +63,29 @@ const PhoneConsole = () => {
      panel should describe. Cleared whenever the row changes, so the panel never
      shows a leg from the group you just left. */
   const [selectedLeg, setSelectedLeg] = useState<any>(null);
-  const [logSource, setLogSource] = useState<ConsoleLogSource>('call');
+  /* The open tab is kept in the address (?view=history), so a refresh comes
+     back to the same tab instead of dropping the agent on the keypad. Active
+     Call only makes sense with a call, so without one it falls back. */
+  const viewFromUrl = (() => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    return LEFT_TABS.find((t) => t.id === view)?.id ?? null;
+  })();
+  const [logSource, setLogSource] = useState<ConsoleLogSource>(
+    () => LEFT_TABS.find((t) => t.id === viewFromUrl)?.source ?? 'call',
+  );
   const [leftTab, setLeftTab] = useState<LeftTab>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'parked'
-      ? 'parked'
+    viewFromUrl && !(viewFromUrl === 'active' && state === 'idle')
+      ? viewFromUrl
       : state === 'idle'
         ? 'keypad'
         : 'active',
   );
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('view') === leftTab) return;
+    url.searchParams.set('view', leftTab);
+    window.history.replaceState(window.history.state, '', url);
+  }, [leftTab]);
   const { socketEventsManager } = useSocketEvents();
   /* Which of the stage's two views was last on screen. The stage stays
      mounted under every tab, so a park, merge or transfer in flight is not

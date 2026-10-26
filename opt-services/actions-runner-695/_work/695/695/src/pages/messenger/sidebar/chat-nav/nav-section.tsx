@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 
 interface ChatNavSectionProps {
   title: string;
+  /** Shown before the title, like the rows above it. */
+  icon?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -13,23 +15,28 @@ interface ChatNavSectionProps {
   action?: ReactNode;
 }
 
-/** Collapsible "CHANNELS" / "TEAMS" / "LABELS" section header used in the
- * Chat sidebar nav tree. */
-const ChatNavSection = ({ title, expanded, onToggle, children, action }: ChatNavSectionProps) => {
+/** Collapsible Channels / Teams / Labels section in the Chat sidebar. Its
+ * header reads as a row like the views above it - icon, name, chevron -
+ * rather than a small-caps heading. */
+const ChatNavSection = ({ title, icon, expanded, onToggle, children, action }: ChatNavSectionProps) => {
   return (
-    <div className="mt-4 first:mt-0">
-      <div className="flex items-center justify-between gap-1 px-2.5">
+    <div className="mt-0.5">
+      <div className="group flex items-center gap-1 rounded-lg pr-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
         <button
           type="button"
           onClick={onToggle}
-          className="flex flex-1 items-center justify-between rounded-md py-1.5 text-xs font-semibold tracking-wide text-gray-400 uppercase hover:text-gray-600 dark:hover:text-gray-300"
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-sm font-medium text-gray-700 dark:text-gray-200"
         >
-          <span>{title}</span>
-          <ChevronDown className={cn('size-3.5 transition-transform', !expanded && '-rotate-90')} />
+          {icon ? <span className="flex shrink-0 items-center justify-center text-gray-400">{icon}</span> : null}
+          <span className="flex-1 truncate text-left">{title}</span>
+          <ChevronDown
+            className={cn('size-4 shrink-0 text-gray-400 transition-transform', !expanded && '-rotate-90')}
+          />
         </button>
         {action}
       </div>
-      {expanded && <div className="mt-0.5 flex flex-col gap-0.5">{children}</div>}
+      {expanded && <div className="mt-0.5 mb-1 flex flex-col gap-0.5 pl-3">{children}</div>}
     </div>
   );
 };

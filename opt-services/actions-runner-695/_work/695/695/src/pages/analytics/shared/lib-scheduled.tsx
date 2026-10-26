@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ic } from '@/components/mcm/icons';
 import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import {
   createReportSchedule,
@@ -21,6 +22,7 @@ import { EmptyState, PageHead, Panel, TabBar } from '../kit/ui';
 import { useAnalyticsStore, type ExportRecord } from './analytics-store';
 import { useScheduleTypes } from './library-hooks';
 import { describeQuery } from './lib-saved';
+import { downloadReportFile, isReportFileId } from './report-file-link';
 import '../phone/kpi.css';
 import './library.css';
 
@@ -36,9 +38,16 @@ import './library.css';
  *   the agent reports for anyone without reports.agents.schedule),
  *   frequency daily | weekly | monthly, send_day (weekly 1 = Monday .. 7,
  *   monthly 1..28, none for daily), send_hour 0..23 in `timezone`,
- *   recipients (1..25 e-mail addresses), enabled. The format is always CSV,
- *   sent as a link in the e-mail; `filters` is stored and sent to the report
- *   as it is, and this screen keeps whatever a row already holds.
+ *   recipients (1..25 e-mail addresses), enabled. The format is always CSV;
+ *   `filters` is stored and sent to the report as it is, and this screen keeps
+ *   whatever a row already holds.
+ *
+ *   THE E-MAIL carries no call data (MCM_REPORT_MAIL_V1, owner's design of
+ *   26 Oct 2026): it says the report is ready and links to this page with
+ *   ?file=<id>. Signed in, the page downloads the CSV through default-api's
+ *   GET /api/media/<company>/reports/<id>.csv, which needs the call reports
+ *   permission, the caller's own company and the whole company's reach
+ *   (ReportFileNotice below; report-file-link.ts).
  *
  * default-api's cron runs every quarter hour and sends the rows that are due;
  * each e-mail covers the day, 7 days or month before it (never a fixed
@@ -617,8 +626,10 @@ const ScheduledTab = ({ onEdit }: { onEdit: (s: Schedule) => void }) => {
       <div className="ab-lib-note info">
         <Ic n="send" size={13} />
         <span>
-          The server checks every 15 minutes and e-mails the schedules that are due, as a link to a CSV file. A daily e-mail covers the 24 hours
-          before it is sent, a weekly one the 7 days before, a monthly one the month before. Only the last send is kept, not a history.
+          The server checks every 15 minutes and e-mails the schedules that are due. The e-mail carries no call details: it links to this page,
+          where the CSV downloads once the person has signed in, and only for people who can see all of the company’s calls. A daily e-mail
+          covers the 24 hours before it is sent, a weekly one the 7 days before, a monthly one the month before. Only the last send is kept, not
+          a history.
           {isAdmin ? '' : ' Only an administrator can create or change a schedule; you can see what is set up.'}
         </span>
       </div>
@@ -898,6 +909,71 @@ const ExportsTab = () => {
   );
 };
 
+/* ------------------------------------------------- the e-mail's report link */
+
+type FileState =
+  | { phase: 'working' }
+  | { phase: 'done'; fileName: string }
+  | { phase: 'refused'; status: number; message: string };
+
+/* ?file=<id> from a scheduled report e-mail: the download, once, through the
+   signed-in media route; a plain message when it is gone or not this person's. */
+const ReportFileNotice = ({ fileId, onClose }: { fileId: string; onClose: () => void }) => {
+  const { user } = useUser() as any;
+  const company = String(user?.company_info?.uuid || '');
+  const valid = isReportFileId(fileId);
+  const [state, setState] = useState<FileState>(
+    valid ? { phase: 'working' } : { phase: 'refused', status: 404, message: 'This is not a link to a scheduled report. Open the link from the e-mail again.' },
+  );
+  const started = useRef('');
+  const fetchIt = async () => {
+    setState({ phase: 'working' });
+    const outcome = await downloadReportFile(company, fileId);
+    setState(outcome.ok ? { phase: 'done', fileName: outcome.fileName } : { phase: 'refused', status: outcome.status, message: outcome.message });
+  };
+  useEffect(() => {
+    if (!valid || !company || started.current === fileId) return;
+    started.current = fileId;
+    void fetchIt();
+  }, [valid, company, fileId]);
+
+  const refused = state.phase === 'refused';
+  return (
+    <div
+      className={`ab-lib-note ab-report-file ${refused ? 'warn' : 'info'}`}
+      role={refused ? 'alert' : 'status'}
+      aria-live="polite"
+      data-testid="report-file-notice"
+    >
+      <Ic n={refused ? 'alert' : state.phase === 'done' ? 'check' : 'dl'} size={13} />
+      <span className="ab-report-file-text">
+        {state.phase === 'working' ? 'Getting your scheduled report' : null}
+        {state.phase === 'done' ? (
+          <>
+            Your scheduled report has downloaded as <b>{state.fileName}</b>. It holds call details, so keep it somewhere safe.
+          </>
+        ) : null}
+        {refused ? state.message : null}
+      </span>
+      <span className="ab-report-file-actions">
+        {state.phase === 'done' ? (
+          <button type="button" className="ab-btn sm" onClick={() => void fetchIt()}>
+            Download again
+          </button>
+        ) : null}
+        {refused && valid && ![401, 403, 404].includes(state.status) ? (
+          <button type="button" className="ab-btn sm" onClick={() => void fetchIt()}>
+            Try again
+          </button>
+        ) : null}
+        <button type="button" className="ab-btn ghost sm" aria-label="Close this message" onClick={onClose}>
+          <Ic n="x" size={12} />
+        </button>
+      </span>
+    </div>
+  );
+};
+
 /* ------------------------------------------------------------------ page */
 
 const TABS = ['scheduled', 'exports'] as const;
@@ -909,6 +985,14 @@ const LibScheduledPage = () => {
   const [params, setParams] = useSearchParams();
   const types = useScheduleTypes(true);
   const [drawer, setDrawer] = useState<{ schedule: Schedule | null; type?: string } | null>(null);
+
+  /* A scheduled report e-mail links here with ?file=<id>. */
+  const fileId = params.get('file');
+  const closeFile = () => {
+    const p = new URLSearchParams(params);
+    p.delete('file');
+    setParams(p, { replace: true });
+  };
 
   /* All reports › Schedule opens here with ?new=<report type>. */
   const wanted = params.get('new');
@@ -952,6 +1036,7 @@ const LibScheduledPage = () => {
         value={tab}
         onChange={setTab}
       />
+      {fileId !== null ? <ReportFileNotice key={fileId} fileId={fileId} onClose={closeFile} /> : null}
       {tab === 'scheduled' ? <ScheduledTab onEdit={(schedule) => setDrawer({ schedule })} /> : <ExportsTab />}
       {drawer ? (
         <ScheduleDrawer

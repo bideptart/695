@@ -14,7 +14,7 @@
  *
  * Nothing is shown when nothing is parked or held, or the feed is unavailable: an
  * empty bar would be noise on every call. Polling stops when the strip unmounts. */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { mmss } from './use-console-call';
 import { Ic } from './icons';
@@ -103,6 +103,8 @@ interface Props {
   onRowsChange?: (rows: ParkedCall[]) => void;
   /** Shown instead of nothing when no call is parked or held (Phone › Parked tab). */
   emptyText?: string;
+  /** A whole empty view of the caller's own, in place of the boxed `emptyText`. */
+  renderEmpty?: () => ReactNode;
 }
 
 const ParkedCallsStrip = ({
@@ -112,6 +114,7 @@ const ParkedCallsStrip = ({
   onTaken,
   onRowsChange,
   emptyText,
+  renderEmpty,
 }: Props) => {
   const [rows, setRows] = useState<ParkedCall[]>([]);
   const [held, setHeld] = useState<HeldCall[]>([]);
@@ -188,6 +191,7 @@ const ParkedCallsStrip = ({
   };
 
   if (rows.length === 0 && held.length === 0) {
+    if (renderEmpty) return <>{renderEmpty()}</>;
     if (!emptyText) return null;
     return (
       <section className="pc-parked is-empty" role="status" aria-label="Parked and held calls">

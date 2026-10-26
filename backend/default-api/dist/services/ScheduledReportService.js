@@ -70,6 +70,8 @@ const liveDeps = () => ({
     callCampaignApi: (endpoint, method, body, identity) => CampaignApiService_1.CampaignApiService.callCampaignApi(endpoint, method, body, identity),
     callTenantApi: (dbName, endpoint, method, body, identity) => TenantApiService_1.TenantApiService.callTenantApi(dbName, endpoint, method, body, identity),
     storeCsv,
+    /*MCM_REPORT_MAIL_V1 the CSV goes to media-api POST /api/v1/upload/url as type "reports" (private, random name); the answer is the sign-in link */
+    storeCsv: (companyUuid, filename, csv) => require("./analytics/McmReportMailV1").storeReportCsv(companyUuid, filename, csv),
     sendEmail: (mail) => (0, emailHelper_1.sendEmail)(mail),
     fileSuffix: () => (0, uuid_1.v4)().slice(0, 8),
     /*MCM_GATEWAY_ANALYTICS_V4 the person filter and the webhook check (services/analytics/ScheduleExtras.js) */

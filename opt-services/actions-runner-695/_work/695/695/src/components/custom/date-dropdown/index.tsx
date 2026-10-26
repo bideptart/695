@@ -14,10 +14,13 @@ const DateDropdown = ({
 }: any) => {
   const isCompact = useMediaQuery('(max-width: 767px)');
   const showCustomPickerBelow = customPickerPlacement === 'bottom';
-  const [dateRange, setDateRange] = useState<any>({
-    from: moment().format('YYYY-MM-DD'),
-    to: moment().format('YYYY-MM-DD'),
-  });
+  /* A page opened on a custom range (e.g. ?range=custom&from=..&to=..) shows those dates in the
+     picker, not today's. */
+  const [dateRange, setDateRange] = useState<any>(() =>
+    dropdownVal?.date_type === 'Custom' && dropdownVal?.value?.from && dropdownVal?.value?.to
+      ? { from: dropdownVal.value.from, to: dropdownVal.value.to }
+      : { from: moment().format('YYYY-MM-DD'), to: moment().format('YYYY-MM-DD') },
+  );
 
   const [timeRange, setTimeRange] = useState({
     from: '',

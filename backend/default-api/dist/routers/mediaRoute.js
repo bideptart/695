@@ -17,6 +17,11 @@ const { getUploadSignedUrl, getUploadSignedUrlProsody, getMediaFile, getDirectMe
 mediaRoute.post("/upload/url", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
 mediaRoute.post("/direct/upload/url", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
 mediaRoute.post("/upload/url/prosody", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrlProsody));
+/*MCM_REPORT_MAIL_V1 (26 Oct 2026) scheduled report CSVs, <company>/reports/<uuid>.csv: signed in, the call reports permission,
+   the caller's own company and the whole company's reach (services/analytics/McmReportMailV1.js reportFileGuard).
+   Streamed with Content-Disposition, never redirected to a storage URL. Only the type "reports" enters this
+   route; every other type (and the built-in /default/ folder) goes on to the routes below, unchanged. */
+mediaRoute.get("/:uuid/:type/:file_name", require("../services/analytics/McmReportMailV1").onlyReports, AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)("reports.action.call"), (0, responseHelper_1.catchErrors)(require("../services/analytics/McmReportMailV1").reportFileGuard));
 /*MCM_BUILTIN_AUDIO_ROUTE_V1 (16 Oct 2026): the built-in recordings route must be
    registered BEFORE "/:uuid/:type/:file_name", or that route catches
    /default/recording/<file> with uuid="default" and the company check in

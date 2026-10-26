@@ -358,7 +358,7 @@ const CopilotPane = ({
                     so nobody reads one call's length as the group's. */}
                 {selectedCall.callCount > 1 ? (
                   <div className="kv">
-                    <span className="k">Of</span>
+                    <span className="k">Calls</span>
                     <span className="v">
                       {selectedLeg
                         ? `1 of ${selectedCall.callCount} calls`

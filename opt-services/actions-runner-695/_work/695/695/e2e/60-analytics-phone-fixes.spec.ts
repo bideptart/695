@@ -480,10 +480,10 @@ test('P44 Call quality: Worst calls show when, who and which way (Call-ID only i
   await expect(first).toContainText('Outgoing');
   await expect(first.getByRole('link')).toHaveAttribute('href', /\/analytics\/phone\/calls\?tab=calls&call=66ac4087-461c-1240-bd93-0cc47ac36cf8/);
   await expect(worst.locator('tbody tr').nth(1)).toContainText('Incoming');
-  /* Tile and band say the same rule. */
-  await expect(page.getByText('above 4.0 is good')).toBeVisible();
-  await expect(page.getByText('Good (above 4.0)')).toBeVisible();
-  await expect(page.getByText(/or more is good/)).toHaveCount(0);
+  /* Tile, band, Overview and Targets say the same rule (owner, 26 Oct 2026): 4.0 itself is good. */
+  await expect(page.getByText('4.0 or more is good')).toBeVisible();
+  await expect(page.getByText('Good (4.0 or more)')).toBeVisible();
+  await expect(page.getByText(/above 4\.0/)).toHaveCount(0);
   await fits(page, 'Call quality');
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);

@@ -790,7 +790,21 @@ const CallListColumn = ({
   const directionFilter =
     source === 'voicemail' || filterMissedLocally ? [] : activeDirection.filter;
 
-  const { data, isPending, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } =
+  /* The log endpoint can take several seconds. The first page of the last
+     answer for this exact view is kept in sessionStorage (this tab only,
+     gone when it closes) and shown at once on the next visit or reload,
+     while the real request runs behind it and replaces it. */
+  const listCacheKey = `console-call-list:${source}:${source === 'voicemail' ? 'all' : direction}:${filterDate?.from}:${filterDate?.to}`;
+  const cachedFirstPage = useMemo(() => {
+    try {
+      const raw = window.sessionStorage.getItem(listCacheKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, [listCacheKey]);
+
+  const { data, isPending, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } =
     useInfiniteQuery({
       queryKey: [
         'console-call-list',
@@ -799,6 +813,11 @@ const CallListColumn = ({
         filterDate?.from,
         filterDate?.to,
       ],
+      initialData: cachedFirstPage
+        ? { pages: [{ data: { data: { result: cachedFirstPage } } }], pageParams: [1] }
+        : undefined,
+      // Saved data counts as stale straight away, so the real fetch always runs.
+      initialDataUpdatedAt: 0,
       queryFn: ({ pageParam = 1 }) =>
         fetchPhone({
           page: pageParam,
@@ -831,9 +850,22 @@ const CallListColumn = ({
       setSlowLoad(false);
       return undefined;
     }
-    const timer = window.setTimeout(() => setSlowLoad(true), 6000);
+    const timer = window.setTimeout(() => setSlowLoad(true), 12000);
     return () => window.clearTimeout(timer);
   }, [isPending]);
+
+  // Keep the newest first page for the next visit (see listCacheKey above).
+  const freshFirstPage = data?.pages?.[0] as any;
+  useEffect(() => {
+    if (isFetching) return;
+    const result = freshFirstPage?.data?.data?.result;
+    if (!result?.rows) return;
+    try {
+      window.sessionStorage.setItem(listCacheKey, JSON.stringify(result));
+    } catch {
+      /* storage full or blocked: the list still works, just not instantly */
+    }
+  }, [freshFirstPage, isFetching, listCacheKey]);
 
   /* Live update: cdr-ingest (server 121) pushes one event per call it writes
      or merges. Re-running the existing query on that signal - rather than
@@ -1012,13 +1044,6 @@ const CallListColumn = ({
     { key: 'voicemail', label: 'Voicemails', show: true },
   ];
 
-  const sourceHead =
-    source === 'recording'
-      ? { icon: 'rec' as const, title: 'Recordings', sub: 'Review and listen to your recorded calls.' }
-      : source === 'voicemail'
-        ? { icon: 'vm' as const, title: 'Voicemails', sub: 'Listen to messages callers left for you.' }
-        : null;
-  const listCount = `${rows.length}${hasNextPage ? '+' : ''}`;
   const dateFilter = (
     <div className="console-datefilter">
       <DateDropdown
@@ -1032,24 +1057,6 @@ const CallListColumn = ({
   return (
     <div className={`col calls${variant === 'tab' ? ' pc-list' : ''}`}>
       <div className="col-head">
-        {variant === 'tab' ? (
-          <>
-            {sourceHead ? (
-              <div className="pc-list-head">
-                <span className="pc-list-ic" aria-hidden="true">
-                  <Ic n={sourceHead.icon} size={16} />
-                </span>
-                <span className="pc-list-title">
-                  <strong>{sourceHead.title}</strong>
-                  <small>{sourceHead.sub}</small>
-                </span>
-                <span className="pc-list-count num" title={`${listCount} in this date range`}>
-                  {isPending ? '' : listCount}
-                </span>
-              </div>
-            ) : null}
-          </>
-        ) : null}
         {variant === 'column' ? (
           <>
         {/* The column heading said "Calls" directly above a "Calls" tab, which
@@ -1105,7 +1112,7 @@ const CallListColumn = ({
         {variant === 'tab' ? (
           <div className="pc-search-row">
             <div className="search-mini">
-              <Ic n="search" size={13} />
+              <Ic n="search" size={17} />
               <input
                 placeholder={
                   source === 'call'
@@ -1137,23 +1144,29 @@ const CallListColumn = ({
       </div>
 
       <div className="list">
+        {/* Showing the saved list while the fresh one loads: say it's refreshing. */}
+        {isFetching && !isPending && !isFetchingNextPage ? (
+          <div className="cr-refresh-bar" role="status" aria-label="Refreshing calls">
+            <span className="cr-progress" aria-hidden="true">
+              <i />
+            </span>
+          </div>
+        ) : null}
         {isPending ? (
-          <div className="cr-skel-list" role="status" aria-live="polite" aria-label="Loading calls">
+          <div className="cr-loading" role="status" aria-live="polite">
+            <span className="cr-progress" aria-hidden="true">
+              <i />
+            </span>
+            <p>
+              Loading{' '}
+              {source === 'voicemail' ? 'voicemails' : source === 'recording' ? 'recordings' : 'calls'}
+              …
+            </p>
             {slowLoad ? (
               <p className="cr-skel-note">
                 The server is taking longer than usual to send your calls. They will appear here as soon as it answers.
               </p>
             ) : null}
-            {Array.from({ length: 6 }, (_, i) => (
-              <div key={i} className="cr-skel-row" aria-hidden="true">
-                <span className="cr-skel av" />
-                <span className="cr-skel-body">
-                  <span className="cr-skel line" style={{ width: `${58 - ((i * 9) % 22)}%` }} />
-                  <span className="cr-skel line short" style={{ width: `${40 - ((i * 7) % 14)}%` }} />
-                  <span className="cr-skel pill" />
-                </span>
-              </div>
-            ))}
           </div>
         ) : !rows.length ? (
           <div className="empty" style={{ height: 200 }}>

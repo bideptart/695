@@ -47,14 +47,14 @@ const ConversationItem = ({
       onContextMenu={onContextMenu}
       aria-pressed={selected}
       className={cn(
-        'flex w-full items-start gap-3 border-b border-gray-100 px-3 py-2.5 text-left transition-colors dark:border-gray-800',
+        'mb-0.5 flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors',
         selected ? 'bg-primary/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800',
       )}
     >
       <div className="relative shrink-0">
         <CustomAvatar
           name={conversation.contact.name || 'Unknown Contact'}
-          size="40"
+          size="44"
           showPresence={false}
           textClass="text-xs leading-none"
         />
@@ -69,22 +69,9 @@ const ConversationItem = ({
         </span>
       </div>
 
+      {/* Name and time on the first line, the last message under it. The
+          channel is the badge on the avatar, so it isn't repeated as text. */}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-1 text-[11px] font-medium text-gray-400 dark:text-gray-500">
-            <Icon name={channelMeta.icon} className="size-3 shrink-0" />
-            <span className="truncate">{channelMeta.label}</span>
-          </span>
-          <span className="shrink-0 whitespace-nowrap text-[11px] text-gray-400 dark:text-gray-500">
-            {moment(conversation.timestamp).format('h:mm A')}
-          </span>
-        </div>
-
-        {priority && (
-          <div className="mt-0.5" title={`${priority.label} priority`}>
-            <PriorityIcon priority={conversation.priority} className="h-3 w-3.5" />
-          </div>
-        )}
         {/* A search hit (searchQuery set) is a message-content match,
             possibly nowhere near the contact's actual name -- flex-col +
             order swaps which of the name/message rows reads as the
@@ -96,17 +83,31 @@ const ConversationItem = ({
             layout) so this swap can't also reorder the unrelated
             priority icon / label chips rows around them. */}
         <div className="flex flex-col">
-          <div className="mt-0.5 flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
+            {priority && (
+              <span className="shrink-0" title={`${priority.label} priority`}>
+                <PriorityIcon priority={conversation.priority} className="h-3 w-3.5" />
+              </span>
+            )}
             <span
-              className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100"
+              className={cn(
+                'truncate text-sm text-gray-900 dark:text-gray-100',
+                conversation.unreadCount > 0 ? 'font-semibold' : 'font-medium',
+              )}
             >
               {conversation.contact.name}
             </span>
             {conversation.contact.tag === 'BLOCK' && (
-              <span className="shrink-0 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:border-red-900 dark:bg-red-950 dark:text-red-400">
+              <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:bg-red-950 dark:text-red-400">
                 Blocked
               </span>
             )}
+            <span
+              className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-gray-400 dark:text-gray-500"
+              title={channelMeta.label}
+            >
+              {moment(conversation.timestamp).format('h:mm A')}
+            </span>
           </div>
 
           <div className="mt-0.5 flex items-center justify-between gap-2">
@@ -148,7 +149,7 @@ const ConversationItem = ({
             {conversation.labelDetails.map((label) => (
               <span
                 key={label.id}
-                className="inline-flex items-center gap-1 rounded border border-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:border-gray-700 dark:text-gray-300"
+                className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"
               >
                 <span
                   className="size-1.5 shrink-0 rounded-full"

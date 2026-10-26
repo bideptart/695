@@ -324,3 +324,11 @@ test('dark theme: every text and placeholder on the phone report pages meets the
     expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), `dark ${path}`).toEqual([]);
   }
 });
+
+test('A page opened on a custom range shows those dates in the Date Range picker', async ({ page }) => {
+  await open(page, '/analytics/phone/calls?range=custom&from=2026-10-18&to=2026-10-24');
+  const picker = page.locator('.react-datepicker__input-container input').first();
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveValue(/18.*24|2026-10-18/);
+  await expect(picker).not.toHaveValue(new RegExp(new Date().toISOString().slice(0, 10)));
+});

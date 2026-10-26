@@ -65,7 +65,8 @@ export const liveDeps = (): ScheduledReportDeps => ({
     },
     callCampaignApi: (endpoint, method, body, identity) => CampaignApiService.callCampaignApi(endpoint, method, body, identity),
     callTenantApi: (dbName, endpoint, method, body, identity) => TenantApiService.callTenantApi(dbName, endpoint, method, body, identity),
-    storeCsv,
+    /*MCM_REPORT_MAIL_V1 the CSV goes to media-api POST /api/v1/upload/url as type "reports" (private, random name); the answer is the sign-in link */
+    storeCsv: (companyUuid: string, fileName: string, csv: string) => require("./analytics/McmReportMailV1").storeReportCsv(companyUuid, fileName, csv) as Promise<string>,
     sendEmail: (mail) => sendEmail(mail as any),
     fileSuffix: () => uuidv4().slice(0, 8),
 });

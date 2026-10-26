@@ -2484,7 +2484,10 @@ class UserController extends BaseController_1.default {
                             },
                         ],
                     };
-                    if (socket_status !== "online") {
+                    const mcmDutyDone = yield require("../services/McmDutyAutoV1").presence(normalizedUserUuid, socket_status); /*MCM_GATEWAY_DUTY_AGENTS_V1 MCM_DUTY_STATE_V1 (Analytics fix P6): the presence menu moves only rows that are on duty (or that it moved itself),
+                       never a real break or an ended shift, and writes a history row */
+                    if (mcmDutyDone) { /*MCM_GATEWAY_DUTY_AGENTS_V1: done by the duty rule */ }
+                    else if (socket_status !== "online") {
                         // Setting call queue status on Break
                         yield QueueAgentModel_1.default.updateMany(agentMatch, {
                             $set: {

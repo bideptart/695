@@ -132,6 +132,8 @@ exports.recipientsOf = recipientsOf;
 const csvFileName = (schedule, period, suffix) => `${schedule.report_type}-${period.from.slice(0, 10)}-to-${period.to.slice(0, 10)}-${suffix}.csv`;
 exports.csvFileName = csvFileName;
 const describeMail = (schedule, period, rowCount, link) => {
+    /*MCM_REPORT_MAIL_V1 the mail says the report is ready and links to Analytics (sign-in); it carries no call data */
+    return require("./analytics/McmReportMailV1").describeReadyMail(schedule, period, link);
     const subject = `${schedule.name} — ${period.from.slice(0, 10)} to ${period.to.slice(0, 10)}`;
     const body = `<p>Your scheduled report <strong>${schedule.name}</strong> is ready.</p>` +
         `<p>It covers ${period.from.slice(0, 10)} to ${period.to.slice(0, 10)} and contains ` +
@@ -202,6 +204,7 @@ const runOne = (company, schedule, tenant, deps) => __awaiter(void 0, void 0, vo
         }
     }
     yield tenant.query(RECORD_OK, { replacements: [(0, reportSchedule_1.computeNextRun)(schedule, now), schedule.id] });
+    /*MCM_REPORT_MAIL_V1 report_schedules.last_file_id = the file of this send */ yield require("./analytics/McmReportMailV1").recordLastFile(tenant, schedule, link, company.db_name);
     return { rows: rows.length, recipients: recipients.length };
 });
 exports.runOne = runOne;

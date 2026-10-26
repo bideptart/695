@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { callList } from '@/services/api';
 import Loader from '@/components/custom/loader';
+import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { Ic } from '../icons';
 import { DialNumber, useConsoleDialer } from '../dial-number';
@@ -168,8 +169,10 @@ const HistoryPane = ({
       <div className="card card-pad" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="eyebrow">This number</div>
-          <div className="num" style={{ fontSize: 13, fontWeight: 700 }}>
-            <DialNumber number={phone} />
+          <div className="num" style={{ fontSize: 13.5, fontWeight: 600 }}>
+            <DialNumber number={phone}>
+              <NumberWithFlag number={phone} />
+            </DialNumber>
           </div>
         </div>
         <button type="button" className="btn primary sm" onClick={() => dial(phone)}>

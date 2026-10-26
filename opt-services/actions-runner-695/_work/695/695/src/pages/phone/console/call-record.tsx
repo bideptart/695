@@ -330,37 +330,40 @@ const CallRecord = ({
                   <Ic
                     n={
                       leg.direction === 'out'
-                        ? 'arrow-out'
+                        ? 'phone-out'
                         : leg.direction === 'miss'
-                          ? 'miss'
-                          : 'arrow-in'
+                          ? 'phone-miss'
+                          : 'phone-in'
                     }
-                    size={14}
+                    size={16}
                   />
                 </div>
 
+                {/* Three lines: who, with the outcome on the right; when, how
+                    long and through which number; then why it ended that way
+                    and what was kept. The timestamp is not on the name's line,
+                    which squeezed the agent name down to "Called by Umar A…". */}
                 <div className="leg-main">
                   <div className="leg-top">
                     <span className="leg-by">
                       {leg.direction === 'out' ? 'Called by' : 'Received by'}{' '}
                       <strong>{leg.by}</strong>
                     </span>
+                    <span className={`tag ${leg.outcomeTone}`} title={leg.outcomeDetail}>
+                      {leg.outcomeLabel}
+                    </span>
                   </div>
-                  {/* The timestamp sits with the rest of the metadata rather
-                      than on the name's line, which was squeezing the agent
-                      name down to "Called by Umar A…". */}
                   <div className="leg-meta">
                     <span className="leg-when num">{leg.when}</span>
+                    {leg.duration !== '—' ? <span className="num">{leg.duration}</span> : null}
                     {leg.viaDid ? (
                       <span>
                         via <NumberWithFlag number={leg.viaDid} className="num" />
                       </span>
                     ) : null}
-                    <span className="num">{leg.duration}</span>
-                    <span className={`tag ${leg.outcomeTone}`} title={leg.outcomeDetail}>
-                      {leg.outcomeLabel}
-                    </span>
-                    <span style={{ color: 'var(--ink-4)' }}>{leg.outcomeDetail}</span>
+                  </div>
+                  <div className="leg-note">
+                    {leg.outcomeDetail ? <span>{leg.outcomeDetail}</span> : null}
                     {/* One badge, matching the list on the left: a voicemail
                         IS a recording, so saying both was saying the same
                         thing twice. This panel showed neither before - a leg

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, Menu, Plus, X } from 'lucide-react';
+import { ChevronDown, Menu, Network, Plus, Tag, Users, X } from 'lucide-react';
 import { ChatLine, UsersGroupLine } from '@/assets/icons';
 import { Icon } from '@/assets/icons/icon';
 import type { IconType } from '@/assets/icons/type';
@@ -118,6 +118,7 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
     <>
       <ChatNavSection
         title="Channels"
+        icon={<Network className="size-4" />}
         expanded={expandedSections.channels}
         onToggle={() => toggleSection('channels')}
         action={
@@ -186,6 +187,7 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
 
       <ChatNavSection
         title="Teams"
+        icon={<Users className="size-4" />}
         expanded={expandedSections.teams}
         onToggle={() => toggleSection('teams')}
         action={
@@ -216,6 +218,7 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
 
       <ChatNavSection
         title="Labels"
+        icon={<Tag className="size-4" />}
         expanded={expandedSections.labels}
         onToggle={() => toggleSection('labels')}
         action={
@@ -255,7 +258,7 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
     <>
       <PageSidebarLayout
         icon={<ChatLine className="h-6 w-6 text-gray-900" />}
-        title={isCompact ? '' : 'Chat'}
+        title=""
         fillWidth
         showCollapseButton={false}
         // The header previously carried a pin/unpin button here; removed.
@@ -326,7 +329,11 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
               )}
             </nav>
 
-            {!isCompact && sectionsContent}
+            {!isCompact && (
+              <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+                {sectionsContent}
+              </div>
+            )}
           </div>
         }
       />

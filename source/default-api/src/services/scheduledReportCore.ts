@@ -134,6 +134,8 @@ export const describeMail = (
     rowCount: number,
     link: string,
 ): { subject: string; body: string } => {
+    /*MCM_REPORT_MAIL_V1 the mail says the report is ready and links to Analytics (sign-in); it carries no call data */
+    return require("./analytics/McmReportMailV1").describeReadyMail(schedule, period, link);
     const subject = `${schedule.name} — ${period.from.slice(0, 10)} to ${period.to.slice(0, 10)}`;
     const body =
         `<p>Your scheduled report <strong>${schedule.name}</strong> is ready.</p>` +
@@ -214,6 +216,7 @@ export const runOne = async (
     }
 
     await tenant.query(RECORD_OK, { replacements: [computeNextRun(schedule, now), schedule.id] });
+    /*MCM_REPORT_MAIL_V1 report_schedules.last_file_id = the file of this send */ await require("./analytics/McmReportMailV1").recordLastFile(tenant, schedule, link, company.db_name);
     return { rows: rows.length, recipients: recipients.length };
 };
 
