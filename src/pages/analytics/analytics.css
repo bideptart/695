@@ -604,6 +604,10 @@ a.ab-ov-prod:hover { border-color: var(--accent-edge); }
 .dark .mcm-page.analytics-b textarea::placeholder { color: var(--ink-3); }
 .dark .mcm-page.analytics-b .btn.primary,
 .dark .mcm-page.analytics-b .bg-primary.text-white { color: var(--ground); }
+.dark .mcm-page.analytics-b [data-slot='button'].bg-ucass-primary-200,
+.dark .mcm-page.analytics-b [data-slot='button'].bg-ucass-primary-200:hover,
+.dark .mcm-page.analytics-b [data-slot='button'].bg-primary,
+.dark .mcm-page.analytics-b [data-slot='button'].bg-primary:hover { color: var(--ground); }
 
 /* ---------- report screens (call logs, agent reports, activity) ---------- */
 .analytics-b .analytics-report-page { background: transparent; }

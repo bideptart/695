@@ -402,11 +402,13 @@ test('P55 dark mode: the app top bar is dark; light mode keeps it white', async 
 });
 
 test('P55 dark mode: Contact centre, Workforce, People and Captain pages meet the contrast floor', async ({ page }) => {
+  test.setTimeout(240_000);
   const paths = [
     '/analytics/contact-centre/queues-live', '/analytics/contact-centre/agents-live', '/analytics/contact-centre/queues',
     '/analytics/contact-centre/agents', '/analytics/contact-centre/flows', '/analytics/contact-centre/campaigns-live',
     '/analytics/workforce/real-time', '/analytics/workforce/schedules', '/analytics/workforce/time-off',
-    '/analytics/people', '/analytics/captain/live',
+    '/analytics/people', '/analytics/captain/live', '/analytics/workforce/manage',
+    '/analytics/contact-centre/queues?range=7d', '/analytics/contact-centre/agents?range=7d',
   ];
   for (const path of paths) {
     await open(page, 'ADMIN', path, { theme: 'dark' });
@@ -414,6 +416,20 @@ test('P55 dark mode: Contact centre, Workforce, People and Captain pages meet th
     await expect.soft(page.locator('.ab-main'), `${path} draws`).toBeVisible();
     await page.waitForTimeout(800);
     expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), `dark ${path}`).toEqual([]);
+  }
+  /* Every tab of Edit schedules & time off, and of the agent and queue reports. */
+  for (const [path, tabs] of [
+    ['/analytics/workforce/manage', ['Time off', 'Schedules']],
+    ['/analytics/contact-centre/agents?range=7d', ['Day', 'Breaks']],
+  ] as const) {
+    await open(page, 'ADMIN', path, { theme: 'dark' });
+    for (const name of tabs) {
+      const tab = page.getByRole('tab', { name, exact: true }).or(page.getByRole('button', { name, exact: true })).first();
+      if (!(await tab.count())) continue;
+      await tab.click();
+      await page.waitForTimeout(600);
+      expect.soft(await lowContrast(page, '.mcm-page.analytics-b'), `dark ${path} › ${name}`).toEqual([]);
+    }
   }
 });
 

@@ -367,7 +367,8 @@ const QueueSeriesReport = ({
                         key={rowIndex}
                         style={{
                           borderBottom: '1px solid var(--line-2)',
-                          opacity: series[rowIndex]?.offered ? 1 : 0.55,
+                          /* A day with no calls is quieter, in the muted ink (fading it to 0.55 read 3.8:1 in dark). */
+                          color: series[rowIndex]?.offered ? undefined : 'var(--ink-3)',
                         }}
                       >
                         {row.map((cell, cellIndex) => (

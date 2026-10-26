@@ -1053,6 +1053,16 @@
     cursor: not-allowed !important;
     opacity: 50 !important;
   }
+  /* The same switched-off look in dark mode, instead of light-grey boxes on a dark page. */
+  .dark button:disabled,
+  .dark input:disabled,
+  .dark select:disabled,
+  .dark textarea:disabled,
+  .dark .custom-react-select__control--is-disabled {
+    background-color: var(--color-gray-800) !important;
+    border-color: var(--color-gray-700) !important;
+    color: var(--color-gray-400) !important;
+  }
 
   input[type='radio']:disabled,
   input[type='checkbox']:disabled {
