@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
+import { LICENSING_LISTED } from '@/pages/admin-settings/licensing/listed';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
 import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
@@ -559,6 +560,18 @@ export const adminSettingArr = (
         path: ABSOLUTE(section),
         icon: section.icon,
       })),
+    },
+    {
+      /* Licensing: one subscription, a plan per seat. Listed only where the
+         screen can run: not in a production build until the server side is
+         switched on (VITE_LICENSING_ENABLED=1). */
+      key: 'admin-settings.licensing',
+      id: 'licensing',
+      title: 'Licensing',
+      icon: 'Billing',
+      path: '/admin-settings/licensing',
+      enabled: Boolean(IS_ADMIN) && LICENSING_LISTED,
+      visible: Boolean(IS_ADMIN) && LICENSING_LISTED,
     },
     {
       key: 'admin-settings.compliance',

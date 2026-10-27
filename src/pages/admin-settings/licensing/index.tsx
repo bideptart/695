@@ -1,0 +1,228 @@
+/* Licensing: the shell.
+
+   Loads one snapshot for the signed-in person, picks the tab from the address
+   (/admin-settings/licensing/:tab?/:sub?), renders that tab's default export
+   with the TabProps contract, and hosts the shared dialogs. Tabs and dialogs are
+   separate modules found with import.meta.glob, so a file that does not exist
+   yet shows "coming soon" instead of breaking the build. */
+
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'react-toastify';
+
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
+
+import DemoBar from './demo-bar';
+import { loadDriver, type Driver } from './driver';
+import { Banner, GetStarted, Header, SideMenu, SummaryCard } from './shell-parts';
+import { LICENSING_TABS, type DialogProps, type LicensingDialog, type TabProps } from './tab-props';
+import { SubTabs } from './parts-b/kit';
+
+interface SubTab {
+  id: string;
+  label: string;
+}
+
+interface TabModule {
+  default: ComponentType<TabProps>;
+  subTabs?: SubTab[];
+  /* A tab that draws its own sub-tab row says so, and the shell draws none. */
+  rendersOwnSubTabs?: boolean;
+}
+
+/* Tabs written before the flag existed that draw their own row. */
+const DRAWS_OWN_SUBTABS = new Set(['license-assignment', 'usage', 'billing-orders']);
+
+const TAB_LOADERS = import.meta.glob('./tabs/*.tsx') as Record<string, () => Promise<TabModule>>;
+const DIALOG_LOADERS = import.meta.glob('./dialogs/*.tsx') as Record<string, () => Promise<{ default: ComponentType<DialogProps<never>> }>>;
+
+const BASE = '/admin-settings/licensing';
+
+const dialogCache = new Map<string, LazyExoticComponent<ComponentType<DialogProps<never>>>>();
+const dialogFor = (type: string) => {
+  const loader = DIALOG_LOADERS[`./dialogs/${type}.tsx`];
+  if (!loader) return null;
+  let c = dialogCache.get(type);
+  if (!c) {
+    c = lazy(loader);
+    dialogCache.set(type, c);
+  }
+  return c;
+};
+
+const ComingSoon = ({ what }: { what: string }) => (
+  <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center">
+    <div className="text-base font-semibold text-gray-900">{what}</div>
+    <p className="mt-1 text-sm text-gray-500">This screen is coming soon.</p>
+  </div>
+);
+
+const Loading = () => (
+  <div className="space-y-3" aria-busy="true" aria-label="Loading">
+    <Skeleton className="h-24 w-full" />
+    <Skeleton className="h-64 w-full" />
+  </div>
+);
+
+export default function LicensingPage() {
+  const params = useParams();
+  const navigate = useNavigate();
+
+  const [driver, setDriver] = useState<Driver | null>(null);
+  const [snap, setSnap] = useState<LicensingSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [dialog, setDialog] = useState<LicensingDialog | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; mod: TabModule | null } | null>(null);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancel = false;
+    loadDriver()
+      .then((d) => !cancel && setDriver(d))
+      .catch(() => !cancel && setError('Licensing could not start.'));
+    return () => {
+      cancel = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!driver) return;
+    let cancel = false;
+    setError(null);
+    driver.api
+      .load()
+      .then((s) => !cancel && setSnap(s))
+      .catch(() => !cancel && setError('Licensing could not be loaded. Check your connection and try again.'));
+    return () => {
+      cancel = true;
+    };
+  }, [driver, version]);
+
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  const api: LicensingApi | null = driver?.api ?? null;
+
+  const apply = useCallback((r: ActionResult) => {
+    if (r.ok) {
+      setSnap(r.snapshot);
+      toast.success(r.message);
+    } else {
+      toast.error(r.message);
+    }
+  }, []);
+
+  /* The tabs this person may open. A Super Admin sees them all, read only. */
+  const role = snap?.me.role;
+  const tabs = useMemo(() => LICENSING_TABS.filter((t) => !role || role === 'super_admin' || (t.roles as readonly string[]).includes(role)), [role]);
+  const tabId = tabs.find((t) => t.id === params.tab)?.id ?? tabs[0]?.id ?? 'my-plans';
+  const sub = params.sub ?? null;
+
+  /* An address for a tab this role may not open is replaced by the first one. */
+  useEffect(() => {
+    if (snap && params.tab && params.tab !== tabId) navigate(`${BASE}/${tabId}`, { replace: true });
+  }, [snap, params.tab, tabId, navigate]);
+
+  useEffect(() => {
+    let cancel = false;
+    const loader = TAB_LOADERS[`./tabs/${tabId}.tsx`];
+    if (!loader) {
+      setLoaded({ id: tabId, mod: null });
+      return;
+    }
+    loader()
+      .then((m) => !cancel && setLoaded({ id: tabId, mod: m }))
+      .catch(() => !cancel && setLoaded({ id: tabId, mod: null }));
+    return () => {
+      cancel = true;
+    };
+  }, [tabId]);
+
+  const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${tab}${to ? `/${to}` : ''}`), [navigate]);
+  const setSub = useCallback((to: string) => navigate(`${BASE}/${tabId}/${to}`), [navigate, tabId]);
+  const openDialog = useCallback((d: LicensingDialog) => setDialog(d), []);
+
+  const label = LICENSING_TABS.find((t) => t.id === tabId)?.label ?? tabId;
+  const mod = loaded?.id === tabId ? loaded.mod : null;
+  const ready = loaded?.id === tabId;
+  const subTabs = mod?.subTabs ?? [];
+  const showSubRow = !!mod && subTabs.length > 0 && !mod.rendersOwnSubTabs && !DRAWS_OWN_SUBTABS.has(tabId);
+  const activeSub = sub && subTabs.some((t) => t.id === sub) ? sub : (subTabs[0]?.id ?? '');
+
+  const Tab = mod?.default;
+  const Dlg = dialog && snap ? dialogFor(dialog.type) : null;
+
+  return (
+    <TooltipProvider delayDuration={150}>
+      <div className="mx-auto w-full max-w-[1240px] p-4 md:p-6" data-testid="licensing-shell">
+        <Header />
+        {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
+
+        {error ? (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
+            <div className="font-semibold">{error}</div>
+            <Button className="mt-3" size="sm" variant="outline" onClick={reload}>
+              Try again
+            </Button>
+          </div>
+        ) : !snap || !api ? (
+          <Loading />
+        ) : !snap.org.subscribed ? (
+          <GetStarted s={snap} />
+        ) : (
+          <>
+            <SummaryCard s={snap} />
+            <Banner s={snap} go={go} />
+            <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+              <SideMenu tabs={tabs} active={tabId} onPick={(id) => go(id)} />
+              <main className="min-w-0" aria-label={label}>
+                {showSubRow ? <SubTabs tabs={subTabs} value={activeSub} onChange={setSub} /> : null}
+                {!ready ? (
+                  <Loading />
+                ) : Tab ? (
+                  <Suspense fallback={<Loading />}>
+                    <Tab s={snap} api={api} apply={apply} go={go} sub={sub} setSub={setSub} openDialog={openDialog} />
+                  </Suspense>
+                ) : (
+                  <ComingSoon what={label} />
+                )}
+              </main>
+            </div>
+          </>
+        )}
+
+        {dialog && snap && api ? (
+          Dlg ? (
+            <Suspense fallback={null}>
+              <Dlg s={snap} api={api} apply={apply} dialog={dialog as never} close={() => setDialog(null)} />
+            </Suspense>
+          ) : (
+            <Dialog open onOpenChange={(o) => !o && setDialog(null)}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Coming soon</DialogTitle>
+                  <DialogDescription>This dialog is not ready yet.</DialogDescription>
+                </DialogHeader>
+                <div className="flex justify-end">
+                  <Button variant="outline" onClick={() => setDialog(null)}>
+                    Close
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )
+        ) : null}
+      </div>
+    </TooltipProvider>
+  );
+}
