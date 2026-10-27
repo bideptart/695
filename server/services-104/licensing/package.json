@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "Licensing kit for default-api (CommonJS, installed into dist/helpers/licensing). The repository root is an ES module package, so this folder says otherwise.",
+  "scripts": { "test": "node --test test/*.test.cjs" }
+}
