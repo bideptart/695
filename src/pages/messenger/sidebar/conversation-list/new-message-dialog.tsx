@@ -238,7 +238,7 @@ const NewMessageDialog = ({
             disabled={!contact}
             onClick={() => setInboxOpen((v) => !v)}
             className={cn(
-              'flex min-w-0 flex-1 items-center gap-2 bg-transparent text-left text-sm disabled:bg-transparent',
+              'flex min-w-0 flex-1 items-center gap-2 !bg-transparent text-left text-sm',
               contact ? 'cursor-pointer' : 'cursor-not-allowed',
             )}
           >
