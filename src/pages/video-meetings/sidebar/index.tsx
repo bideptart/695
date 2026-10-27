@@ -137,9 +137,6 @@ const Sidebar = () => {
   const { meetings } = useHubNav();
   return (
     <aside className="vmx-sidebar" aria-label="Meetings navigation">
-      <div className="vmx-sidebar-header">
-        <h2 className="vmx-sidebar-title">Meetings</h2>
-      </div>
       <nav className="vmx-sidebar-body">
         <ul className="vmx-sidebar-list">
           {meetings.map((e) =>
