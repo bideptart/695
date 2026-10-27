@@ -38,7 +38,7 @@ import type { DashSection, WidgetSize } from '../shared/analytics-store';
 import { useWfBreaks, useWfClock, useWfLive, useWfNames, useWfSchedules, useWfSummary, scheduleIndex, timeOffTest } from '../workforce/data';
 import { useCoverageDays } from '../workforce/coverage';
 import { ActPill, DutyNow, Timeline, blockSegs, hrs, dayText } from '../workforce/parts';
-import { adherenceTotals, bucketAt, breakFigures, datesBetween, hm, occupancyTotals, type CoverageBucketLike, type SummaryRowLike } from '@/lib/workforce-analytics';
+import { adherenceTotals, bucketAt, breakFigures, datesBetween, hm, occupancyTotals, rangeWindow, type CoverageBucketLike, type SummaryRowLike } from '@/lib/workforce-analytics';
 import { listTimeOff } from '@/services/api';
 
 /**
@@ -362,7 +362,8 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     adherence: adherenceTotals(wfRows, wfIsTimeOff),
     adherenceByDay: wfDays.map((d) => ({ label: dayText(d), date: d, ...(() => { const t = adherenceTotals(wfRows.filter((r) => r.date === d), wfIsTimeOff); return { adh: t.adherence, conf: t.conformance }; })() })),
     occupancy: occupancyTotals(wfRows),
-    breaks: breakFigures(wfBrk.rows),
+    /* Counted on the day a break began, as the Breaks page counts it. */
+    breaks: breakFigures(wfBrk.rows, rangeWindow(range.from, range.to, wfClock.tz)),
     breaksPending: wfBrk.isPending && any('wf-k-brk', 'wf-c-brk'),
     coverage: (Array.isArray((wfCov?.data as any)?.buckets) ? (wfCov?.data as any).buckets : []) as CoverageBucketLike[],
     coveragePending: wfCovOn && Boolean(wfCov?.isPending),

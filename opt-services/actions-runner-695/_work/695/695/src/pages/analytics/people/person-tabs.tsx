@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAgentDay } from '@/hooks/use-agent-day';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { serviceLevelTargetOf } from '@/lib/queue-service-target';
-import { datesBetween, hm, occupancyTotals, type SummaryRowLike } from '@/lib/workforce-analytics';
+import { breakFigures, breakInWindow, datesBetween, hm, occupancyTotals, rangeWindow, type SummaryRowLike } from '@/lib/workforce-analytics';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { useAnalyticsTargets } from '../data/targets';
 import { Donut, HBars, LineGoal, SERIES } from '../kit/charts';
@@ -19,7 +19,7 @@ import { useWfBreaks, useWfSummary } from '../workforce/data';
 import { BUCKET_LABEL } from '@/lib/workforce-analytics';
 import { ahtOf, queueIdOf, todayBody, useCallsUsers, usageOf, usePersonCallRows, type Usage } from './data';
 import { MonitorButtons, type PersonCtx } from './person-ctx';
-import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf, sinceText, stampOf } from './parts';
+import { NeedsBackend, NeedsNote, Sources, clockOf, clockOnDay, minuteOf, sinceText, stampOf } from './parts';
 import { MissedToReturn, MonitoredBy } from './person-tabs-extra';
 import { useCallsRings, type RingRow } from '../data/gap-reports';
 
@@ -46,13 +46,17 @@ const callEvent = (r: any, ext: string) => {
 const answered = (r: any) => (Number(r?.talk_seconds) || 0) > 0;
 
 /* The Duty lane from duty history (by half hour) with every break on a thin line,
-   or null when the day has neither. Shared by Today and Workforce. */
+   or null when the day has neither. Shared by Today and Workforce. With `day`
+   (YYYY-MM-DD in tz) a break that began on an earlier day is drawn from the
+   day's start, and its tip gives the date it began. */
 export const dutyHistoryRow = (
   intervalRows: any[],
-  myBreaks: { started: number; ended?: number | null; reason?: string | null }[],
+  myBreaks: { started: number; ended?: number | null; seconds?: number; reason?: string | null }[],
   uuid: string,
   tz: string,
+  day?: string,
 ): TimelineRow | null => {
+  const win = day ? rangeWindow(day, day, tz) : null;
   const dutySegs: Seg[] = intervalRows
     .filter((r: any) => String(r.user_uuid) === uuid)
     .map((r: any) => {
@@ -74,6 +78,15 @@ export const dutyHistoryRow = (
     .filter(Boolean) as Seg[];
   const breakSegs: Seg[] = myBreaks
     .map((b) => {
+      if (win && day) {
+        const part = breakInWindow({ started: b.started, ended: b.ended ?? null, seconds: Number(b.seconds) || 0 }, win);
+        if (part.end <= part.start) return null;
+        const a = (part.start - win.start) / 60000;
+        const e = Math.min(24 * 60, (part.end - win.start) / 60000);
+        const from = clockOnDay(b.started, tz, day);
+        const to = b.ended ? clockOnDay(b.ended, tz, day) : 'now';
+        return { start: a, end: Math.max(e, a + 1), color: 'var(--brk)', tip: `${b.reason || 'Break'} ${from}–${to}${part.carried ? '\nBegan on an earlier day; drawn from midnight' : ''}` };
+      }
       const a = minuteOf(b.started, tz);
       const e = minuteOf(b.ended || Date.now(), tz);
       if (a === null || e === null) return null;
@@ -134,13 +147,15 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
   }, [params, setParams]);
 
   const occ = s ? occupancyTotals([s]) : null;
-  const overBreaks = myBreaks.filter((b) => Number(b.over_by_s) > 0).length;
+  /* The summary's rule: a break counts on the day it began; one carried over from an earlier day adds only today's minutes. */
+  const dayBreaks = useMemo(() => breakFigures(myBreaks, rangeWindow(today, today, tz)), [myBreaks, today, tz]);
+  const overBreaks = dayBreaks.over;
 
   /* The timeline: published schedule, duty by half hour with every break, and calls. */
   const lanes: TimelineRow[] = useMemo(() => {
     const out: TimelineRow[] = [];
     if (wfOn && schedToday?.published) out.push({ key: 'sched', label: 'Scheduled', sub: 'published', lines: [{ segs: blockSegs(schedToday.blocks, codes), name: 'Scheduled' }] });
-    const duty = dutyHistoryRow(intervals.rows || [], myBreaks, uuid, tz);
+    const duty = dutyHistoryRow(intervals.rows || [], myBreaks, uuid, tz, today);
     if (duty) out.push(duty);
     if (calls.on) {
       const callSegs: Seg[] = calls.rows
@@ -160,7 +175,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
       out.push({ key: 'calls', label: 'Calls', sub: 'call records', lines: [{ segs: callSegs, name: 'Call' }] });
     }
     return out;
-  }, [wfOn, schedToday, codes, intervals.rows, uuid, tz, myBreaks, calls.on, calls.rows, ext]);
+  }, [wfOn, schedToday, codes, intervals.rows, uuid, tz, today, myBreaks, calls.on, calls.rows, ext]);
 
   const events: Ev[] = useMemo(() => {
     const out: Ev[] = [];
@@ -219,8 +234,9 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
           <span>On break</span>
           <b>{s ? hhmm(Number(s.break_s) || 0) : summary.isPending ? '…' : 'None today'}</b>
           <small>
-            {myBreaks.length} break{myBreaks.length === 1 ? '' : 's'}
+            {dayBreaks.count} break{dayBreaks.count === 1 ? '' : 's'}
             {overBreaks ? ` · ${overBreaks} over` : ''}
+            {dayBreaks.carried ? ` · ${dayBreaks.carried} from an earlier day` : ''}
           </small>
         </div>
         {wfOn ? (
@@ -277,7 +293,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
               <ul className="pp-ev" data-testid="person-events">
                 {shown.map((e, i) => (
                   <li key={`${e.at}-${i}`}>
-                    <time>{clockOf(e.at, tz)}</time>
+                    <time>{clockOnDay(e.at, tz, today)}</time>
                     <span className="d" style={{ background: e.color }} />
                     {e.call ? (
                       <button type="button" onClick={() => openCall(e.call!)}>

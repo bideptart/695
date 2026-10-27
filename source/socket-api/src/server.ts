@@ -1,3 +1,5 @@
+/*MCM_SOCKET_LOG_REDACT_V1 console output (pm2 out / error logs) is redacted the same way */
+require("@/helpers/McmServiceLogRedactV1").installConsole();
 import express from "express";
 import http from "http";
 import cors from "cors";

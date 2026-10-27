@@ -1,0 +1,12 @@
+SETUP_NODE_CACHE_PACKAGE_MANAGER<<ghadelimiter_994bbdb8-8859-4f89-a730-cd866e06838f
+npm
+ghadelimiter_994bbdb8-8859-4f89-a730-cd866e06838f
+CACHE_PATHS<<ghadelimiter_d969e300-3d7d-402d-ab5b-b1798731305b
+["/home/ghrunner/.npm"]
+ghadelimiter_d969e300-3d7d-402d-ab5b-b1798731305b
+CACHE_KEY<<ghadelimiter_7e53aca0-5a85-4922-abb4-952b5351ec4c
+node-cache-Linux-x64-npm-21d6518ab19036d3138ec1b55445beda13fa3a0961f080e9c5c20af84de37ae6
+ghadelimiter_7e53aca0-5a85-4922-abb4-952b5351ec4c
+CACHE_RESULT<<ghadelimiter_dde9b94b-ed24-4cc5-ac5b-66d317a5b76f
+node-cache-Linux-x64-npm-21d6518ab19036d3138ec1b55445beda13fa3a0961f080e9c5c20af84de37ae6
+ghadelimiter_dde9b94b-ed24-4cc5-ac5b-66d317a5b76f

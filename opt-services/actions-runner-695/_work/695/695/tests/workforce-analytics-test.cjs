@@ -94,6 +94,34 @@ assert.equal(br.over, 1);
 assert.equal(br.overSeconds, 240);
 assert.equal(br.byReason[0].key, 'lunch');
 
+/* A break carried over from an earlier day (26 Oct retest): counted on the day
+   it began, so not in today's count or over-allowance; only its minutes inside
+   today are added, as the agent-day summary's break_s adds them. */
+{
+const win = w.rangeWindow('2026-10-26', '2026-10-26', 'Asia/Kolkata');
+assert.equal(win.start, Date.parse('2026-10-25T18:30:00Z'));
+assert.equal(win.end, Date.parse('2026-10-26T18:30:00Z'));
+const carriedLunch = { user_uuid: 'a', reason: 'Lunch', reason_id: 'lunch', started: Date.parse('2026-10-23T07:22:00Z'), ended: null, seconds: 0, allowance_minutes: 30, over_by_s: 9999 };
+const todayBreak = { user_uuid: 'a', reason: 'Break', reason_id: 'break', started: Date.parse('2026-10-26T04:00:00Z'), ended: Date.parse('2026-10-26T04:20:00Z'), seconds: 1200, allowance_minutes: 15, over_by_s: 300 };
+const nowMs = Date.parse('2026-10-26T10:42:00Z');
+const part = w.breakInWindow(carriedLunch, win, nowMs);
+assert.equal(part.carried, true);
+assert.equal(part.began, false);
+assert.equal(part.start, win.start);
+assert.equal(part.seconds, (nowMs - win.start) / 1000);
+const day = w.breakFigures([carriedLunch, todayBreak], win, nowMs);
+assert.equal(day.count, 1);
+assert.equal(day.carried, 1);
+assert.equal(day.over, 1);
+assert.equal(day.overSeconds, 300);
+assert.equal(day.seconds, (nowMs - win.start) / 1000 + 1200);
+const lunch = day.byReason.find((r) => r.key === 'lunch');
+assert.equal(lunch.count, 0);
+assert.equal(lunch.over, 0);
+/* No window: exactly as before. */
+assert.equal(w.breakFigures([carriedLunch, todayBreak]).count, 2);
+}
+
 /* Coverage and time off. */
 const cov = w.coverageFigures([{ start: '09:00', scheduled: 3, need: 4, gap: -1, calls: 5 }, { start: '09:30', scheduled: 4, need: 2, gap: 2, calls: 2 }]);
 assert.equal(cov.short, 1);

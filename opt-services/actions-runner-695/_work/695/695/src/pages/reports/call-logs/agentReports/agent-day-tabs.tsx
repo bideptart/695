@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAgentDay } from '@/hooks/use-agent-day';
 import { useBreakReasons } from '@/hooks/use-agent-duty';
 import { categoryLabels } from '@/lib/break-reasons';
+import { activityCategoriesOf } from '@/lib/workforce';
 import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
 import { useUser } from '@/hooks/use-user';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
@@ -27,9 +28,14 @@ import { useReportPersonFilter } from '../../report-range';
    duty history (start shift, breaks with a reason, end shift). Breaks: every
    break on its own line with how far over the company allowance it went.
 
-   Time in each state is exact. On calls counts campaign calls only and
-   wrap-up is what the dialer reported, so both carry a ≈ on screen.
-   Adherence needs schedules the platform does not have; the column says so.
+   Time in each state is exact. On calls is every connected call: since 26
+   Oct 2026 campaign-api reads queue, direct and campaign calls through
+   tenant-api's internal agent-calls route. Wrap-up is only what the dialer
+   reported on a campaign call, so both columns carry a ≈ on screen.
+   Adherence is measured by campaign-api on a person-day with a published
+   Workforce schedule; the request sends each activity code's category (as
+   Workforce does) so both pages judge a block the same way. Other days say
+   No schedule.
 
    Days are cut at midnight in the COMPANY's zone (main location), so two
    people in two places read the same numbers; the note says which zone.
@@ -94,11 +100,19 @@ const ExportButton = ({ name, head, rows }: { name: string; head: readonly strin
 export const AgentDayTab = ({ from, to, search }: { from: string; to: string; search: string }) => {
   const zone = useCompanyTimeZone();
   const { users } = useUsersDirectory();
-  const { rows, isPending, isError, error, truncated, maxRows } = useAgentDay('summary', {
-    date_from: from,
-    date_to: to,
-    timezone: zone.timeZone,
-  });
+  const { reasons, isPending: reasonsPending } = useBreakReasons();
+  const activityCategories = useMemo(() => activityCategoriesOf(reasons || []), [reasons]);
+  const { rows, isPending, isError, error, truncated, maxRows } = useAgentDay(
+    'summary',
+    {
+      date_from: from,
+      date_to: to,
+      timezone: zone.timeZone,
+      activity_categories: activityCategories,
+    },
+    /* Wait for the codes so one request is sent, judged like Workforce's. */
+    { enabled: !reasonsPending },
+  );
   /* A host (Analytics) may cut the rows to the people its viewer can see. */
   const personFilter = useReportPersonFilter();
   const shown = useMemo(
@@ -119,9 +133,12 @@ export const AgentDayTab = ({ from, to, search }: { from: string; to: string; se
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Note>
-          {zone.sentence} ≈ On calls counts campaign calls only; wrap-up is what each agent's dialer
-          reported. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on
-          calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.
+          {zone.sentence} On calls is every call that reached the person: queue, direct and campaign. ≈ because
+          wrap-up is only what the dialer reported on a campaign call. Occupancy = (on calls + wrap-up) ÷ (on
+          calls + wrap-up + free on duty). Productive = (on calls + wrap-up) ÷ signed in. Adherence is measured
+          on a day with a published schedule (Workforce › Schedules); a day without one says No schedule. A break
+          counts on the day it began; on a later day it shows as began on an earlier day, with only that day's
+          minutes.
           {cut ? ` ${cut}` : ''}
         </Note>
         <ExportButton name={`agent-day_${from}_${to}`} head={DAY_HEAD} rows={tableRows} />

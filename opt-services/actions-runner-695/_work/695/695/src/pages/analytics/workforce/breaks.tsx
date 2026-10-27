@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 import { useTimeOff } from '@/hooks/use-workforce';
-import { breakFigures, covers, datesBetween, occupancyTotals, type BreakRowLike, type SummaryRowLike, type TimeOffRowLike } from '@/lib/workforce-analytics';
+import { breakFigures, breakInWindow, covers, datesBetween, occupancyTotals, rangeWindow, type BreakRowLike, type SummaryRowLike, type TimeOffRowLike } from '@/lib/workforce-analytics';
 import { Donut, HBars } from '../kit/charts';
 import { hhmm } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock, TabBar, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
+import { clockOnDay } from '../people/parts';
 import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAdherenceRange } from './adherence';
 import { useWfBreaks, useWfClock, useWfCodes, useWfNames, useWfSummary } from './data';
@@ -31,7 +32,12 @@ const BreaksPage = () => {
   const summary = useWfSummary(from, to, clock.tz);
   const timeOff = useTimeOff({});
   const rows = breaks.rows as BreakRowLike[];
-  const f = useMemo(() => breakFigures(rows), [rows]);
+  /* The agent-day summary's rule, so this page and Time on break agree: a break
+     counts (and is judged against its allowance) on the day it began; one
+     carried over from before the range adds only its minutes inside it. */
+  const win = useMemo(() => rangeWindow(from, to, clock.tz), [from, to, clock.tz]);
+  const f = useMemo(() => breakFigures(rows, win), [rows, win]);
+  const prevCount = useMemo(() => breakFigures(prev.rows as BreakRowLike[], rangeWindow(prevFrom, prevTo, clock.tz)).count, [prev.rows, prevFrom, prevTo, clock.tz]);
   const occ = useMemo(() => occupancyTotals(summary.rows as SummaryRowLike[]), [summary.rows]);
   const days = useMemo(() => datesBetween(from, to), [from, to]);
   const approved = useMemo(
@@ -41,7 +47,7 @@ const BreaksPage = () => {
   const approvedDays = approved.reduce((s, r) => s + days.filter((d) => covers(r, d)).length, 0);
 
   const byReason = f.byReason.map((r) => ({ ...r, label: codes.nameOf(r.key) !== r.key ? codes.nameOf(r.key) : r.reason, color: actColour(r.key, codes.categories) }));
-  const limited = byReason.filter((r) => r.limit && r.limit > 0);
+  const limited = byReason.filter((r) => r.limit && r.limit > 0 && r.count > 0);
 
   const people = useMemo(() => {
     const ids = new Set<string>([...rows.map((b) => b.user_uuid), ...(summary.rows as SummaryRowLike[]).filter((r) => Number(r.signed_in_s) > 0).map((r) => r.user_uuid)]);
@@ -49,12 +55,14 @@ const BreaksPage = () => {
       .map((uuid) => {
         const list = rows.filter((b) => b.user_uuid === uuid);
         const sum = occupancyTotals((summary.rows as SummaryRowLike[]).filter((r) => r.user_uuid === uuid));
-        const over = list.filter((b) => b.over_by_s > 0);
+        const own = breakFigures(list, win);
+        const counted = list.filter((b) => breakInWindow(b, win).began);
+        const over = counted.filter((b) => b.over_by_s > 0);
         const longest = list.reduce<BreakRowLike | null>((m, b) => (!m || b.seconds > m.seconds ? b : m), null);
-        return { uuid, name: nameOf(uuid, list[0]?.name || (summary.rows as SummaryRowLike[]).find((r) => r.user_uuid === uuid)?.name), list, sum, over, longest };
+        return { uuid, name: nameOf(uuid, list[0]?.name || (summary.rows as SummaryRowLike[]).find((r) => r.user_uuid === uuid)?.name), list, count: own.count, carried: own.carried, seconds: own.seconds, sum, over, longest };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows, summary.rows, nameOf]);
+  }, [rows, summary.rows, nameOf, win]);
 
   const sorted = useMemo(() => [...rows].sort((a, b) => b.over_by_s - a.over_by_s || b.seconds - a.seconds), [rows]);
   const longestOver = f.longestOver;
@@ -77,11 +85,17 @@ const BreaksPage = () => {
         ]),
   );
 
-  const when = (ms: number) => `${days.length > 1 ? `${dayText(dateIn(ms, clock.tz))} ` : ''}${clockIn(ms, clock.tz)}`;
+  /* One day shown: "12:52", or "23 Oct, 12:52" for a break that began on an earlier day. */
+  const when = (ms: number) => (days.length > 1 ? `${dayText(dateIn(ms, clock.tz))} ${clockIn(ms, clock.tz)}` : clockOnDay(ms, clock.tz, from));
   const breakTable = (
     <Panel
       title={`${rows.length} ${rows.length === 1 ? 'break' : 'breaks'}`}
-      right={<span className="ab-muted ab-small">{rows.length > 80 ? '80 with the most time over the allowance shown. ' : ''}A reason with no limit has no allowance.</span>}
+      right={
+        <span className="ab-muted ab-small">
+          {rows.length > 80 ? '80 with the most time over the allowance shown. ' : ''}
+          {f.carried ? `${f.carried} began before ${days.length > 1 ? 'these dates' : 'this day'}: listed with its date, counted on the day it began. ` : ''}A reason with no limit has no allowance.
+        </span>
+      }
       flush
     >
       {rows.length ? (
@@ -157,8 +171,11 @@ const BreaksPage = () => {
                       <Who name={p.name} />
                     </PersonLink>
                   </td>
-                  <td className="n">{p.list.length}</td>
-                  <td className="n">{hhmm(p.list.reduce((s, b) => s + b.seconds, 0))}</td>
+                  <td className="n">
+                    {p.count}
+                    {p.carried ? <span className="ab-muted ab-small">{` + ${p.carried} from an earlier day`}</span> : null}
+                  </td>
+                  <td className="n">{hhmm(p.seconds)}</td>
                   <td className="n">{p.sum.signed_in_s ? pct0((p.sum.break_s / p.sum.signed_in_s) * 100) : <span className="ab-muted ab-small">Not signed in</span>}</td>
                   <td className="n">{p.over.length ? <Pill tone={p.over.length > 2 ? 'crit' : 'warn'}>{p.over.length}</Pill> : '0'}</td>
                   <td className="n">{p.over.length ? `${Math.round(p.over.reduce((s, b) => s + b.over_by_s, 0) / 60)} min` : ''}</td>
@@ -242,7 +259,15 @@ const BreaksPage = () => {
       <Kpis
         items={[
           { label: 'Time on break', icon: 'pause', value: hhmm(occ.break_s), sub: occ.signed_in_s ? `${((occ.break_s / occ.signed_in_s) * 100).toFixed(1)}% of signed-in time` : 'nobody signed in', tip: 'break_s in the agent-day summary: every On break stretch, whatever the reason.' },
-          { label: 'Breaks taken', icon: 'trend', value: String(f.count), sub: range.compare && !prev.isPending ? `${prev.rows.length} the period before` : ' ' },
+          {
+            label: 'Breaks taken',
+            icon: 'trend',
+            value: String(f.count),
+            sub:
+              [range.compare && !prev.isPending ? `${prevCount} the period before` : '', f.carried ? `${f.carried} carried over from an earlier day` : '']
+                .filter(Boolean)
+                .join(' · ') || ' ',
+          },
           {
             label: 'Over allowance',
             icon: 'alert',

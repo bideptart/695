@@ -35,7 +35,7 @@ export class App {
         this.app.use(helmet());
         this.app.use(express.json());
         this.app.use(express.urlencoded({ extended: true }));
-        this.app.use(express.static("public"));
+        this.app.use(require("@/helpers/McmPublicGuardV1").guard(express.static("public"))); /*MCM_NOTIFY_PUBLIC_GUARD_V1 public/ hands out plain web assets only; the original mount below is switched off:*/ if (false)        this.app.use(express.static("public"));
         this.app.use(logger);
         this.app.use(InternalServerCall as any);
     }

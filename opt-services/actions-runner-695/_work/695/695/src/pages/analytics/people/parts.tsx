@@ -56,17 +56,21 @@ export const dateOf = (at: number | string, tz: string) =>
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** When a state began: "17:16" today, "11 Sep, 17:16" on an earlier day (both in the zone given). */
-export const sinceText = (at: number | string | null | undefined, tz?: string, now: number = Date.now()) => {
+/** "12:52" when the moment falls on `shownDay` (YYYY-MM-DD in the zone), else "23 Oct, 12:52" (with the year when it differs). */
+export const clockOnDay = (at: number | string | null | undefined, tz: string | undefined, shownDay: string) => {
   const time = clockOf(at, tz);
   if (!time) return '';
   const zone = tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const day = dateOf(at as number | string, zone);
-  if (day === dateOf(now, zone)) return time;
+  if (day === shownDay) return time;
   const [y, m, d] = day.split('-').map(Number);
-  const thisYear = dateOf(now, zone).slice(0, 4) === String(y);
-  return `${d} ${MONTHS[m - 1]}${thisYear ? '' : ` ${y}`}, ${time}`;
+  const sameYear = shownDay.slice(0, 4) === String(y);
+  return `${d} ${MONTHS[m - 1]}${sameYear ? '' : ` ${y}`}, ${time}`;
 };
+
+/** When a state began: "17:16" today, "11 Sep, 17:16" on an earlier day (both in the zone given). */
+export const sinceText = (at: number | string | null | undefined, tz?: string, now: number = Date.now()) =>
+  clockOnDay(at, tz, dateOf(now, tz || Intl.DateTimeFormat().resolvedOptions().timeZone));
 
 /** "YYYY-MM-DD HH:mm:ss" in a zone, from epoch ms or an ISO string: what an export writes for a time shown as clockOf. */
 export const stampOf = (at: number | string | null | undefined, tz?: string) => {

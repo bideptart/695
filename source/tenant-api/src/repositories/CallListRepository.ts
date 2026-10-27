@@ -3,6 +3,12 @@ import getSequelizeInstance from "@/config/database";
 import { CallHistoryByIdRequest, CallListRequest, CallListResponse, ISendVoicemailRequest, RequestCallHistory, GraphCallHistory, ISendEmailWebhookRequest, InboundCallRequest, ICallVolumeRequest, IReportAgentRequest, ICallQueueListRequest, ICallQueueRequest, CallAnalyticsRequest, localCallListRequest } from "@/interfaces/CallListRequest";
 import { initCallsHistoryModel } from "@/models/CallHistoryModel";
 import { CallHistoryModel } from "@/models/CallHistoryOld";
+/*MCM_TENANT_CAMPAIGN_VM_LIST_V1 (26 Oct 2026, owner decision; the call-list half of MCM_TENANT_CAMPAIGN_VM_V1
+  in helpers/callReports.js): a call no person placed - stored Outbound with no `extension` (a campaign leg the
+  dialler handed to a queue) - that ended in a person's voicemail (is_voicemail 1, vm_target_extension set) is that
+  person's VOICEMAIL, not an outgoing call. Over one call_history row: such a row is labelled Inbound, is listed under
+  Received / Voicemail and never under Made, and the agents report counts it incoming, not outgoing. */
+const CAMPAIGN_VM_ROW_SQL = "(direction = 'Outbound' AND COALESCE(is_voicemail, 0) = 1 AND COALESCE(extension, '') = '' AND COALESCE(vm_target_extension, '') <> '')";
 import { User } from "@/globalRequest";
 import { col, fn, Includeable, literal, Op, Sequelize, WhereOptions, QueryTypes } from "sequelize";
 import { HttpException } from "@/exceptions/HttpException";
@@ -416,11 +422,11 @@ export class CallListRepository {
                 where = { [Op.and]: [where, { status: { [Op.in]: ["BLOCKED", "SPAM"] } }] };
             } else if (directionFilter?.value === "Voicemail") {
                 where.is_voicemail = 1;
-                where.direction = "Inbound";
+                where.direction = literal(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
             } else if (directionFilter?.value === "Outbound") {
-                where.direction = "Outbound";
+                where.direction = literal(`(direction = 'Outbound' AND NOT ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 not a campaign voicemail*/
             } else if (directionFilter?.value === "Inbound") {
-                where.direction = "Inbound";
+                where.direction = literal(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
             }
 
             // Type filters
@@ -459,7 +465,8 @@ export class CallListRepository {
                     "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                     "charge",
                     [literal(`SUM(charge)`), "chargeTotal"],
-                    [literal(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "direction"],
+                    [literal(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)))`), "direction"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
+                    [literal(`CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END`), "campaign_voicemail"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "status", "campaign_type", "campaign_number_uuid",
                     "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
@@ -518,7 +525,7 @@ export class CallListRepository {
                     THEN 1 ELSE 0
                 END) AS answered,
                 SUM(CASE
-                    WHEN direction = 'Outbound'
+                    WHEN direction = 'Outbound' AND cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is not an outgoing call*/
                     THEN 1 ELSE 0
                 END) AS outbound
                 FROM (
@@ -527,7 +534,8 @@ export class CallListRepository {
             direction,
             billsec,
             is_voicemail,
-            status
+            status,
+            CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END AS cvm
             FROM call_history
             WHERE ${whereClause}
             GROUP BY sipcall_id
@@ -607,6 +615,12 @@ export class CallListRepository {
                 dataVal.caller_id_number = dataVal.direction === "Outbound" ? dataVal.extension : dataVal.caller_id_number;
                 dataVal.setDataValue("start_stamp_format", dataVal.start_stamp ? new Date(dataVal.start_stamp).toISOString().split("T")[0] : null);
                 dataVal.setDataValue("crm_key", dataVal.crm || null);
+                if (Number(dataVal.get("campaign_voicemail")) === 1) { /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 the lead left this voicemail: From is the lead's number (display_caller_number holds the mailbox on such a row) and "Outbound Call" is the switch's placeholder, not the lead's name*/
+                    dataVal.setDataValue("display_caller_number", dataVal.caller_id_number);
+                    if (/^outbound call$/i.test(String(dataVal.contact_name || "").trim())) {
+                        dataVal.setDataValue("contact_name", null);
+                    }
+                }
 
                 if (dataVal.recording_file) {
                     dataVal.setDataValue("recording_file_url", `${dataVal.recording_file}`);
@@ -832,11 +846,11 @@ export class CallListRepository {
                 where = { [Op.and]: [where, { status: { [Op.in]: ["BLOCKED", "SPAM"] } }] };
             } else if (directionFilter?.value === "Voicemail") {
                 where.is_voicemail = 1;
-                where.direction = "Inbound";
+                where.direction = literal(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
             } else if (directionFilter?.value === "Outbound") {
-                where.direction = "Outbound";
+                where.direction = literal(`(direction = 'Outbound' AND NOT ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 not a campaign voicemail*/
             } else if (directionFilter?.value === "Inbound") {
-                where.direction = "Inbound";
+                where.direction = literal(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
             }
 
             if (type !== "total") {
@@ -880,6 +894,7 @@ export class CallListRepository {
                 + "if(billsec=0 AND direction='Inbound' AND is_voicemail=0 "
                 + "AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), "
                 + "'Missed', direction))";
+            const __cvmDirectionExpr = `if(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', ${missedDirectionExpr})`; /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is an incoming voicemail*/
 
             const callHistoryQuery: any = {
                 attributes: [
@@ -894,7 +909,7 @@ export class CallListRepository {
                     "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                     "charge",
                     [literal(`SUM(charge)`), "chargeTotal"],
-                    [literal(missedDirectionExpr), "direction"],
+                    [literal(__cvmDirectionExpr), "direction"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "status", "campaign_type", "campaign_number_uuid",
                     "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
@@ -977,7 +992,7 @@ export class CallListRepository {
                         "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                         "charge",
                         [literal("charge"), "chargeTotal"],
-                        [literal(missedDirectionExpr), "direction"],
+                        [literal(__cvmDirectionExpr), "direction"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                         "status", "campaign_type", "campaign_number_uuid",
                         "transcript_file", "members", "digits_dialed", "seen_at",
                         "ai_session_id", "ai_agent_id",
@@ -1359,7 +1374,7 @@ export class CallListRepository {
 
             // Default: only Inbound when no explicit direction filter is provided
             if (!hasDirectionFilter) {
-                (whereCallHistoryQuery as any).direction = "Inbound";
+                (whereCallHistoryQuery as any).direction = literal(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
             }
 
             let callHistoryQuery: any = {
@@ -1390,10 +1405,11 @@ export class CallListRepository {
                     "charge",
                     [
                         literal(
-                            `if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`,
-                        ) as unknown as string,
+                            `if(status IN ('BLOCKED','SPAM'), 'Blocked', if(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)))`,
+                        ) as unknown as string, /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                         "direction",
                     ] as [string, string],
+                    [literal(`CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END`), "campaign_voicemail"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "status",
                     "transcript_file",
                     "members",
@@ -1453,17 +1469,17 @@ export class CallListRepository {
                 } else if (directionFilter?.value === "Voicemail") {
                     callHistoryQuery.where = {
                         ...callHistoryQuery.where,
-                        direction: "Inbound",
+                        direction: literal(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`),
                         is_voicemail: 1
-                    };
+                    }; /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
                 } else {
                     // Exclude "Missed", "Outbound"
                     callHistoryQuery.where = {
                         ...callHistoryQuery.where,
                         [Op.and]: Sequelize.where(
                             literal(
-                                `IF(billsec=0 AND direction='Inbound', 'Missed', direction)`,
-                            ),
+                                `IF(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', IF(billsec=0 AND direction='Inbound', 'Missed', direction))`,
+                            ), /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is incoming*/
                             {
                                 [Op.notIn]: ["Missed", "Outbound"],
                             }
@@ -1526,7 +1542,7 @@ export class CallListRepository {
                     THEN 1 ELSE 0
                 END) AS inbound,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 1
+                    WHEN (direction = 'Inbound' OR cvm = 1) AND is_voicemail = 1 /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
                     THEN 1 ELSE 0
                 END) AS voicemail
                 FROM (
@@ -1536,7 +1552,8 @@ export class CallListRepository {
                         direction,
                         billsec,
                         is_voicemail,
-                        status
+                        status,
+                        CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END AS cvm
                     FROM call_history
                     WHERE ${whereClause}
                     GROUP BY sipcall_id
@@ -1563,6 +1580,12 @@ export class CallListRepository {
             rows.forEach((dataVal: any) => {
                 dataVal.setDataValue("via_did", dataVal.direction === "Inbound" || dataVal.direction === "Missed" ? dataVal.caller_destination : dataVal.caller_id_number);
                 dataVal.setDataValue("start_stamp_format", dataVal.start_stamp ? new Date(dataVal.start_stamp).toISOString().split("T")[0] : null);
+                if (Number(dataVal.get("campaign_voicemail")) === 1) { /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 the lead left this voicemail: From is the lead's number (display_caller_number holds the mailbox on such a row) and "Outbound Call" is the switch's placeholder, not the lead's name*/
+                    dataVal.setDataValue("display_caller_number", dataVal.caller_id_number);
+                    if (/^outbound call$/i.test(String(dataVal.contact_name || "").trim())) {
+                        dataVal.setDataValue("contact_name", null);
+                    }
+                }
 
                 if (dataVal.recording_file) {
                     dataVal.setDataValue("recording_file_url", `${dataVal.recording_file}`);
@@ -1778,10 +1801,10 @@ export class CallListRepository {
                 const row = await CallsHistory.findOne({
                     attributes: [
                         [literal("COUNT(DISTINCT sipcall_id)"), "total_calls"],
-                        [literal("COUNT(DISTINCT CASE WHEN direction = 'Outbound' THEN sipcall_id END)"), "outgoing_calls"],
+                        [literal(`COUNT(DISTINCT CASE WHEN (direction = 'Outbound' AND NOT ${CAMPAIGN_VM_ROW_SQL}) THEN sipcall_id END)`), "outgoing_calls"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is not an outgoing call*/
                         [literal("COUNT(DISTINCT CASE WHEN (bridge_uuid IS NOT NULL AND bridge_uuid != '') THEN sipcall_id END)"), "answered_calls"],
                         [literal("COALESCE(SUM(CASE WHEN (bridge_uuid IS NOT NULL AND bridge_uuid != '') THEN billsec ELSE 0 END), 0)"), "time_on_calls"],
-                        [literal("COUNT(DISTINCT CASE WHEN direction = 'Inbound' THEN sipcall_id END)"), "incoming_calls"],
+                        [literal(`COUNT(DISTINCT CASE WHEN (direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL}) THEN sipcall_id END)`), "incoming_calls"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                         [literal("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND bridge_uuid IS NOT NULL AND bridge_uuid != '' THEN sipcall_id END)"), "incoming_answered_calls"],
                         [literal("COALESCE(SUM(CASE WHEN direction = 'Inbound' AND (bridge_uuid IS NOT NULL AND bridge_uuid != '') THEN billsec ELSE 0 END), 0)"), "time_on_incoming_calls"],
                     ],
@@ -3120,8 +3143,8 @@ export class CallListRepository {
                 "duration",
                 [
                     literal(
-                        `IF(billsec=0 AND direction='Inbound', 'Missed', direction)`,
-                    ),
+                        `IF(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', IF(billsec=0 AND direction='Inbound', 'Missed', direction))`,
+                    ), /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "direction",
                 ],
                 "status",

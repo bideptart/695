@@ -24,6 +24,7 @@ const ymdDate = isoDate.substring(0, 10); // e.g., 2024-10-11
 const logger = winston.createLogger({
     level: "info",
     format: winston.format.combine(
+        /*MCM_NOTIFY_LOG_REDACT_V1*/ require("@/helpers/McmNotifyLogRedactV1").winstonFormat(winston),
         winston.format.timestamp(),
         winston.format.json(), // Logs in structured JSON format
     ),

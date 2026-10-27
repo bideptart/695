@@ -10,12 +10,14 @@ import {
   BUCKET_LABEL,
   adherenceTotals,
   breakFigures,
+  breakInWindow,
   cleanBlocks,
   datesBetween,
   exceptionType,
   expectedBucket,
   hm,
   judgedDuty,
+  rangeWindow,
   shiftOf,
   type SummaryRowLike,
   type TimeOffRowLike,
@@ -40,7 +42,7 @@ import { scheduleIndex, timeOffTest, useWfBreaks, useWfSchedules, useWfSummary }
 import { usePersonCallRows } from './data';
 import { dutyHistoryRow } from './person-tabs';
 import type { PersonCtx } from './person-ctx';
-import { NeedsBackend, NeedsNote, Sources, clockOf } from './parts';
+import { NeedsBackend, NeedsNote, Sources, clockOf, clockOnDay } from './parts';
 import { CoachingPanel, MonitoredBy, PersonInbox, TopicsPanel } from './person-tabs-extra';
 import { useSmsByPerson } from '../data/gap-reports';
 import { money } from '../kit/format';
@@ -70,7 +72,8 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
   const isTimeOff = useMemo(() => timeOffTest(index, codes.categories), [index, codes.categories]);
   const t = useMemo(() => adherenceTotals(mineRows, isTimeOff), [mineRows, isTimeOff]);
   const myBreaks = useMemo(() => breaks.rows.filter((b) => String(b.user_uuid) === uuid).sort((a, b) => b.started - a.started), [breaks.rows, uuid]);
-  const bf = useMemo(() => breakFigures(myBreaks), [myBreaks]);
+  /* A break counts on the day it began (the summary's rule); one carried in from before these dates adds only its minutes inside them. */
+  const bf = useMemo(() => breakFigures(myBreaks, rangeWindow(from, to, clock.tz)), [myBreaks, from, to, clock.tz]);
   const requests: TimeOffRowLike[] = useMemo(() => {
     const rows = ((timeOff.data as any)?.rows || []) as TimeOffRowLike[];
     return rows.filter((r) => String(r.user_uuid) === uuid).sort((a, b) => String(b.date_from).localeCompare(String(a.date_from)));
@@ -103,8 +106,9 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
     if (sched?.published) out.push({ key: 's', label: 'Scheduled', sub: 'published', lines: [{ segs: blockSegs(sched.blocks, codes), name: 'Scheduled' }] });
     if (!sched?.published) {
       /* No published schedule: the duty history still shows when they were on duty and on break; nothing is judged. */
-      const dayBreaks = myBreaks.filter((b) => clockDate(b.started, clock.tz) === day);
-      const duty = dutyHistoryRow(intervals.rows || [], dayBreaks, uuid, clock.tz);
+      /* Every break that covers the day, one carried over from an earlier day included (drawn from midnight). */
+      const dayBreaks = myBreaks.filter((b) => breakInWindow(b, rangeWindow(day, day, clock.tz)).seconds > 0);
+      const duty = dutyHistoryRow(intervals.rows || [], dayBreaks, uuid, clock.tz, day);
       if (duty) out.push({ key: 's', label: 'Scheduled', sub: 'none published', lines: [{ segs: [], name: 'Scheduled' }] }, duty);
     }
     if (sched?.published && row)
@@ -267,8 +271,14 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
                     <tr key={`${b.started}-${i}`}>
                       <td>{b.reason || 'Break'}</td>
                       <td className="ab-tnum ab-small">
-                        {single ? '' : `${dayText(clockDate(b.started, clock.tz), clock.today)} `}
-                        {clockOf(b.started, clock.tz)}
+                        {single && day ? (
+                          clockOnDay(b.started, clock.tz, day)
+                        ) : (
+                          <>
+                            {`${dayText(clockDate(b.started, clock.tz), clock.today)} `}
+                            {clockOf(b.started, clock.tz)}
+                          </>
+                        )}
                       </td>
                       <td className="n">{b.ended ? `${Math.round(b.seconds / 60)} min` : <Pill tone="live">On it now</Pill>}</td>
                       <td className="n">{b.allowance_minutes ? `${b.allowance_minutes} min` : <span className="ab-muted">None</span>}</td>

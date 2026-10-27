@@ -21,6 +21,7 @@ const ymdDate = isoDate.substring(0, 10); // e.g., 2024-10-11
 const logger = winston.createLogger({
   level: "info",
   format: winston.format.combine(
+    /*MCM_SOCKET_LOG_REDACT_V1*/ require("@/helpers/McmServiceLogRedactV1").winstonFormat(winston),
     winston.format.timestamp(),
     winston.format.json(), // Logs in structured JSON format
   ),
@@ -28,11 +29,13 @@ const logger = winston.createLogger({
     // Error log file (e.g., /logs/errors-YYYY-MM-DD.log)
     new winston.transports.File({
       filename: path.join(logDir, `errors-${ymdDate}.log`),
+      options: require("@/helpers/McmServiceLogRedactV1").fileOptions(), /*MCM_SOCKET_LOG_REDACT_V1*/
       level: "error",
     }),
     // Combined log file (e.g., /logs/combined-YYYY-MM-DD.log)
     new winston.transports.File({
       filename: path.join(logDir, `combined-${ymdDate}.log`),
+      options: require("@/helpers/McmServiceLogRedactV1").fileOptions(), /*MCM_SOCKET_LOG_REDACT_V1*/
     }),
   ],
 });

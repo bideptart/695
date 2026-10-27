@@ -10,6 +10,8 @@ const Logger = (req: Request, res: Response, next: NextFunction) => {
         fs.mkdirSync(logDir, { recursive: true });
     }
     const logFilePath = path.join(logDir, `requests-${ymdDate}.log`);
+    /*MCM_NOTIFY_LOG_REDACT_V1 the request log never holds a key, password, token or sign-in code, and holds addresses / numbers masked and bodies as their length (McmNotifyLogRedactV1) */
+    return require("@/helpers/McmNotifyLogRedactV1").middleware(req, res, next, logFilePath);
 
     // Log request details
     const logRequestDetails = () => {

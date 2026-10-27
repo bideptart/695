@@ -9,6 +9,12 @@ exports.CallListRepository = void 0;
 const database_1 = __importDefault(require("../config/database"));
 const CallHistoryModel_1 = require("../models/CallHistoryModel");
 const CallHistoryOld_1 = require("../models/CallHistoryOld");
+/*MCM_TENANT_CAMPAIGN_VM_LIST_V1 (26 Oct 2026, owner decision; the call-list half of MCM_TENANT_CAMPAIGN_VM_V1
+  in helpers/callReports.js): a call no person placed - stored Outbound with no `extension` (a campaign leg the
+  dialler handed to a queue) - that ended in a person's voicemail (is_voicemail 1, vm_target_extension set) is that
+  person's VOICEMAIL, not an outgoing call. Over one call_history row: such a row is labelled Inbound, is listed under
+  Received / Voicemail and never under Made, and the agents report counts it incoming, not outgoing. */
+const CAMPAIGN_VM_ROW_SQL = "(direction = 'Outbound' AND COALESCE(is_voicemail, 0) = 1 AND COALESCE(extension, '') = '' AND COALESCE(vm_target_extension, '') <> '')";
 const sequelize_1 = require("sequelize");
 const HttpException_1 = require("../exceptions/HttpException");
 const NotificationApiService_1 = require("../services/NotificationApiService");
@@ -327,13 +333,13 @@ class CallListRepository {
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Voicemail") {
                 where.is_voicemail = 1;
-                where.direction = "Inbound";
+                where.direction = (0, sequelize_1.literal)(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Outbound") {
-                where.direction = "Outbound";
+                where.direction = (0, sequelize_1.literal)(`(direction = 'Outbound' AND NOT ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 not a campaign voicemail*/
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Inbound") {
-                where.direction = "Inbound";
+                where.direction = (0, sequelize_1.literal)(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
             }
             // Type filters
             if (type !== "total") {
@@ -370,7 +376,8 @@ class CallListRepository {
                     "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                     "charge",
                     [(0, sequelize_1.literal)(`SUM(charge)`), "chargeTotal"],
-                    [(0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "direction"],
+                    [(0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)))`), "direction"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
+                    [(0, sequelize_1.literal)(`CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END`), "campaign_voicemail"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "status", "campaign_type", "campaign_number_uuid",
                     "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
@@ -424,7 +431,7 @@ class CallListRepository {
                     THEN 1 ELSE 0
                 END) AS answered,
                 SUM(CASE
-                    WHEN direction = 'Outbound'
+                    WHEN direction = 'Outbound' AND cvm = 0 /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is not an outgoing call*/
                     THEN 1 ELSE 0
                 END) AS outbound
                 FROM (
@@ -433,7 +440,8 @@ class CallListRepository {
             direction,
             billsec,
             is_voicemail,
-            status
+            status,
+            CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END AS cvm
             FROM call_history
             WHERE ${whereClause}
             GROUP BY sipcall_id
@@ -494,6 +502,12 @@ class CallListRepository {
                 dataVal.caller_id_number = dataVal.direction === "Outbound" ? dataVal.extension : dataVal.caller_id_number;
                 dataVal.setDataValue("start_stamp_format", dataVal.start_stamp ? new Date(dataVal.start_stamp).toISOString().split("T")[0] : null);
                 dataVal.setDataValue("crm_key", dataVal.crm || null);
+                if (Number(dataVal.get("campaign_voicemail")) === 1) { /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 the lead left this voicemail: From is the lead's number (display_caller_number holds the mailbox on such a row) and "Outbound Call" is the switch's placeholder, not the lead's name*/
+                    dataVal.setDataValue("display_caller_number", dataVal.caller_id_number);
+                    if (/^outbound call$/i.test(String(dataVal.contact_name || "").trim())) {
+                        dataVal.setDataValue("contact_name", null);
+                    }
+                }
                 if (dataVal.recording_file) {
                     dataVal.setDataValue("recording_file_url", `${dataVal.recording_file}`);
                     if (dataVal.transcript_file) {
@@ -695,13 +709,13 @@ class CallListRepository {
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Voicemail") {
                 where.is_voicemail = 1;
-                where.direction = "Inbound";
+                where.direction = (0, sequelize_1.literal)(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Outbound") {
-                where.direction = "Outbound";
+                where.direction = (0, sequelize_1.literal)(`(direction = 'Outbound' AND NOT ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 not a campaign voicemail*/
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Inbound") {
-                where.direction = "Inbound";
+                where.direction = (0, sequelize_1.literal)(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
             }
             if (type !== "total") {
                 if (typeVoicemail === 0)
@@ -744,6 +758,7 @@ class CallListRepository {
                 + "if(billsec=0 AND direction='Inbound' AND is_voicemail=0 "
                 + "AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), "
                 + "'Missed', direction))";
+            const __cvmDirectionExpr = `if(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', ${missedDirectionExpr})`; /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is an incoming voicemail*/
             const callHistoryQuery = {
                 attributes: [
                     "id", "xml_cdr_uuid", "sipcall_id", "accountcode", "contact_uuid", "contact_name",
@@ -757,7 +772,7 @@ class CallListRepository {
                     "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                     "charge",
                     [(0, sequelize_1.literal)(`SUM(charge)`), "chargeTotal"],
-                    [(0, sequelize_1.literal)(missedDirectionExpr), "direction"],
+                    [(0, sequelize_1.literal)(__cvmDirectionExpr), "direction"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "status", "campaign_type", "campaign_number_uuid",
                     "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
@@ -829,7 +844,7 @@ class CallListRepository {
                         "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                         "charge",
                         [(0, sequelize_1.literal)("charge"), "chargeTotal"],
-                        [(0, sequelize_1.literal)(missedDirectionExpr), "direction"],
+                        [(0, sequelize_1.literal)(__cvmDirectionExpr), "direction"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                         "status", "campaign_type", "campaign_number_uuid",
                         "transcript_file", "members", "digits_dialed", "seen_at",
                         "ai_session_id", "ai_agent_id",
@@ -1283,7 +1298,7 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
         }
         // Default: only Inbound when no explicit direction filter is provided
         if (!hasDirectionFilter) {
-            whereCallHistoryQuery.direction = "Inbound";
+            whereCallHistoryQuery.direction = (0, sequelize_1.literal)(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
         }
         let callHistoryQuery = {
             attributes: [
@@ -1309,9 +1324,10 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                 "bridge_uuid",
                 "charge",
                 [
-                    (0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`),
+                    (0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)))`), /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     "direction",
                 ],
+                [(0, sequelize_1.literal)(`CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END`), "campaign_voicemail"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                 "status",
                 "transcript_file",
                 "members",
@@ -1353,11 +1369,11 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                 callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { [sequelize_1.Op.and]: sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "Missed") });
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Voicemail") {
-                callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { direction: "Inbound", is_voicemail: 1 });
+                callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { direction: (0, sequelize_1.literal)(`(direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL})`), is_voicemail: 1 }); /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
             }
             else {
                 // Exclude "Missed", "Outbound"
-                callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { [sequelize_1.Op.and]: sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(billsec=0 AND direction='Inbound', 'Missed', direction)`), {
+                callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { [sequelize_1.Op.and]: sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', IF(billsec=0 AND direction='Inbound', 'Missed', direction))`), /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is incoming*/ {
                         [sequelize_1.Op.notIn]: ["Missed", "Outbound"],
                     }) });
             }
@@ -1405,7 +1421,7 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                     THEN 1 ELSE 0
                 END) AS inbound,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 1
+                    WHEN (direction = 'Inbound' OR cvm = 1) AND is_voicemail = 1 /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail too*/
                     THEN 1 ELSE 0
                 END) AS voicemail
                 FROM (
@@ -1415,7 +1431,8 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                         direction,
                         billsec,
                         is_voicemail,
-                        status
+                        status,
+                        CASE WHEN ${CAMPAIGN_VM_ROW_SQL} THEN 1 ELSE 0 END AS cvm
                     FROM call_history
                     WHERE ${whereClause}
                     GROUP BY sipcall_id
@@ -1433,6 +1450,12 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
         rows.forEach((dataVal) => {
             dataVal.setDataValue("via_did", dataVal.direction === "Inbound" || dataVal.direction === "Missed" ? dataVal.caller_destination : dataVal.caller_id_number);
             dataVal.setDataValue("start_stamp_format", dataVal.start_stamp ? new Date(dataVal.start_stamp).toISOString().split("T")[0] : null);
+            if (Number(dataVal.get("campaign_voicemail")) === 1) { /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 the lead left this voicemail: From is the lead's number (display_caller_number holds the mailbox on such a row) and "Outbound Call" is the switch's placeholder, not the lead's name*/
+                dataVal.setDataValue("display_caller_number", dataVal.caller_id_number);
+                if (/^outbound call$/i.test(String(dataVal.contact_name || "").trim())) {
+                    dataVal.setDataValue("contact_name", null);
+                }
+            }
             if (dataVal.recording_file) {
                 dataVal.setDataValue("recording_file_url", `${dataVal.recording_file}`);
                 if (dataVal.transcript_file) {
@@ -1629,10 +1652,10 @@ CallListRepository.reportAgents = async (tenantDbName, request, userData) => {
             const row = await CallsHistory.findOne({
                 attributes: [
                     [(0, sequelize_1.literal)("COUNT(DISTINCT sipcall_id)"), "total_calls"],
-                    [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Outbound' THEN sipcall_id END)"), "outgoing_calls"],
+                    [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN (direction = 'Outbound' AND NOT ${CAMPAIGN_VM_ROW_SQL}) THEN sipcall_id END)`), "outgoing_calls"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1 a campaign voicemail is not an outgoing call*/
                     [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN (bridge_uuid IS NOT NULL AND bridge_uuid != '') THEN sipcall_id END)"), "answered_calls"],
                     [(0, sequelize_1.literal)("COALESCE(SUM(CASE WHEN (bridge_uuid IS NOT NULL AND bridge_uuid != '') THEN billsec ELSE 0 END), 0)"), "time_on_calls"],
-                    [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' THEN sipcall_id END)"), "incoming_calls"],
+                    [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN (direction = 'Inbound' OR ${CAMPAIGN_VM_ROW_SQL}) THEN sipcall_id END)`), "incoming_calls"], /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                     [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND bridge_uuid IS NOT NULL AND bridge_uuid != '' THEN sipcall_id END)"), "incoming_answered_calls"],
                     [(0, sequelize_1.literal)("COALESCE(SUM(CASE WHEN direction = 'Inbound' AND (bridge_uuid IS NOT NULL AND bridge_uuid != '') THEN billsec ELSE 0 END), 0)"), "time_on_incoming_calls"],
                 ],
@@ -2802,7 +2825,7 @@ CallListRepository.callHistoryById = async (tenantDbName, authUser, uuid, reques
             "charge",
             "duration",
             [
-                (0, sequelize_1.literal)(`IF(billsec=0 AND direction='Inbound', 'Missed', direction)`),
+                (0, sequelize_1.literal)(`IF(${CAMPAIGN_VM_ROW_SQL}, 'Inbound', IF(billsec=0 AND direction='Inbound', 'Missed', direction))`), /*MCM_TENANT_CAMPAIGN_VM_LIST_V1*/
                 "direction",
             ],
             "status",

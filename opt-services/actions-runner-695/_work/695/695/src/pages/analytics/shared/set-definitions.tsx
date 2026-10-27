@@ -460,8 +460,15 @@ const SetDefinitionsPage = () => {
           <div className="ab-set-row ro">
             <div className="ab-set-txt">
               <span className="ab-set-l">Time zone</span>
-              <small>
-                Reports count days and hours in the time zone of the browser they are opened in.
+              <small data-testid="set-time-zone-rule">
+                {/* What the code does: call, queue, message and Captain reports send this browser's zone with the dates
+                    (kit/range.ts body.tz = handleDate's BROWSER_TIMEZONE) and tenant-api counts in the zone it is
+                    sent (helpers/callReports.js reads body.tz); Workforce, a person's Today and Workforce tabs and
+                    Agent performance › Day and Breaks send the company zone (useWfClock / useCompanyTimeZone) to
+                    campaign-api's agent-day reports. */}
+                {`Call, queue, message and Captain reports count days and hours in this browser’s zone (${tz || 'not known'}): the browser sends it with the dates and the server counts in the zone it is sent. Workforce (schedules, adherence, breaks and a person’s duty) and Agent performance › Day and Breaks count in ${
+                  companyZone ? `the company’s zone (${companyZone})` : `${zoneName(company.timeZone)} (${company.source === 'personal' ? 'your regional setting; no company zone is set' : 'this browser; no company zone is set'})`
+                }${companyZone ? ', so everyone reads the same day' : ''}.`}
                 {regional && regional !== tz ? ` Your regional setting is ${regional}.` : ''}
               </small>
             </div>

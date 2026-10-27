@@ -18,6 +18,8 @@ const Logger = (req: Request, res: Response, next: NextFunction) => {
         fs.mkdirSync(logDir, { recursive: true });
     }
     const logFilePath = path.join(logDir, `requests-${ymdDate}.log`);
+    /*MCM_VIDEO_LOG_REDACT_V1 the request log never holds a password, hash, token, PIN or key, and holds addresses masked and bodies as their length; a new file is created 0640 (McmServiceLogRedactV1) */
+    return require("@/helpers/McmServiceLogRedactV1").middleware(req, res, next, logFilePath, { async: true });
 
     // Log request details
     const logRequestDetails = () => {

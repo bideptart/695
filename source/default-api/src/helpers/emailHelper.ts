@@ -30,6 +30,8 @@ export const sendEmail = ({
   template,
   serviceType = "smtp",
 }: IEmail): Promise<any> => {
+  /*MCM_DEFAULT_EMAIL_ROUTE_V1 notification-api has no /api/v1/notification/send-email (404) and its /api/v1/send-email has no SendGrid key on 695: the mail goes through /api/v1/notification/send with the organisation's provider (helpers/McmDefaultEmailRouteV1) */
+  return require("./McmDefaultEmailRouteV1").sendEmail({ email, subject, body, template_data, template, serviceType });
   return new Promise((resolve, reject) => {
     let _url = `http://localhost:${process.env.NOTIFICATION_PORT}/api/v1/notification/send-email`;
     // let _url = `http://localhost:${process.env.NOTIFICATION_PORT}/api/v1/send-email`;
