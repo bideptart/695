@@ -172,7 +172,7 @@ const ConversationList = ({ list, teams, labels, agentOptions }: ConversationLis
             onKeyDown={(e) => {
               if (e.key === 'Escape') closeSearch();
             }}
-            className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none dark:text-gray-100"
+            className="min-w-0 flex-1 !rounded-none !border-0 !bg-transparent !p-0 text-sm text-gray-900 !shadow-none !outline-none placeholder:text-gray-400 dark:text-gray-100"
           />
           {search ? (
             <button
