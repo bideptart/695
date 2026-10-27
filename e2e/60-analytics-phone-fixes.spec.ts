@@ -354,6 +354,80 @@ test('P38 People & groups: per-person tiles divide by the people who called; sho
   await fits(page, 'People & groups');
 });
 
+/* ------------------------------------------------- AN-PG-1 SMS columns */
+
+/* tenant-api MCM_TENANT_SMS_PER_PERSON_V1: report/calls/users carries each
+   person's texts from sms-api's message log and says so (sms_counted). A
+   person who only texted has a row with no calls. */
+const smsUsers = (rows: unknown[], counted = true) => async (p: Page) => {
+  await p.route(/\/api\/tenant\/report\/calls\/users/, (route) => route.fulfill(ok({ rows, ...(counted ? { sms_counted: true } : {}) })));
+};
+const SMS_ROWS_USERS = [
+  { user_uuid: 'bbbbbbbb-0000-0000-0000-000000000002', extension: '1002', in: 1, out: 2, internal: 0, missed: 0, voicemail: 0, talk_seconds: 60, sms_sent: 3, sms_received: 1 },
+  { user_uuid: 'cccccccc-2222-0000-0000-000000000003', extension: '1003', in: 0, out: 0, internal: 0, missed: 0, voicemail: 0, talk_seconds: 0, sms_sent: 2, sms_received: 0 },
+];
+/* textContent: the headings are upper-cased by CSS only. */
+const headings = async (page: Page) => (await page.locator('table').first().locator('thead th').allTextContents()).map((t) => t.trim());
+const cellsOf = async (page: Page, name: string) => (await page.locator('table').first().locator('tr', { hasText: name }).locator('td').allTextContents()).map((t) => t.trim());
+
+test('AN-PG-1 People & groups: SMS sent / SMS received columns from the users report; people with no texts read 0', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/people?range=7d', { extra: smsUsers(SMS_ROWS_USERS) });
+  await expect(page.locator('table').first().locator('tr', { hasText: 'Grace Hopper' })).toBeVisible();
+  expect(await headings(page)).toEqual(['Person', 'In', 'Out', 'Internal', 'Missed', 'Talk time', 'Voicemails', 'SMS sent', 'SMS received']);
+  expect((await cellsOf(page, 'Grace Hopper')).slice(7)).toEqual(['3', '1']);
+  /* Alan only texted: his row is there with no calls, and he is not an active (calling) person. */
+  expect((await cellsOf(page, 'Alan Turing')).slice(1)).toEqual(['0', '0', '0', '0', '0m', '0', '2', '0']);
+  /* Nobody else texted: 0, not a blank cell. */
+  for (const name of ['Ada Lovelace', 'Katherine Johnson', 'Dorothy Vaughan']) expect((await cellsOf(page, name)).slice(7), name).toEqual(['0', '0']);
+  const kpi = (label: string) => page.locator('.ab-kpi', { has: page.locator('.ab-kl', { hasText: new RegExp(`^${label}$`) }) });
+  await expect(kpi('Active people').locator('.ab-kv')).toHaveText('1 of 5');
+  await fits(page, 'People & groups');
+  await page.setViewportSize({ width: 1365, height: 615 });
+  await fits(page, 'People & groups at 1365x615');
+  await shot(page, 'an-pg-1-sms-columns');
+});
+
+test('AN-PG-1 People & groups: the SMS columns in dark at 1365x615', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('mcm-theme', 'dark'); } catch { /* none */ } });
+  await open(page, 'ADMIN', '/analytics/phone/people?range=7d', { extra: smsUsers(SMS_ROWS_USERS) });
+  await page.setViewportSize({ width: 1365, height: 615 });
+  const head = page.locator('table').first().locator('thead th', { hasText: 'SMS received' });
+  await expect(head).toBeVisible();
+  const color = await head.evaluate((el) => getComputedStyle(el).color);
+  expect(color, 'the heading is not drawn black on dark').not.toBe('rgb(0, 0, 0)');
+  await fits(page, 'People & groups dark 1365x615');
+  await shot(page, 'an-pg-1-sms-columns-dark');
+});
+
+test('AN-PG-1 People & groups: texts counted but nobody texted or called - the columns still show, all 0', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/people?range=7d', { extra: smsUsers([]) });
+  await expect(page.locator('table').first().locator('tr', { hasText: 'Grace Hopper' })).toBeVisible();
+  const h = await headings(page);
+  expect(h.slice(-2)).toEqual(['SMS sent', 'SMS received']);
+  const i = h.indexOf('SMS sent');
+  expect((await cellsOf(page, 'Grace Hopper')).slice(i)).toEqual(['0', '0']);
+});
+
+test('AN-PG-1 People & groups: a server that does not count texts (sms null, no sms_counted) keeps the columns hidden', async ({ page }) => {
+  const rows = SMS_ROWS_USERS.map((r) => ({ ...r, sms_sent: null, sms_received: null })).slice(0, 1);
+  await open(page, 'ADMIN', '/analytics/phone/people?range=7d', { extra: smsUsers(rows, false) });
+  await expect(page.locator('table').first().locator('tr', { hasText: 'Grace Hopper' })).toBeVisible();
+  expect(await headings(page)).not.toContain('SMS sent');
+  expect(await headings(page)).not.toContain('SMS received');
+});
+
+test('AN-PG-1 My usage (agent): only their own texts', async ({ page }) => {
+  await open(page, 'AGENT', '/analytics/phone/people?range=7d', {
+    extra: smsUsers([{ user_uuid: 'aaaaaaaa-0000-0000-0000-000000000001', extension: '1001', in: 0, out: 1, internal: 0, missed: 0, voicemail: 0, talk_seconds: 12, sms_sent: 4, sms_received: 2 }]),
+  });
+  const table = page.locator('table').first();
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  const h = await headings(page);
+  const i = h.indexOf('SMS sent');
+  expect(i).toBeGreaterThan(0);
+  expect((await table.locator('tbody tr').first().locator('td').allTextContents()).map((t) => t.trim()).slice(i)).toEqual(['4', '2']);
+});
+
 /* ---------------------------------------------------------------- P39 */
 
 test('P39 Person Calls tab: Missed and Voicemail chips carry counts like the others', async ({ page }) => {
