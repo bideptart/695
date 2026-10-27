@@ -486,11 +486,8 @@
     padding-right: 12px;
   }
   .cx.cx-cl .cx-cl-tbl .cx-cname b,
-  .cx.cx-cl .cx-cl-tbl .cx-cname > span:not(.cx-cl-inmode) {
-    display: block;
-    max-width: 170px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .cx.cx-cl .cx-cl-meta {
+    max-width: 250px;
   }
   .cx.cx-cl .cx-cl-team > svg {
     display: none;
@@ -511,4 +508,85 @@
     width: 28px;
     height: 28px;
   }
+}
+
+/* ---- round 3: calmer page ----
+   Stat cards: sentence-case labels, one-line notes. Table: sentence-case
+   headers, two-line rows (name; mode chip + site and dates), borderless
+   action icons. */
+.cx.cx-cl .cx-kpi {
+  padding: 12px 14px;
+}
+.cx.cx-cl .cx-kpi > b {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-kpi .v {
+  font-size: 22px;
+  margin: 2px 0 1px;
+}
+.cx.cx-cl .cx-kpi .v.sm {
+  font-size: 15px;
+  line-height: 30px;
+}
+.cx.cx-cl .cx-cl-tbl th {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-tbl .cx-cname b {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx.cx-cl .cx-cl-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 3px;
+}
+.cx.cx-cl .cx-cl-meta .cx-cl-inmode {
+  flex: none;
+  margin-top: 0;
+}
+.cx.cx-cl .cx-cl-meta .cx-mode {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 7px;
+  line-height: 18px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-cname .cx-cl-where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-queue {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx.cx-cl .cx-cl-tbl .cx-health {
+  -webkit-line-clamp: 1;
+  font-size: 12px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib {
+  border-color: transparent;
+  background: transparent;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
 }
