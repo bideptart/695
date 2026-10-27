@@ -44,30 +44,21 @@ function SeatsByLocation({ s }: TabProps) {
   const rows = locationRows(s);
   const total = seatCounts(scopedSeats(s));
   return (
-    <Card title="Seats by location">
+    <Card title="Seats by location" right={<span className="text-xs text-gray-500">Shared pool: <b className="text-gray-900">{total.assigned + total.pending} of {total.purchased}</b> seats used</span>}>
       <Tbl>
-        <thead><tr><th className={th}>Location</th><th className={thr}>Assigned</th><th className={thr}>Pending</th><th className={thr}>Seats here</th><th className={th}>Utilization</th></tr></thead>
+        <thead><tr><th className={th}>Location</th><th className={thr}>People with a licence</th><th className={thr}>Pending invitations</th></tr></thead>
         <tbody>
-          {rows.length === 0 && <tr><td colSpan={5}><Empty title="No locations in your view" /></td></tr>}
-          {rows.map((r) => {
-            const here = r.counts.assigned + r.counts.pending;
-            const pc = total.purchased ? Math.round((here / total.purchased) * 100) : 0;
-            return (
-              <tr key={r.location.id}>
-                <td className={`${td} font-semibold`}>{r.location.name}{!r.location.active && <span className="ml-2 text-xs font-normal text-gray-500">Deactivated</span>}</td>
-                <td className={tdr}>{r.counts.assigned}</td>
-                <td className={tdr}>{r.counts.pending}</td>
-                <td className={tdr}>{here}</td>
-                <td className={td}>
-                  <div className="h-1.5 w-32 overflow-hidden rounded-full bg-gray-100" role="img" aria-label={`${pc}% of the pool`}><div className="h-full bg-emerald-600" style={{ width: `${pc}%` }} /></div>
-                  <div className="text-xs text-gray-500">{pc}% of the pool</div>
-                </td>
-              </tr>
-            );
-          })}
+          {rows.length === 0 && <tr><td colSpan={3}><Empty title="No locations in your view" /></td></tr>}
+          {rows.map((r) => (
+            <tr key={r.location.id}>
+              <td className={`${td} font-semibold`}>{r.location.name}{!r.location.active && <span className="ml-2 text-xs font-normal text-gray-500">Deactivated</span>}</td>
+              <td className={tdr}>{r.counts.assigned}</td>
+              <td className={tdr}>{r.counts.pending}</td>
+            </tr>
+          ))}
         </tbody>
       </Tbl>
-      <p className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">Seats are one pool for the whole organization; each location uses the ones its people hold.</p>
+      <p className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">One shared pool for the organization: there are no seat limits per location or group, and each licensed person counts once.</p>
     </Card>
   );
 }

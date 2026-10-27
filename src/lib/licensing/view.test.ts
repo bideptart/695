@@ -79,3 +79,16 @@ test('payState: enough credits, short with auto top-up off, short with it on', (
   assert.equal(auto.balanceAfterCents, 6500);
   assert.equal(payState(mk(0, false, 'card'), 'plan_change', 4500).pay.source, 'card');
 });
+
+test('subscriptionHistory: changes only, newest first, scheduled ones say when they take effect', async () => {
+  const { subscriptionHistory } = await import('./view');
+  const { createMemoryApi } = await import('./memory-api');
+  const { GUIDE_ADDONS, GUIDE_PLANS } = await import('./seed');
+  const api = createMemoryApi({ plans: GUIDE_PLANS, addonCatalogue: GUIDE_ADDONS, storage: null });
+  const s = await api.load('org-1001');
+  const rows = subscriptionHistory(s);
+  assert.ok(rows.length >= 3);
+  assert.ok(rows.every((r) => r.type !== 'Renewal'));
+  assert.deepEqual(rows.map((r) => r.requested), [...rows.map((r) => r.requested)].sort().reverse());
+  assert.ok(rows.some((r) => r.type === 'Licences' && r.impactCents !== null));
+});

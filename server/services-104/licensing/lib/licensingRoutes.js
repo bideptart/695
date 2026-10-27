@@ -60,7 +60,10 @@ function buildRouters(deps = {}) {
     if (!service) {
       const { createSequelizeStore } = require("./store.sequelize");
       const { getGateway } = require("./gateway");
-      service = createLicensingService({ store: createSequelizeStore(), gateway: getGateway() });
+      const gateway = getGateway();
+      /* Real gateway: tax from Stripe Tax, as today's flows. Simulated: settings.taxRate. */
+      const taxProvider = gateway.simulated ? null : require("./tax.stripe").stripeTaxFor;
+      service = createLicensingService({ store: createSequelizeStore(), gateway, taxProvider });
     }
     return service;
   };

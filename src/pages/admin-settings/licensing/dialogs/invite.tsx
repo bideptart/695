@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 
 import { formatCents, isSelfServe, quoteSeats } from '@/lib/licensing/rules';
 import type { Person } from '@/lib/licensing/types';
-import { ROLE_LABEL, canBuy, cycleOf, freeSeatsOf, newKey, parseInvitees, payState, planOf, policyOf } from '@/lib/licensing/view';
+import { ROLE_LABEL, canBuy, cycleOf, freeSeatsOf, mainPlan, newKey, parseInvitees, payState, planOf, policyOf } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
@@ -152,10 +152,16 @@ const Invite = ({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, {
         </>
       ) : (
         <>
-          <p className="text-sm text-gray-600">
-            {what} · {ROLE_LABEL[role]} · {locations.find((l) => l.id === locationId)?.name ?? ''}
-          </p>
-          <PlanPicker s={s} cycle={cycle} value={planUuid} onChange={setPlanUuid} onSales={setSalesFor} showFree name="invite-plan" />
+          <div role="tablist" aria-label="Steps" className="flex gap-1 rounded-lg bg-gray-100 p-1 text-sm font-medium">
+            <button type="button" role="tab" aria-selected={false} className="rounded-md px-3 py-1.5 text-gray-600" onClick={() => setStep(1)}>1 · Person</button>
+            <button type="button" role="tab" aria-selected className="rounded-md bg-white px-3 py-1.5 text-primary shadow-xs">2 · Plan{plan ? ` · ${plan.plan_name}` : ''}</button>
+          </div>
+          <dl className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+            <div className="flex justify-between gap-3 py-1"><dt className="text-gray-600">Inviting</dt><dd className="text-right font-mono text-[13px] font-semibold">{[what, ROLE_LABEL[role], locations.find((l) => l.id === locationId)?.name, groups.find((g) => g.id === groupId)?.name].filter(Boolean).join(' · ')}</dd></div>
+            {mainPlan(s) ? <div className="flex justify-between gap-3 border-t border-gray-200 py-1"><dt className="text-gray-600">Your current plan</dt><dd className="font-mono text-[13px] font-semibold">{mainPlan(s)!.plan_name}</dd></div> : null}
+          </dl>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Choose a plan · every plan, one seat per person</div>
+          <PlanPicker s={s} cycle={cycle} value={planUuid} onChange={setPlanUuid} onSales={setSalesFor} showFree markUuid={s.subscription?.mainPlanUuid} name="invite-plan" />
           {plan ? (
             <div className="space-y-2">
               <Rows

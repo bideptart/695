@@ -40,6 +40,8 @@ import {
 } from './rules';
 import { addonMonthlyCents, estimateNextBill } from './estimate';
 import { fmtDay } from './view';
+/* Preview-only promo codes (percent off the first paid order). Never used by the HTTP driver. */
+const DEMO_PROMOS: Record<string, number> = { WELCOME10: 10 };
 import { buildSampleOrgs, DEFAULT_SETTINGS, type OrgRecord } from './seed';
 import type {
   ActionResult,
@@ -998,6 +1000,12 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
       const existing = Object.values(orgs).find((o) => o.idem[i.idempotencyKey]);
       if (existing) {
         ctx = { orgId: existing.org.id, role: 'owner', personId: existing.org.ownerPersonId };
+        /* A repeat call with the same key may carry the number chosen in the last step. */
+        const picked = (i.number ?? '').trim();
+        if (picked && !existing.activity.some((a) => a.action === 'First number' && a.detail.includes(picked))) {
+          log(existing, existing.people[0].name, 'First number', `Chose ${picked} as the first number`);
+          persist();
+        }
         return { ok: true, message: existing.idem[i.idempotencyKey], snapshot: snapshotOf(existing, ctx) };
       }
       const plan = planOf(i.planUuid);
@@ -1006,6 +1014,10 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
       if (!i.name.trim() || !emailOk(i.email) || !i.company.trim()) return { ok: false, code: 'invalid', message: 'Name, a valid e-mail and a company name are required.' };
       if (!Number.isInteger(i.seats) || i.seats < 1 || i.seats > 500) return { ok: false, code: 'invalid', message: 'Choose between 1 and 500 people.' };
       if (i.trial && !(Number(plan.trial_period) > 0)) return { ok: false, code: 'invalid', message: 'This plan has no free trial.' };
+      const promo = (i.promoCode ?? '').trim().toUpperCase();
+      /* Demo driver only: one made-up code so the preview can show a promo being applied. Production passes the code to the server. */
+      const promoPct = promo ? DEMO_PROMOS[promo] : 0;
+      if (promo && !promoPct) return { ok: false, code: 'invalid', message: 'That promo code is not valid.' };
       const today = Object.values(orgs)[0]?.today ?? '2026-10-14';
       const n = Math.max(1000, ...Object.keys(orgs).map((k) => Number(k.replace(/\D/g, '')) || 0)) + 1;
       const id = `org-${n}`;
@@ -1050,12 +1062,15 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
         });
       }
       const unit = seatPrice(plan, i.cycle)!.periodCents;
-      const paid = charge(o, 'renewal', 'subscription', unit * i.seats, `Subscription: ${i.seats} x ${plan.plan_name}`, [
-        { label: plan.plan_name, qty: i.seats, unitCents: unit, amountCents: unit * i.seats },
-      ], { source: 'card', period: `${today} to ${renewal}` });
+      const gross = unit * i.seats;
+      const off = trial ? 0 : Math.round((gross * promoPct) / 100);
+      const lines = [{ label: plan.plan_name, qty: i.seats, unitCents: unit, amountCents: gross }];
+      if (off > 0) lines.push({ label: `Promo ${promo} (${promoPct}% off)`, qty: 1, unitCents: -off, amountCents: -off });
+      const paid = charge(o, 'renewal', 'subscription', gross - off, `Subscription: ${i.seats} x ${plan.plan_name}`, lines, { source: 'card', period: `${today} to ${renewal}` });
       if (isFail(paid)) return { ok: false, code: paid.code, message: paid.message };
       log(o, o.people[0].name, 'Sign up', `${o.org.name} signed up on ${plan.plan_name}`);
-      const msg = trial ? `Welcome. Your free trial runs until ${fmtDay(trial.end)}; the first bill is ${fmtDay(trial.firstBill)}.` : `Welcome. ${paid.how}.`;
+      if ((i.number ?? '').trim()) log(o, o.people[0].name, 'First number', `Chose ${i.number!.trim()} as the first number`);
+      const msg = trial ? `Welcome. Your free trial runs until ${fmtDay(trial.end)}; the first bill is ${fmtDay(trial.firstBill)}.` : `Welcome. ${paid.how}.${off > 0 ? ` Promo ${promo} took ${formatCents(off)} off.` : ''}`;
       o.idem[i.idempotencyKey] = msg;
       orgs[id] = o;
       ctx = { orgId: id, role: 'owner', personId: o.org.ownerPersonId };

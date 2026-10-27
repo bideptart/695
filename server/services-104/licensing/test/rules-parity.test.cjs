@@ -134,4 +134,6 @@ test("scheduled changes and add-on availability", () => {
   assert.equal(R.addonAvailability({ purchasable: true, priceCents: 1500 }, { state: "NOT_AVAILABLE" }), "not_offered");
   assert.equal(R.addonAvailability({ purchasable: true, priceCents: null }, null), "contact_sales");
   assert.equal(R.addonAvailability({ purchasable: false, priceCents: 1500 }, null), "not_on_sale");
+  assert.equal(R.addonAvailability({ purchasable: true, priceCents: null }, { state: "ADD_ON", overridePriceCents: 0 }), "contact_sales", "override 0 is not free");
+  assert.equal(R.addonAvailability({ purchasable: true, priceCents: 1500 }, { state: "ADD_ON", overridePriceCents: 0 }), "ok");
 });

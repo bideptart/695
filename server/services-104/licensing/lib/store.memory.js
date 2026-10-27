@@ -10,6 +10,7 @@
      listOrgIds()
      getOrg(orgId)                          {id, code, name, ownerPersonId, createdAt}
      getSubscription(orgId) / saveSubscription(orgId, sub)
+     syncCompany(orgId, fields)             companies plan columns (licensingService.deriveCompany); INACTIVE kept
      getSettings(orgId) / saveSettings(orgId, settings)
      listPlans()                            live plan records (status 'A', not deleted)
      listCatalogue() / listOverrides()      addon_catalogue rows / addon_plan_overrides rows
@@ -51,7 +52,9 @@ function createMemoryStore(seed = {}) {
 
   function addOrg(o) {
     db.orgs.set(o.id, {
-      org: { id: o.id, code: o.code || o.id, name: o.name || o.id, ownerPersonId: o.ownerPersonId, createdAt: o.createdAt || "2026-01-01" },
+      org: { id: o.id, code: o.code || o.id, name: o.name || o.id, ownerPersonId: o.ownerPersonId, createdAt: o.createdAt || "2026-01-01", country: o.country || "US" },
+      /* The companies row's plan columns, as live code reads them. */
+      company: Object.assign({ plan_status: "ACTIVE", plan_expiration_date: o.subscription ? o.subscription.renewal : null, plan_uuid: null, plan_duration: 1, licenses: 0, is_trial: "N" }, clone(o.company || {})),
       subscription: clone(o.subscription || null),
       settings: clone(o.settings || null),
       people: clone(o.people || []),
@@ -84,6 +87,11 @@ function createMemoryStore(seed = {}) {
     async getOrg(orgId) { return clone(org(orgId).org); },
     async getSubscription(orgId) { return clone(org(orgId).subscription); },
     async saveSubscription(orgId, sub) { org(orgId).subscription = clone(sub); },
+    async syncCompany(orgId, f) {
+      const c = org(orgId).company;
+      const status = c.plan_status === "INACTIVE" ? "INACTIVE" : f.plan_status;
+      Object.assign(c, clone(f), { plan_status: status });
+    },
     async getSettings(orgId) { return clone(org(orgId).settings); },
     async saveSettings(orgId, s) { org(orgId).settings = clone(s); },
     async listPlans() { return clone(db.plans); },

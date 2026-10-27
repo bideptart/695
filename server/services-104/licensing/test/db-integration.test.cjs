@@ -25,18 +25,26 @@ test("DB: backfill, then every money path on real SQL, idempotent and co-termed"
   const run = (sql, r) => s.query(sql, { replacements: r });
   const one = async (sql, r) => (await s.query(sql, { replacements: r, type: s.QueryTypes.SELECT }))[0];
   try {
-    for (const t of ["roles", "licensing_addon_assignments", "licensing_sales_requests", "licensing_invoices", "licensing_payments", "licensing_orders", "wallet_entries", "license_plan_changes", "licensing_settings", "licensing_subscriptions", "company_audit_logs", "billings", "company_addons", "company_licenses", "sites", "cards", "addon_plan_overrides", "addon_catalogue", "plans", "users", "companies"]) await run(`DELETE FROM ${t}`);
+    for (const t of ["custom_roles", "roles", "licensing_addon_assignments", "licensing_sales_requests", "licensing_invoices", "licensing_payments", "licensing_orders", "wallet_entries", "license_plan_changes", "licensing_settings", "licensing_subscriptions", "company_audit_logs", "billings", "company_addons", "company_licenses", "sites", "cards", "addon_plan_overrides", "addon_catalogue", "plans", "users", "companies"]) await run(`DELETE FROM ${t}`);
     const C = "c0000000-0000-4000-8000-000000000001";
     await run(`INSERT INTO plans (uuid, plan_name, is_trial, cost, status) VALUES
-      ('bp-std','Business phone Standard',1,:std,'A'), ('bp-pro','Business phone Pro',1,:pro,'A'), ('sell-adv','Sell Advanced',0,:adv,'A')`,
+      ('bp-std','Business phone Standard',0,:std,'A'), ('bp-pro','Business phone Pro',0,:pro,'A'), ('sell-adv','Sell Advanced',0,:adv,'A')`,
       { std: JSON.stringify([{ type: "MONTHLY", original_price: 20 }, { type: "YEARLY", original_price: 204 }]), pro: JSON.stringify([{ type: "MONTHLY", original_price: 32, discount_enabled: false, discount_price: 1 }, { type: "YEARLY", original_price: 326 }]), adv: JSON.stringify([{ type: "MONTHLY", original_price: 99 }]) });
     await run("UPDATE plans SET sales_led = 1 WHERE uuid = 'sell-adv'");
     await run("INSERT INTO addon_catalogue (uuid, addon_key, name, price, per) VALUES ('a1','ai_copilot','AI Copilot',15,'seat'), ('a2','bots','Advanced bots',0,'seat')");
-    await run("INSERT INTO companies (uuid, name, db_name, plan_uuid, plan_duration, plan_expiration_date, plan_status, amount, licenses) VALUES (:C,'Acme','mcm_acme','bp-std',1,'2026-11-14','ACTIVE',235.000,3)", { C });
-    await run(`INSERT INTO users (uuid, company_uuid, site_uuid, role, first_name, last_name, email, status) VALUES
-      ('u-maya',:C,'site-ny','ADMIN','Maya','Patel','maya@acme.test','ACTIVE'), ('u-dan',:C,'site-ny','MANAGER','Daniel','Brooks','dan@acme.test','ACTIVE'), ('u-rita',:C,'site-ny','AGENT','Rita','Gomez','rita@acme.test','ACTIVE')`, { C });
-    await run("INSERT INTO sites (uuid, company_uuid, name, state, timezone) VALUES ('site-ny', :C, 'New York', 'NY', 'America/New_York')", { C });
-    await run("INSERT INTO cards (company_uuid, payment_method_id, last4, brand, exp_month, exp_year, is_primary) VALUES (:C, 'pm_card_visa', '4242', 'visa', 12, 2028, 1)", { C });
+    await run("UPDATE plans SET trial_period = 14 WHERE uuid = 'bp-pro'");
+    await run("INSERT INTO companies (uuid, name, db_name, plan_uuid, plan_duration, plan_expiration_date, plan_status, amount, licenses, country) VALUES (:C,'Acme','mcm_acme','bp-std',1,'2026-11-14','ACTIVE',235.000,4,'US')", { C });
+    await run("INSERT INTO roles (uuid, company_uuid, name) VALUES ('role-admin','PREDEFINED','ADMIN'), ('role-agent','PREDEFINED','AGENT'), ('role-mgr','PREDEFINED','MANAGER')");
+    await run("INSERT INTO custom_roles (uuid, company_uuid, name, role_uuid) VALUES ('cr-dead', :C, 'ADMIN', 'no-such-role')", { C });
+    /* an OLDER row whose free text says ADMIN but whose custom role no longer resolves: must not be the owner */
+    await run(`INSERT INTO users (uuid, company_uuid, site_uuid, role, role_uuid, custom_role_uuid, first_name, last_name, email, status, created_at) VALUES
+      ('u-fake',:C,'site-ny','ADMIN',NULL,'cr-dead','Old','Custom','old@acme.test','ACTIVE','2020-01-01'),
+      ('u-maya',:C,'site-ny','ADMIN','role-admin',NULL,'Maya','Patel','maya@acme.test','ACTIVE','2021-01-01'),
+      ('u-dan',:C,'site-ny','AGENT','role-mgr',NULL,'Daniel','Brooks','dan@acme.test','ACTIVE','2021-01-02'),
+      ('u-rita',:C,'site-ny','AGENT','role-agent',NULL,'Rita','Gomez','rita@acme.test','ACTIVE','2021-01-03')`, { C });
+    await run("INSERT INTO sites (uuid, company_uuid, name, address, city, state, country, postal_code, timezone) VALUES ('site-ny', :C, 'New York', '', 'New York', 'NY', 'US', '10001', 'America/New_York')", { C });
+    /* a non-primary card with only an encrypted card_id, and the primary one with a leading-zero last4 */
+    await run("INSERT INTO cards (company_uuid, card_id, payment_method_id, last4, brand, exp_month, exp_year, is_primary) VALUES (:C, 'enc:xyz', NULL, 1111, 'visa', 1, 2029, 0), (:C, NULL, 'pm_card_visa', 123, 'visa', 12, 2028, 1)", { C });
     await run("INSERT INTO company_licenses (uuid, user_uuid, company_uuid) VALUES ('l-maya','u-maya',:C), ('l-dan','u-dan',:C), ('l-rita','u-rita',:C)", { C });
 
     // backfill: report only writes nothing; apply writes; second apply writes nothing new
@@ -50,8 +58,11 @@ test("DB: backfill, then every money path on real SQL, idempotent and co-termed"
     } finally { console.log = log; }
     const sub = await one("SELECT * FROM licensing_subscriptions WHERE company_uuid = :C", { C });
     assert.deepEqual([sub.cycle, String(sub.renewal_date instanceof Date ? sub.renewal_date.toISOString().slice(0, 10) : sub.renewal_date).slice(0, 10), sub.state, sub.main_plan_uuid], ["MONTHLY", "2026-11-14", "active", "bp-std"]);
-    assert.equal((await one("SELECT COUNT(*) n FROM company_licenses WHERE plan_uuid = 'bp-std'")).n, 3);
+    assert.equal((await one("SELECT COUNT(*) n FROM company_licenses WHERE plan_uuid = 'bp-std'")).n, 4);
     assert.equal((await one("SELECT COUNT(*) n FROM licensing_settings")).n, 1);
+    /* companies.licenses was 4 with 3 rows: one free seat added, nothing lost */
+    assert.equal((await one("SELECT COUNT(*) n FROM company_licenses WHERE company_uuid = :C AND seat_status = 'unassigned'", { C })).n, 1);
+    assert.equal(Number((await one("SELECT licenses FROM companies WHERE uuid = :C", { C })).licenses), 4);
 
     // the service on the DB store
     const { createSequelizeStore } = require(path.join(LIB, "store.sequelize.js"));
@@ -65,8 +76,31 @@ test("DB: backfill, then every money path on real SQL, idempotent and co-termed"
 
     const snap = (await svc.load(owner)).snapshot;
     assert.equal(snap.wallet.balanceCents, 23500);
-    assert.equal(snap.seats.length, 3);
-    assert.equal(snap.org.ownerPersonId, "u-maya");
+    assert.equal(snap.seats.length, 4);
+    assert.equal(snap.org.ownerPersonId, "u-maya", "D: resolved by role, not by the text of an older row");
+    assert.equal(snap.people.find((p) => p.id === "u-dan").role, "location_admin", "D: role_uuid MANAGER wins over text AGENT");
+    assert.equal(snap.people.find((p) => p.id === "u-fake").role, "agent", "D: dead custom role is not ADMIN");
+    assert.deepEqual(snap.cards.map((c) => [c.id, c.last4, c.primary]), [["pm_card_visa", "0123", true]], "G: no card_id rows; last4 padded");
+    assert.deepEqual(snap.settings.trialPlanUuids, ["bp-pro"], "E: trial_period > 0");
+
+    /* C: a debit larger than the balance moves nothing and writes no ledger row */
+    const st = createSequelizeStore({ sequelize: s });
+    assert.equal(await st.debitWallet(C, 999999999, { key: "too-much-1", kind: "charge", note: "x" }), null);
+    assert.equal((await one("SELECT COUNT(*) n FROM wallet_entries WHERE idempotency_key = 'too-much-1'")).n, 0);
+    assert.equal(Number((await one("SELECT amount FROM companies WHERE uuid = :C", { C })).amount), 235);
+
+    /* F: a location on strict MySQL (NOT NULL city/country/postal_code) */
+    const loc0 = await svc.createLocation(owner, { name: "Denver", address: "1 Main", region: "CO", timezone: "America/Denver", adminPersonId: null });
+    assert.equal(loc0.ok, true, loc0.message);
+    const den = await one("SELECT city, country, postal_code FROM sites WHERE name = 'Denver'");
+    assert.deepEqual([den.city, den.country, den.postal_code], ["Unknown", "US", ""]);
+
+    /* B: the guard's own SQL, against this database */
+    const { createBillingGuard } = require(path.join(LIB, "billingGuard.js"));
+    const guard = createBillingGuard({ isLicensed: async (c) => (await s.query("SELECT 1 AS x FROM licensing_subscriptions WHERE company_uuid = :c LIMIT 1", { replacements: { c }, type: s.QueryTypes.SELECT })).length > 0 });
+    const res = { code: 0, status(c) { this.code = c; return this; }, json() { return this; } };
+    await guard({ auth: { company_uuid: C } }, res, () => {});
+    assert.equal(res.code, 409);
 
     // 7.2 on SQL: full $32 from companies.amount, ledger + billings mirror
     const k = key("db");
@@ -108,7 +142,7 @@ test("DB: backfill, then every money path on real SQL, idempotent and co-termed"
     assert.equal(ls.payments.length + ls.invoices.length + ls.wallet.balanceCents, 0);
 
     // new actions on SQL: suspend a seat; change a role (role_uuid from the roles table, custom role cleared)
-    await run("INSERT INTO roles (uuid, company_uuid, name) VALUES ('role-sub', NULL, 'SUB-ADMIN')");
+    await run("INSERT INTO roles (uuid, company_uuid, name) VALUES ('role-sub', 'PREDEFINED', 'SUB-ADMIN')");
     await run("UPDATE users SET custom_role_uuid = 'cr-x' WHERE uuid = 'u-rita'");
     assert.equal((await svc.setSeatStatus(owner, "l-rita", "suspended")).ok, true);
     assert.equal((await one("SELECT seat_status, is_license_revoked FROM company_licenses WHERE uuid = 'l-rita'")).seat_status, "suspended");
@@ -133,9 +167,13 @@ test("DB: backfill, then every money path on real SQL, idempotent and co-termed"
     assert.equal(r1.length, 1, JSON.stringify(r1));
     assert.equal(r1[0].appliedChanges, 1);
     assert.equal((await one("SELECT plan_uuid FROM company_licenses WHERE uuid = 'l-rita'")).plan_uuid, "bp-std");
-    assert.equal(r1[0].bill.totalCents, 5 * 2000 + 2 * 1500);
+    assert.equal(r1[0].bill.totalCents, 6 * 2000 + 2 * 1500);
     const sub2 = await one("SELECT state, DATE_FORMAT(renewal_date, '%Y-%m-%d') d FROM licensing_subscriptions WHERE company_uuid = :C", { C });
     assert.deepEqual([sub2.state, sub2.d], ["active", "2026-12-14"]);
+    /* A: companies written back in the same transaction; the live cron's predicate does not expire it */
+    const co = await one("SELECT plan_status, DATE_FORMAT(plan_expiration_date, '%Y-%m-%d') e, plan_uuid, plan_duration, licenses, is_trial FROM companies WHERE uuid = :C", { C });
+    assert.deepEqual([co.plan_status, co.e, co.plan_uuid, co.plan_duration, co.licenses, co.is_trial], ["ACTIVE", "2026-12-14", "bp-std", 1, 6, "N"]);
+    assert.equal((await one("SELECT COUNT(*) n FROM companies WHERE uuid = :C AND plan_status = 'ACTIVE' AND plan_expiration_date < '2026-11-15'", { C })).n, 0);
     assert.equal((await svc.runRenewals("2026-11-14")).length, 0);
     const acts = await one("SELECT COUNT(*) n FROM company_audit_logs WHERE entity_type = 'licensing'");
     assert.ok(acts.n > 5);

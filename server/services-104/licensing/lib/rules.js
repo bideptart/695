@@ -269,7 +269,9 @@ const addonAvailability = (row, override) => {
   if (!row.purchasable) return "not_on_sale";
   if (override && override.state === "NOT_AVAILABLE") return "not_offered";
   if (override && override.state === "INCLUDED") return "included";
-  const price = override && override.overridePriceCents !== null && override.overridePriceCents !== undefined ? override.overridePriceCents : row.priceCents;
+  /* An ADD_ON override of 0 (or none) is not "free": it falls back to the
+     catalogue price. Free is only ever state INCLUDED. */
+  const price = override && Number(override.overridePriceCents) > 0 ? override.overridePriceCents : row.priceCents;
   return price === null || price === undefined ? "contact_sales" : "ok";
 };
 const addonsLostOnMove = (held, offeredOnNewPlan) => held.filter((id) => offeredOnNewPlan(id) !== "ok");

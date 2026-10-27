@@ -374,12 +374,12 @@ const People = (p: TabProps) => {
           const addons = x.addonIds.map((id) => s.addonCatalogue.find((a) => a.id === id)?.name ?? id);
           return (
             <tr key={x.id}>
-              <Td>
-                <div className="flex max-w-[140px] items-center gap-2.5">
+              <Td className="min-w-[120px]">
+                <div className="flex items-center gap-2.5">
                   <Initials name={name} />
                   <div className="min-w-0">
                     <b className="block truncate text-gray-900">{name}</b>
-                    <span className="block truncate text-xs text-gray-500">{person?.email ?? x.invitedEmail}</span>
+                    <span className="block max-w-[100px] truncate text-xs text-gray-500">{person?.email ?? x.invitedEmail}</span>
                   </div>
                 </div>
               </Td>

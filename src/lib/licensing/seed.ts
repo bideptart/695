@@ -9,7 +9,7 @@
 
    Today in the samples is 2026-10-14 and the single renewal day is 2026-11-14. */
 
-import { buildBill, cycleMonths, type PricingPlan } from './rules';
+import { buildBill, cycleMonths, daysBetween, prorateCents, type PricingPlan } from './rules';
 import { addonMonthlyCents } from './estimate';
 import type {
   AddonCatalogueItem,
@@ -318,6 +318,8 @@ interface PersonSpec {
   group?: string;
   plan: string;
   invited?: boolean;
+  /* On the roster but holding no licence (the guide's "people without a licence"). */
+  noSeat?: boolean;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
@@ -334,6 +336,8 @@ interface OrgSpec {
   subscribed: boolean;
   wallet: number;
   addons: { id: string; qty: number; people: string[] }[];
+  /* Earlier bills and licence purchases, so Billing has a history (the guide's Invoices and payments). */
+  history?: boolean;
 }
 
 const build = (spec: OrgSpec): OrgRecord => {
@@ -381,7 +385,7 @@ const build = (spec: OrgSpec): OrgRecord => {
     const pid = mk('p', i + 2);
     const email = `${slug(t.name)}@${spec.domain}`;
     people.push({ id: pid, name: t.name, email, role: t.role, locationId: locations[t.loc].id, groupId: groupId(t.loc, t.group) });
-    addSeat(pid, t.plan, t.invited ? 'invited' : 'assigned', email);
+    if (!t.noSeat) addSeat(pid, t.plan, t.invited ? 'invited' : 'assigned', email);
     if (t.role === 'location_admin' && !locations[t.loc].adminPersonId) locations[t.loc].adminPersonId = pid;
   });
   if (!locations[0].adminPersonId) locations[0].adminPersonId = ownerId;
@@ -434,7 +438,18 @@ const build = (spec: OrgSpec): OrgRecord => {
   };
 
   if (spec.subscribed) seedFirstBill(rec);
-  if (spec.wallet > 0) {
+  if (spec.history) seedEarlierBills(rec);
+  if (spec.history) rec.wallet.autoTopUp = { on: true, belowCents: 2000, addCents: 10000 };
+  if (spec.wallet > 0 && spec.history) {
+    /* Newest first, ending on the opening balance. Amounts are taken from the bills above where they exist. */
+    const e = (i: number, at: string, kind: 'topup' | 'charge', amountCents: number, balanceAfterCents: number, note: string) =>
+      rec.walletEntries.push({ id: `WAL-${spec.n}-${i}`, at, kind, amountCents, balanceAfterCents, note });
+    e(5, '2026-10-14T10:20:00Z', 'charge', -2500, spec.wallet, '1 x AI chat agent seat for invited people');
+    e(4, '2026-10-14T10:10:00Z', 'charge', -4000, spec.wallet + 2500, '2 x Business phone Standard seats for invited people');
+    e(3, '2026-10-14T09:10:00Z', 'topup', 30000, spec.wallet + 6500, 'Card payment');
+    e(2, '2026-09-25T11:00:00Z', 'charge', -2000, 0, '1 x Business phone Standard seat for invited people');
+    e(1, '2026-09-13T09:10:00Z', 'topup', 2000, 2000, 'Card payment');
+  } else if (spec.wallet > 0) {
     rec.walletEntries.push({ id: `WAL-${spec.n}-1`, at: '2026-09-14T09:10:00Z', kind: 'topup', amountCents: spec.wallet, balanceAfterCents: spec.wallet, note: 'Opening balance' });
   }
   rec.activity.push({ id: `ACT-${spec.n}-1`, at: '2026-09-14T09:00:00Z', actor: spec.owner, action: 'Organization created', detail: spec.name, result: 'done' });
@@ -486,6 +501,51 @@ const seedFirstBill = (rec: OrgRecord) => {
   rec.payments.push(payment);
 };
 
+/* Earlier history for the full demo: two monthly bills and the licence purchases of
+   the last weeks, all priced from the plan and add-on lists like any other bill.
+   Every id continues the organization's own numbering. */
+const seedEarlierBills = (rec: OrgRecord) => {
+  const byUuid = new Map(GUIDE_PLANS.map((p) => [p.uuid, p]));
+  const n = rec.org.code.slice(-4);
+  const months = cycleMonths('MONTHLY');
+  let k = rec.invoices.length;
+  const add = (at: string, period: string, kind: Order['kind'], summary: string, lines: Invoice['lines'], note: string) => {
+    k += 1;
+    const subtotal = lines.reduce((t, l) => t + l.amountCents, 0);
+    const inv: Invoice = { id: `INV-${n}-${k}`, at, period, lines, subtotalCents: subtotal, taxCents: 0, totalCents: subtotal, status: 'paid' };
+    const ord: Order = { id: `ORD-${n}-${k}`, at, kind, summary, amountCents: subtotal, status: 'completed' };
+    const pay: Payment = { id: `PAY-${n}-${k}`, at, method: 'card', cardLast4: '4242', amountCents: subtotal, status: 'paid', orderId: ord.id, invoiceId: inv.id, note };
+    rec.invoices.push(inv);
+    rec.orders.push(ord);
+    rec.payments.push(pay);
+  };
+  const monthly = (plans: [string, number][], addons: [string, number][]) =>
+    buildBill(
+      plans.flatMap(([u, q]) => Array.from({ length: q }, (_, i) => ({ seatId: `h-${u}-${i}`, plan: byUuid.get(u)! }))),
+      addons.flatMap(([id, q]) => {
+        const item = GUIDE_ADDONS.find((a) => a.id === id)!;
+        const unit = addonMonthlyCents(item, rec.subscription!.mainPlanUuid);
+        return unit === null ? [] : [{ addonId: id, name: item.name, qty: q, unitCents: unit * months }];
+      }),
+      'MONTHLY',
+      rec.org.taxRate,
+    ).lines.map((l) => ({ label: `${l.label}${l.kind === 'plan' ? ' seats' : ''} (monthly)`, qty: l.qty, unitCents: l.unitCents, amountCents: l.amountCents }));
+  add('2026-08-07T09:00:00Z', '7 Aug 2026 to 7 Sep 2026', 'renewal', 'Monthly bill, Aug 2026', monthly([['bp-pro', 10]], [['ai-copilot', 2]]), 'Monthly bill paid by card');
+  add('2026-09-07T09:00:00Z', '7 Sep 2026 to 14 Oct 2026', 'renewal', 'Monthly bill, Sep 2026', monthly([['bp-pro', 12], ['bp-std', 1]], [['ai-copilot', 3], ['intl-pool', 1]]), 'Monthly bill paid by card');
+  /* Licences bought part-way through the cycle: charged for the days left. */
+  const left = daysBetween('2026-09-21', '2026-10-14');
+  const days = daysBetween('2026-09-14', '2026-10-14');
+  for (const [at, uuid, qty] of [['2026-09-21T10:00:00Z', 'bp-pro', 2], ['2026-09-21T10:05:00Z', 'sell-ess', 3], ['2026-09-21T10:10:00Z', 'sup-ess', 3]] as const) {
+    const plan = byUuid.get(uuid)!;
+    const unit = buildBill([{ seatId: 'x', plan }], [], 'MONTHLY', 0).lines[0].unitCents;
+    const part = prorateCents(unit, days, left);
+    add(at, '21 Sep 2026 to 14 Oct 2026', 'seats', `${qty} x ${plan.plan_name} licence, prorated to 14 Oct 2026`, [{ label: `${plan.plan_name} licence, prorated`, qty, unitCents: part, amountCents: part * qty }], 'Licences paid by card');
+  }
+  rec.invoices.sort((a, b) => (a.at < b.at ? 1 : -1));
+  rec.orders.sort((a, b) => (a.at < b.at ? 1 : -1));
+  rec.payments.sort((a, b) => (a.at < b.at ? 1 : -1));
+};
+
 /* -------------------------------------------------------------- the samples */
 
 const NW_LOCS = [
@@ -496,7 +556,7 @@ const NW_LOCS = [
 ];
 
 const NW_TEAM: PersonSpec[] = [
-  /* 18 people besides the owner: 19 seats used of 25 (14 assigned, 5 invited), as on the guide. */
+  /* 18 licensed people besides the owner: 19 seats used of 25 (14 assigned, 5 invited), as on the guide. */
   { name: 'Daniel Brooks', role: 'location_admin', loc: 0, plan: 'bp-pro' },
   { name: 'Noah Silva', role: 'group_admin', loc: 0, group: 'Tier 1 Support', plan: 'bp-std' },
   { name: 'Rita Gomez', role: 'agent', loc: 1, group: 'Operations', plan: 'bp-std' },
@@ -515,6 +575,10 @@ const NW_TEAM: PersonSpec[] = [
   { name: 'Leo Garcia', role: 'agent', loc: 2, group: 'Sales', plan: 'bp-std', invited: true },
   { name: 'Zoe Adams', role: 'agent', loc: 1, group: 'Sales', plan: 'sell-ess', invited: true },
   { name: 'Ivy Chen', role: 'agent', loc: 3, group: 'Support', plan: 'ai-chat', invited: true },
+  /* Three more on the roster with no licence, as on the guide (22 people, 19 seats used). */
+  { name: 'Omar Haddad', role: 'agent', loc: 0, group: 'Tier 2 Support', plan: 'bp-std', noSeat: true },
+  { name: 'Nina Petrov', role: 'agent', loc: 1, group: 'Sales', plan: 'bp-std', noSeat: true },
+  { name: 'Luca Moretti', role: 'agent', loc: 2, group: 'Sales', plan: 'bp-std', noSeat: true },
 ];
 
 const oneLoc = (name: string, address: string) => [{ name, address, region: 'US-East', timezone: 'America/New_York', groups: ['Front desk'] }];
@@ -535,6 +599,7 @@ export const buildSampleOrgs = (): OrgRecord[] => [
       { plan: 'sup-ess', qty: 2 },
     ],
     subscribed: true,
+    history: true,
     wallet: 23500,
     addons: [
       { id: 'ai-copilot', qty: 3, people: ['Daniel Brooks', 'Noah Silva'] },

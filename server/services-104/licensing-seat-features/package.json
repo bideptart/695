@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "Seat-plan features kit for default-api (MCM_LICENSING_SEAT_FEATURES_V1). Installs dist/helpers/licensing/seatPlan.js; needs the licensing kit first.",
+  "scripts": { "test": "node --test test/*.test.cjs" }
+}

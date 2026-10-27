@@ -7,10 +7,10 @@ import { MIN_CARD_CENTS, toCents } from '@/lib/licensing/rules';
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { Actions, DialogFrame, ErrorLine, Note, inputCls, money, useIdempotencyKey, useRun } from '../parts-b/kit';
 
-export default function TopUpDialog({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, { type: 'top-up' }>>) {
+export default function TopUpDialog({ s, api, apply, close, dialog }: DialogProps<Extract<LicensingDialog, { type: 'top-up' }>>) {
   const key = useIdempotencyKey();
   const steps = s.wallet.topUpSteps;
-  const [amount, setAmount] = useState<number>(steps[0] ?? 0);
+  const [amount, setAmount] = useState<number>(dialog.amountCents ?? steps[0] ?? 0);
   const [custom, setCustom] = useState('');
   const { busy, error, run } = useRun((r) => { apply(r); close(); });
   const card = s.cards.find((c) => c.primary) ?? s.cards[0];

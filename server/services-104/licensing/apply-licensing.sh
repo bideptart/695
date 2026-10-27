@@ -4,6 +4,7 @@
 #
 #   bash server/services-104/licensing/apply-licensing.sh            # DRY RUN (default): patch a COPY, test it, change nothing
 #   bash server/services-104/licensing/apply-licensing.sh --apply    # back up, migrate, patch live dist, restart default-api
+#   ... [--apply] --also-wallet-atomic                                # also the OPTIONAL atomic wallet patch
 #
 # What --apply changes, in this order (it stops at the first failure):
 #   1. mysqldump of the existing tables the kit writes to (company_licenses, sites,
@@ -13,6 +14,11 @@
 #   3. patch_dist.py on the live dist/ - new dist/helpers/licensing/*.js, routes
 #      mounted in app.js, the old renewPlanCron told to skip licensing companies.
 #      Every touched file is kept as <file>.bak-licensing-<STAMP>
+#      The old billing routes (plan-renew, charge, upgrade-trial-plan, buy-license,
+#      revoke-license, company-addon buy/cancel) refuse a company billed by
+#      Licensing (409) and are unchanged for every other company.
+#   3b. ONLY with --also-wallet-atomic: patch_wallet_atomic.py (Add Fund and
+#      auto-recharge webhooks, Didww) - existing payment code, owner's yes needed
 #   4. pm2 restart default-api (plain restart - never --update-env)
 #   5. probes: default-api up, /api/licensing/* and /api/admin/licensing/* answer
 #      401 with no session. If not, the dist files are restored and default-api
@@ -32,20 +38,23 @@
 # Rollback: bash server/services-104/licensing/rollback.sh <STAMP>   (dry run; add --apply)
 set -uo pipefail
 
-case "${1:-}" in
-  "")      APPLY=0 ;;
-  --apply) APPLY=1 ;;
-  *)       echo "STOPPING: unknown argument '$1'. No argument = dry run, or exactly --apply." >&2; exit 2 ;;
-esac
-[ $# -le 1 ] || { echo "STOPPING: unexpected extra argument '$2'. Nothing was changed." >&2; exit 2; }
+APPLY=0; WALLET=0
+for a in "$@"; do
+  case "$a" in
+    --apply)              APPLY=1 ;;
+    --also-wallet-atomic) WALLET=1 ;;
+    *) echo "STOPPING: unknown argument '$a'. Use no argument (dry run), --apply, and optionally --also-wallet-atomic." >&2; exit 2 ;;
+  esac
+done
 
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-PATCHED_FILES="app.js controllers/CronController.js"
-HELPERS="rules gateway gateway.simulated licensingService store.sequelize licensingRoutes renewalJob backfill"
+PATCHED_FILES="app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js"
+WALLET_FILES="controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js"
+HELPERS="rules gateway gateway.simulated licensingService store.sequelize licensingRoutes renewalJob backfill billingGuard tax.stripe"
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
@@ -54,10 +63,23 @@ die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 say "1. what would change in the live files"
 python3 "$KIT/patch_dist.py" "$LIVE/dist" --check > "$WORK/live.check" 2> "$WORK/live.err" || { cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for. Nothing was changed."; }
 cat "$WORK/live.check"
+echo "   (the 'billing route guard' lines: plan-renew, charge, upgrade-trial-plan, buy-license, revoke-license and"
+echo "    company-addon buy/cancel answer 409 'Billing for this company is managed in Licensing.' for licensing companies only)"
+if [ $WALLET = 1 ]; then
+  echo "   OPTIONAL --also-wallet-atomic (existing wallet writers made atomic):"
+  python3 "$KIT/patch_wallet_atomic.py" "$LIVE/dist" --check > "$WORK/wallet.check" 2> "$WORK/wallet.err" || { cat "$WORK/wallet.err" >&2; die "the wallet writers are not what patch_wallet_atomic.py was cut for. Nothing was changed."; }
+  cat "$WORK/wallet.check"
+else
+  echo "   (not included: patch_wallet_atomic.py - run with --also-wallet-atomic to include it, owner's yes needed)"
+fi
 
 say "2. patch a copy and test the copy"
 cp -a "$LIVE/dist" "$WORK/dist" && ln -s "$LIVE/node_modules" "$WORK/node_modules" || die "could not copy $LIVE/dist"
 PATCH_STAMP="$STAMP" python3 "$KIT/patch_dist.py" "$WORK/dist" > /dev/null || die "the copy could not be patched"
+if [ $WALLET = 1 ]; then
+  PATCH_STAMP="$STAMP" python3 "$KIT/patch_wallet_atomic.py" "$WORK/dist" > /dev/null || die "the copy could not be given the wallet patch"
+  for f in $WALLET_FILES; do node --check "$WORK/dist/$f" || die "$f does not parse after the wallet patch"; done
+fi
 for f in $PATCHED_FILES; do node --check "$WORK/dist/$f" || die "$f does not parse after patching"; done
 for h in $HELPERS; do node --check "$WORK/dist/helpers/licensing/$h.js" || die "helpers/licensing/$h.js does not parse"; done
 echo "   every patched and new file parses"
@@ -66,7 +88,7 @@ echo "   a second run finds nothing left to do"
 FAILED=0
 run() { local label="$1" out="$2"; shift 2; "$@" > "$out" 2>&1 || FAILED=1; printf '   %-34s' "$label"; grep -E '^# (tests|pass|fail) ' "$out" | tr '\n' ' '; echo; }
 run "the kit as written:" "$WORK/kit.out" node --test "$KIT"/test/*.test.cjs
-run "the kit as installed on the copy:" "$WORK/inst.out" env LICENSING_LIB="$WORK/dist/helpers/licensing" LICENSING_NODE_MODULES="$LIVE/node_modules" node --test "$KIT"/test/*.test.cjs
+run "the kit as installed on the copy:" "$WORK/inst.out" env LICENSING_LIB="$WORK/dist/helpers/licensing" LICENSING_DIST="$WORK/dist" LICENSING_NODE_MODULES="$LIVE/node_modules" node --test "$KIT"/test/*.test.cjs
 if [ $FAILED != 0 ]; then
   grep -h -E '^not ok' -A12 "$WORK"/kit.out "$WORK"/inst.out | head -60
   die "tests failed on the patched copy. The live files were not touched."
@@ -101,8 +123,12 @@ if ! grep -q 'would' "$WORK/live.check"; then
 else
   PATCH_STAMP="$STAMP" python3 "$KIT/patch_dist.py" "$LIVE/dist" || die "patching failed. Compare the *.bak-licensing-$STAMP files with the originals before restarting."
 fi
+if [ $WALLET = 1 ] && grep -q 'would' "$WORK/wallet.check"; then
+  PATCH_STAMP="$STAMP" python3 "$KIT/patch_wallet_atomic.py" "$LIVE/dist" || die "the wallet patch failed. Compare the *.bak-walletatomic-$STAMP files before restarting."
+fi
 restore() {
   for f in $PATCHED_FILES; do [ -f "$LIVE/dist/$f.bak-licensing-$STAMP" ] && cp -a "$LIVE/dist/$f.bak-licensing-$STAMP" "$LIVE/dist/$f"; done
+  for f in $WALLET_FILES; do [ -f "$LIVE/dist/$f.bak-walletatomic-$STAMP" ] && cp -a "$LIVE/dist/$f.bak-walletatomic-$STAMP" "$LIVE/dist/$f"; done
   for h in $HELPERS; do
     f="$LIVE/dist/helpers/licensing/$h.js"
     if [ -f "$f.bak-licensing-$STAMP" ]; then cp -a "$f.bak-licensing-$STAMP" "$f"; else rm -f "$f"; fi
@@ -120,7 +146,7 @@ code() { curl -s -o /dev/null -m 5 -w '%{http_code}' -X "$1" -H 'Content-Type: a
 UP=0
 for _ in $(seq 1 40); do [ "$(code POST /api/company-license/list)" = "401" ] && { UP=1; break; }; sleep 1; done
 ROUTES_OK=1
-for r in "GET /api/licensing/snapshot" "POST /api/licensing/seats/buy" "POST /api/licensing/own-plan" "POST /api/licensing/wallet/top-up" "GET /api/admin/licensing/organizations"; do
+for r in "POST /api/payment/plan-renew" "POST /api/user/buy-license" "POST /api/company-addon/buy" "GET /api/licensing/snapshot" "POST /api/licensing/seats/buy" "POST /api/licensing/own-plan" "POST /api/licensing/wallet/top-up" "GET /api/admin/licensing/organizations"; do
   a=$(code ${r% *} ${r#* }); echo "   $r with no session: $a"; [ "$a" = "401" ] || ROUTES_OK=0
 done
 if [ $UP = 1 ] && [ $ROUTES_OK = 1 ]; then
