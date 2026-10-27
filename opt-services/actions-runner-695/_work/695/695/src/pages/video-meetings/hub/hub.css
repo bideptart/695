@@ -144,7 +144,8 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 0.125rem 0.5rem 1rem 0.875rem;
+  /* No "Meetings" title row above, so the list takes the top padding. */
+  padding: 0.875rem 0.5rem 1rem 0.875rem;
   scrollbar-gutter: stable;
 }
 .vmx .vmx-sidebar-list {
@@ -358,10 +359,10 @@
   min-width: 0;
 }
 .vmx .vmx-hero-main h1 {
-  font-size: 1.5rem;
-  font-weight: 700;
+  font-size: 1.375rem;
+  font-weight: 600;
   letter-spacing: -0.01em;
-  margin-bottom: 0.1875rem;
+  margin-bottom: 0.375rem;
 }
 .vmx .vmx-hero-main p {
   color: var(--text-secondary);
@@ -487,7 +488,7 @@
 }
 .vmx .vmx-section-heading h3 {
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .vmx .vmx-info-dot {
   display: inline-flex;

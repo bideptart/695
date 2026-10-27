@@ -248,17 +248,22 @@ const UsageKpis = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
 /* ---- the two sources ------------------------------------------------------ */
 
 const useServerRows = (users: any[], own: boolean, me: ReturnType<typeof useMe>) => {
-  const report = useServerReport<{ rows: ServerUserRow[] }>('calls-users', callsUsersReport);
+  const report = useServerReport<{ rows: ServerUserRow[]; sms_counted?: boolean }>('calls-users', callsUsersReport);
   const rows = useMemo<UsageRow[]>(() => {
     const byUuid = new Map(users.map((u: any) => [u?.uuid, u]));
     const listed = (report.data?.rows || []).filter((r) => !own || !me.uuid || r.user_uuid === me.uuid);
+    /* The report counts texts when it says so (sms_counted, tenant-api
+       MCM_TENANT_SMS_PER_PERSON_V1) or when a row carries a number; then a
+       person it has no row for sent and received none: 0, not blank. */
+    const smsCounted = report.data?.sms_counted === true || listed.some((r) => r.sms_sent != null);
     /* Asked and answered: a person in reach the report has no row for made no
        calls in the range, so they are listed with zeros, as People lists them. */
     const have = new Set(listed.map((r) => String(r.user_uuid)));
+    const none = smsCounted ? 0 : null;
     const quiet: ServerUserRow[] = report.data && !own
       ? users
           .filter((u: any) => u?.uuid && u?.extension && !have.has(String(u.uuid)))
-          .map((u: any) => ({ user_uuid: String(u.uuid), in: 0, out: 0, internal: 0, missed: 0, voicemail: 0, talk_seconds: 0, sms_sent: null, sms_received: null }))
+          .map((u: any) => ({ user_uuid: String(u.uuid), in: 0, out: 0, internal: 0, missed: 0, voicemail: 0, talk_seconds: 0, sms_sent: none, sms_received: none }))
       : [];
     return [...listed, ...quiet]
       .map((r) => {
@@ -274,9 +279,9 @@ const useServerRows = (users: any[], own: boolean, me: ReturnType<typeof useMe>)
           missed: Number(r.missed) || 0,
           voicemail: Number(r.voicemail) || 0,
           talk: Number(r.talk_seconds) || 0,
-          /* null: the server report has no text counts (they live in the SMS service). */
-          smsSent: r.sms_sent == null ? null : Number(r.sms_sent) || 0,
-          smsRecv: r.sms_received == null ? null : Number(r.sms_received) || 0,
+          /* null: the server did not count texts (they live in the SMS service); the columns then stay hidden. */
+          smsSent: r.sms_sent == null ? (smsCounted ? 0 : null) : Number(r.sms_sent) || 0,
+          smsRecv: r.sms_received == null ? (smsCounted ? 0 : null) : Number(r.sms_received) || 0,
         };
       })
       .sort((a, b) => b.in + b.out - (a.in + a.out));

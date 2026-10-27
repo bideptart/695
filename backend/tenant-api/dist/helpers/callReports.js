@@ -155,6 +155,7 @@ exports.CAPABILITIES = {
     "calls-quality": true,
     "calls-cost": true,
     "calls-users": true,
+    "calls-users-sms": true, /*MCM_TENANT_SMS_PER_PERSON_V1 calls/users carries sms_sent / sms_received (result.sms_counted)*/
     "calls-list": true, /*MCM_TENANT_REPORTS_V2*/
     "calls-rings": true, /*MCM_TENANT_REPORTS_V4*/
     "calls-quality-targets": true, /*MCM_TENANT_REPORTS_V4*/
@@ -765,6 +766,110 @@ const cost = async (tenantDbName, request, authUser) => {
         })).sort((a, b) => b.call_charge - a.call_charge || b.calls - a.calls),
     };
 };
+/*MCM_TENANT_SMS_PER_PERSON_V1 (27 Oct 2026, AN-PG-1) - text messages per person, for report/calls/users.
+ *
+ * WHERE THEY ARE. sms-api keeps one MongoDB document per text (collection did_message_lists; each
+ * conversation in did_sms_lists). Nothing about texts is in the tenant databases. The SMS log
+ * (Analytics > Business Phone > SMS log; sms-api POST sms/logs) lists the company's documents
+ * (companyId) whose conversation exists, and the page counts a text as SENT when its direction - else its
+ * conversation's - reads "out" or "mt", otherwise as RECEIVED (website data/sms-figures.ts smsDirection).
+ * The same documents and the same reading here, so the people's totals add up to the SMS log's
+ * Sent / Received for the same days.
+ * WHOSE. A text is the person's on userUuid (who sent it; for a received text, whom it was for), else the
+ * person named at the end of its chatId; only people of the company with an extension count (as for calls).
+ * RANGE AND REACH. The report's from / to in its time zone (createdAt between utcFrom and utcTo), and the
+ * same reach as the call rows: the whole company; the people of a location / group scope (by extension);
+ * an own scope (an agent) only the person themself (user_uuid). user_uuids narrows to those people.
+ * queue_uuids (one queue's calls) has no texts: null, as before.
+ * SAFE. Reads only (one aggregate, counts only). The connection is SMS_DB_CONNECTION_STR in tenant-api's
+ * .env; the driver is tenant-api's own "mongodb" if it ever has one, else SMS_MONGO_DRIVER (default:
+ * sms-api's, on this server). Unset, unreachable, slow (SMS_TIMEOUT_MS) or any error: sms_sent /
+ * sms_received stay null exactly as before and sms_counted is false - the call figures never wait on or
+ * fail with the text figures. The log line [REPORT_SMS] names the error class only, never the address.
+ */
+const SMS_TIMEOUT_MS = 4000;
+const SMS_UUID_TAIL = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/i;
+const SMS_NOTE = "Text messages are counted from the SMS log: a sent text to the person who sent it, a received text to the person it was for.";
+let smsClient = null;
+const smsDb = async () => {
+    const url = String(process.env.SMS_DB_CONNECTION_STR || "").trim();
+    if (!url)
+        return null;
+    if (!smsClient) {
+        let driver;
+        try {
+            driver = require("mongodb");
+        }
+        catch (_e) {
+            driver = require(process.env.SMS_MONGO_DRIVER || "/var/www/prod/sms-api/node_modules/mongodb");
+        }
+        const client = new driver.MongoClient(url, { maxPoolSize: 2, serverSelectionTimeoutMS: SMS_TIMEOUT_MS, connectTimeoutMS: SMS_TIMEOUT_MS });
+        smsClient = client.connect().catch((error) => { smsClient = null; throw error; });
+    }
+    const client = await smsClient;
+    return client.db(process.env.SMS_DB_NAME || undefined);
+};
+/** Map user_uuid -> { sent, received } for the people in reach, or null when the texts cannot be counted. */
+const smsByPerson = async (range, scope, directory, request) => {
+    if (Array.isArray(request === null || request === void 0 ? void 0 : request.queue_uuids) && request.queue_uuids.length)
+        return null;
+    const work = (async () => {
+        const db = await smsDb();
+        if (!db)
+            return null;
+        const from = new Date(`${range.utcFrom.replace(" ", "T")}.000Z`);
+        const to = new Date(`${range.utcTo.replace(" ", "T")}.999Z`);
+        const groups = await db.collection("did_message_lists").aggregate([
+            { $match: { companyId: scope.company_uuid, createdAt: { $gte: from, $lte: to } } },
+            { $project: { _id: 0, userUuid: 1, chatId: 1, direction: 1 } },
+            /* the SMS log lists a text only when its conversation exists (sms-api smsLogs) */
+            { $lookup: { from: "did_sms_lists", let: { chatId: "$chatId" }, pipeline: [{ $match: { $expr: { $eq: ["$chatId", "$$chatId"] } } }, { $limit: 1 }, { $project: { _id: 0, d: "$metaData.direction" } }], as: "t" } },
+            { $match: { t: { $ne: [] } } },
+            { $group: { _id: { u: "$userUuid", c: "$chatId", d: { $ifNull: ["$direction", { $first: "$t.d" }] } }, n: { $sum: 1 } } },
+        ], { maxTimeMS: SMS_TIMEOUT_MS }).toArray();
+        const personOf = (v) => { const p = directory.byUuid.get(String(v !== null && v !== void 0 ? v : "").trim()); return p && p.extension ? p : null; };
+        const only = Array.isArray(request === null || request === void 0 ? void 0 : request.user_uuids) && request.user_uuids.length ? new Set(request.user_uuids.map(cleanId)) : null;
+        const allowed = scope.level === "company" ? null : new Set(scope.extensions || []);
+        const per = new Map();
+        for (const g of groups) {
+            const key = g._id || {};
+            const tail = SMS_UUID_TAIL.exec(String(key.c || ""));
+            const person = personOf(key.u) || (tail ? personOf(tail[1]) : null);
+            if (!person)
+                continue;
+            if (only && !only.has(person.uuid))
+                continue;
+            if (scope.level === "own" ? person.uuid !== scope.user_uuid : allowed && !allowed.has(person.extension))
+                continue;
+            const said = String(key.d !== null && key.d !== void 0 ? key.d : "").toLowerCase();
+            const t = per.get(person.uuid) || { sent: 0, received: 0 };
+            if (said.includes("out") || said.includes("mt"))
+                t.sent += num(g.n);
+            else
+                t.received += num(g.n);
+            per.set(person.uuid, t);
+        }
+        return per;
+    })();
+    let timer = null;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve("late"), SMS_TIMEOUT_MS + 1000); });
+    try {
+        const got = await Promise.race([work, late]);
+        if (got === "late") {
+            work.catch(() => null);
+            console.warn("[REPORT_SMS] text counts not counted: no answer in time");
+            return null;
+        }
+        return got;
+    }
+    catch (error) {
+        console.warn("[REPORT_SMS] text counts not counted:", String((error && (error.codeName || error.name)) || "error"));
+        return null;
+    }
+    finally {
+        clearTimeout(timer);
+    }
+};
 /* -------------------------------------------------------------------- users */
 /*MCM_TENANT_REPORTS_V5 the person an incoming call reached (see the header), as SQL over k
   joined to its first leg f2; '' when none of the candidates is a person of the company. */
@@ -799,6 +904,7 @@ const users = async (tenantDbName, request, authUser) => {
     const directory = await directoryOf(scope.company_uuid);
     const personExts = Array.from(directory.byExt.keys()).filter(Boolean);
     const recv = receiverSql(sequelize, personExts);
+    const smsPending = smsByPerson(range, scope, directory, request); /*MCM_TENANT_SMS_PER_PERSON_V1 beside the call query, never fails*/
     const rows = await run(sequelize, `${callsCte(sequelize, range, scope, where)},
         o AS (
           SELECT CASE WHEN k.cvm = 1 THEN COALESCE(f2.vm_target_extension, '') /*MCM_TENANT_CAMPAIGN_VM_V1 whose voicemail it is*/
@@ -823,6 +929,7 @@ const users = async (tenantDbName, request, authUser) => {
                SUM(a.outcome = 'voicemail') AS voicemail,
                SUM(CASE WHEN a.outcome IN ('answered', 'out_answered', 'internal_answered') THEN a.talk ELSE 0 END) AS talk
         FROM a GROUP BY a.ext`);
+    const sms = await smsPending; /*MCM_TENANT_SMS_PER_PERSON_V1 Map user_uuid -> { sent, received }, or null: not counted*/
     /* Rows for people only, and only the people inside the scope. */
     const allowed = scope.level === "company" ? null : new Set(scope.extensions || []);
     const out = [];
@@ -842,13 +949,22 @@ const users = async (tenantDbName, request, authUser) => {
             missed: num(r.missed),
             voicemail: num(r.voicemail),
             talk_seconds: num(r.talk),
-            /* Text messages are kept by sms-api, not here. */
-            sms_sent: null,
-            sms_received: null,
+            /*MCM_TENANT_SMS_PER_PERSON_V1 texts from sms-api's message log (smsByPerson); null when not counted */
+            sms_sent: sms ? (sms.get(person.uuid) || { sent: 0 }).sent : null,
+            sms_received: sms ? (sms.get(person.uuid) || { received: 0 }).received : null,
         });
     });
+    if (sms) { /*MCM_TENANT_SMS_PER_PERSON_V1 a person who texted but made or took no call in the range still has a row*/
+        const listed = new Set(out.map((r) => r.user_uuid));
+        sms.forEach((t, uuid) => {
+            const person = directory.byUuid.get(uuid);
+            if (!person || listed.has(uuid))
+                return;
+            out.push({ user_uuid: uuid, extension: person.extension, in: 0, out: 0, internal: 0, missed: 0, voicemail: 0, talk_seconds: 0, sms_sent: t.sent, sms_received: t.received });
+        });
+    }
     out.sort((a, b) => b.in + b.out + b.internal - (a.in + a.out + a.internal));
-    return { range: rangeOut(range), scope: scopeOut(scope), rows: out, notes: USER_NOTES };
+    return { range: rangeOut(range), scope: scopeOut(scope), rows: out, notes: sms ? USER_NOTES.concat([SMS_NOTE]) : USER_NOTES, sms_counted: Boolean(sms) }; /*MCM_TENANT_SMS_PER_PERSON_V1*/
 };
 /* ------------------------------------------------------------------- rings */
 /* MCM_TENANT_REPORTS_V4 - report/calls/rings: rings offered to a person and

@@ -40,7 +40,7 @@
 }
 .vmx .page-header-banner h1 {
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0 0 0.375rem;
   color: var(--text-primary);
 }
@@ -596,7 +596,7 @@
 }
 .vmx .recordings-title-row h3 {
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0;
   color: var(--text-primary);
 }

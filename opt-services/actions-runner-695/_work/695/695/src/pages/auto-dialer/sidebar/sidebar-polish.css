@@ -200,8 +200,9 @@
 }
 .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-n {
   margin-left: auto;
-  font-family: var(--mono);
   font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   background: var(--surface-3);
   border-radius: 999px;
   padding: 0 7px;

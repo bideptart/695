@@ -39,31 +39,65 @@
   color: var(--mcm-ink-3);
 }
 
-/* segmented SMS / Fax */
+/* segmented SMS / Fax: the site's toggle (Phone › History, Chat, Agent
+   Chat) - light-blue track, the open tab white with dark text. */
 .mcm-inbox .mcm-seg {
-  padding: 3px;
-  border-radius: 11px;
+  height: 38px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #eff4ff;
+}
+.dark .mcm-inbox .mcm-seg {
+  background: #142039;
 }
 .mcm-inbox .mcm-seg button {
+  height: 30px;
+  padding: 0 8px;
   border-radius: 8px;
+  color: #6b7891;
+  font-size: 12.5px;
+  font-weight: 600;
   transition:
     background 0.15s ease,
     color 0.15s ease;
 }
+.mcm-inbox .mcm-seg button:hover {
+  color: #0d1526;
+}
 .mcm-inbox .mcm-seg button[data-state='active'] {
-  box-shadow:
-    0 1px 2px rgba(13, 21, 38, 0.1),
-    0 0 0 1px rgba(13, 21, 38, 0.03);
+  background: #fff;
+  color: #0d1526;
+  box-shadow: 0 1px 3px rgba(37, 76, 150, 0.06);
+}
+.dark .mcm-inbox .mcm-seg button[data-state='active'] {
+  background: var(--mcm-surface);
+  color: var(--mcm-ink);
 }
 
-/* search */
+/* search: the same bar as the Phone page's - white, light-blue hairline,
+   42px, 13.5px type. */
 .mcm-inbox .mcm-search input {
-  height: 36px;
+  height: 42px;
+  padding-left: 38px;
+  border: 1px solid #dce8ff;
   border-radius: 10px;
+  background: var(--mcm-surface);
+  font-size: 13.5px;
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease,
     background 0.15s ease;
+}
+.dark .mcm-inbox .mcm-search input {
+  border-color: var(--mcm-line);
+}
+.mcm-inbox .mcm-search .mcm-search-ic {
+  left: 13px;
+}
+.mcm-inbox .mcm-search .mcm-search-ic svg {
+  width: 16px;
+  height: 16px;
 }
 .mcm-inbox .mcm-search input:focus {
   border-color: var(--mcm-accent);

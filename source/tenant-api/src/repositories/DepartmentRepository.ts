@@ -238,6 +238,30 @@ export class DepartmentRepository {
                     attributes: ['uuid', 'name', 'site', 'members']
                 });
 
+            } else if (user?.userUuid) {
+                /*MCM_OWN_GROUPS_V1 any other role read no groups at all, so a person's own group was missing from
+                  their own row. They get the groups they are a member of, with their own member entry only:
+                  no other member, manager or setting of the group leaves the server. */
+                const own = String(user.userUuid);
+                /* A group inside the person's own reach (a sub-admin's managed groups, a supervisor's groups: the
+                   same reach every report uses, helpers/reportScope.js) is sent with all its members - they are
+                   people this person may already see. Loaded lazily: without that helper only own entries go out. */
+                let reach: string[] = [];
+                try {
+                    const scope = await require("../helpers/reportScope").resolveReportScope(tenantDbName, user, {});
+                    if (scope && scope.level === "group") reach = (scope.group_uuids || []).map(String);
+                } catch {
+                    reach = [];
+                }
+                const rows: any[] = await DepartmentModel.findAll({
+                    where: literal(`(JSON_SEARCH(members, 'one', ${sequelizeInstance.escape(own)}, NULL, '$[*].user_uuid') IS NOT NULL${reach.length ? ` OR uuid IN (${reach.map((g) => sequelizeInstance.escape(g)).join(", ")})` : ""})`),
+                    attributes: ['uuid', 'name', 'site', 'members']
+                });
+                response = rows.map((d: any) => {
+                    const members = Array.isArray(d.get('members')) ? d.get('members') : [];
+                    const all = reach.includes(String(d.get('uuid')));
+                    return { uuid: d.get('uuid'), name: d.get('name'), site: d.get('site'), members: all ? members : members.filter((m: any) => m && String(m.user_uuid) === own && m.is_deleted !== true) };
+                });
             }
             return response;
         } catch (error) {
