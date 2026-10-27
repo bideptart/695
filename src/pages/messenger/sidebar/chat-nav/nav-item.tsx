@@ -1,5 +1,9 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+
+/** Set by ChatNavSection for the rows inside it, so they take the smaller
+ * sub-item style without every caller passing a prop. */
+export const ChatNavSubContext = createContext(false);
 
 interface ChatNavRowProps {
   label: string;
@@ -19,6 +23,23 @@ interface ChatNavRowProps {
   isSmall?: boolean;
 }
 
+/** Icon tile shared by rows and section headers: grey with a hairline,
+ * tinted on hover, solid brand colour when active - the Video page's
+ * sidebar look. */
+export const ChatNavTile = ({ icon, active, sub }: { icon: ReactNode; active?: boolean; sub?: boolean }) => (
+  <span
+    className={cn(
+      'flex shrink-0 items-center justify-center border transition-colors',
+      sub ? 'size-[26px] rounded-lg' : 'size-9 rounded-[10px]',
+      active
+        ? 'border-primary bg-primary text-white'
+        : 'border-gray-200 bg-gray-50 text-gray-400 group-hover:border-primary/20 group-hover:bg-primary/10 group-hover:text-primary dark:border-gray-700 dark:bg-gray-800',
+    )}
+  >
+    {icon}
+  </span>
+);
+
 /** One clickable row in the Chat sidebar nav tree — a filter, a channel
  * (top-level or nested), a team, or a label. Purely presentational; the
  * caller decides what "active" and "onClick" mean. */
@@ -33,6 +54,9 @@ const ChatNavRow = ({
   compact,
   isSmall,
 }: ChatNavRowProps) => {
+  const inSection = useContext(ChatNavSubContext);
+  const sub = inSection || Boolean(indent);
+
   if (compact) {
     return (
       <button
@@ -57,24 +81,18 @@ const ChatNavRow = ({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 transition-colors',
-        isSmall ? 'text-xs' : 'text-sm',
-        indent && 'pl-3',
+        'group flex w-full items-center rounded-xl border text-left transition-colors',
+        sub ? 'gap-2.5 px-2 py-1' : 'gap-3 px-2.5 py-1.5',
+        isSmall || sub ? 'text-[13px]' : 'text-[13.5px]',
         active
-          ? 'bg-primary/10 font-medium text-primary'
-          : 'text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800',
+          ? 'border-primary/20 bg-primary/[0.06] font-semibold text-primary'
+          : cn(
+              'border-transparent font-medium hover:bg-primary/[0.04] dark:hover:bg-gray-800',
+              sub ? 'text-gray-600 dark:text-gray-300' : 'text-gray-800 dark:text-gray-200',
+            ),
       )}
     >
-      {icon && (
-        <span
-          className={cn(
-            'flex shrink-0 items-center justify-center',
-            active ? 'text-primary' : 'text-gray-400',
-          )}
-        >
-          {icon}
-        </span>
-      )}
+      {icon ? <ChatNavTile icon={icon} active={active} sub={sub} /> : null}
       <span className="flex-1 truncate text-left">{label}</span>
       {typeof count === 'number' && count > 0 && (
         <span

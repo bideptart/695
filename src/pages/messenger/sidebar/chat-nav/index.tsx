@@ -266,7 +266,7 @@ const ChatNavSidebar = ({ nav, isCompact = false }: ChatNavSidebarProps) => {
         // action are falsy, so leaving action unset is enough.
         content={
           <div className="flex h-full min-h-0 flex-col overflow-y-auto px-2 py-3 no-scrollbar">
-            <nav className="flex flex-col gap-0.5">
+            <nav className="flex flex-col gap-1">
               {conversationFilters.map((filter) => (
                 <ChatNavRow
                   key={filter.id}
