@@ -358,14 +358,16 @@ const CampaignRow = ({
     >
       <td className="cx-cname">
         <b title={nameOf(row?.name)}>{nameOf(row?.name) || 'Unnamed campaign'}</b>
-        <span>
-          {site}
-          {days.startDay ? ` · ${days.windowText}` : ' · no dates set'}
-        </span>
-        {/* On a narrow screen the Mode column folds in here. */}
-        <span className="cx-cl-inmode">
-          {modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}
-        </span>
+        <div className="cx-cl-meta">
+          {/* On a narrow screen the Mode column folds in here. */}
+          <span className="cx-cl-inmode">
+            {modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}
+          </span>
+          <span className="cx-cl-where">
+            {site}
+            {days.startDay ? ` · ${days.windowText}` : ' · no dates set'}
+          </span>
+        </div>
       </td>
       <td className="cx-cl-modecol">
         {modeKnown ? <ModeChip mode={mode} /> : <span className="cx-cl-muted">Not set</span>}
@@ -374,7 +376,13 @@ const CampaignRow = ({
         <div className="cx-cl-team">
           <Users className="cx-i" aria-hidden="true" />
           <div>
-            {row?.queue ? String(row.queue) : <span className="cx-cl-muted">No team queue</span>}
+            {row?.queue ? (
+              <span className="cx-cl-queue" title={String(row.queue)}>
+                Queue {String(row.queue).split('@')[0]}
+              </span>
+            ) : (
+              <span className="cx-cl-muted">No team queue</span>
+            )}
             {members.length ? (
               <button
                 type="button"
@@ -443,10 +451,16 @@ const CampaignRow = ({
         )}
       </td>
       <td>
-        <StatePill state={state} />
-        <span className={`cx-health ${health.tone}`} title={health.title || health.text}>
-          {health.text}
+        <span title={health.title || health.text}>
+          <StatePill state={state} />
         </span>
+        {/* The line under the pill only when it says more than the pill does:
+            a warning, or what a running campaign is doing right now. */}
+        {health.tone || state === 'run' ? (
+          <span className={`cx-health ${health.tone}`} title={health.title || health.text}>
+            {health.text}
+          </span>
+        ) : null}
         {offerFix ? (
           /* The row opens the campaign on a click; this button must not. */
           <span className="cx-cl-fixwrap" onClick={(event) => event.stopPropagation()}>
@@ -1064,7 +1078,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       {!embedded ? (
         <PageHead
           title="Campaigns"
-          desc={`${access.isOwner ? 'Every campaign in the company.' : 'Campaigns run by the teams you supervise.'} Open one to watch it live.`}
           actions={
             <>
               <Btn icon={Users} onClick={() => navigate('/campaign/leads')}>
