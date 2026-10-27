@@ -377,10 +377,6 @@
 /* Campaigns list, matched to the rest of the site: plain-sans figures, the
    site search bar and segmented toggle, and a Team column that truncates so
    the Actions column always fits inside the card. */
-.cx.cx-cl .cx-ph h1 {
-  font-size: 24px;
-  font-weight: 700;
-}
 .cx.cx-cl .cx-kpi .v {
   font-family: inherit;
   font-size: 24px;
