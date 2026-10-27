@@ -152,11 +152,24 @@ const NewMessageDialog = ({
           searchRef.current?.focus();
         }}
       >
-        <DialogTitle className="sr-only">New message</DialogTitle>
+        {/* Header: a visible title and a way out. */}
+        <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5 dark:border-gray-700">
+          <DialogTitle className="text-[15px] font-semibold text-gray-900 dark:text-gray-100">
+            New message
+          </DialogTitle>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => onOpenChange(false)}
+            className="flex size-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
 
         {/* To */}
-        <div className="relative flex items-center gap-3 border-b border-gray-200 px-5 py-3 dark:border-gray-700">
-          <span className="w-8 text-sm text-gray-500">To:</span>
+        <div className="relative flex min-h-[52px] items-center gap-3 border-b border-gray-200 px-5 py-2.5 dark:border-gray-700">
+          <span className="w-9 shrink-0 text-sm font-medium text-gray-500">To</span>
           {contact ? (
             <span className="inline-flex items-center gap-2 rounded-lg bg-gray-100 px-2.5 py-1 text-sm text-gray-800 dark:bg-gray-700 dark:text-gray-100">
               {contact.name}
@@ -184,12 +197,12 @@ const NewMessageDialog = ({
                 setSearch(e.target.value);
                 setContactOpen(e.target.value.trim().length >= 2);
               }}
-              placeholder="Enter at least 2 characters to search by name, email, or phone number"
+              placeholder="Search a name, email or phone number"
               className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none dark:text-gray-100"
             />
           )}
           {!contact && contactOpen && debouncedSearch.length >= 2 && (
-            <div className="absolute top-full right-3 left-14 z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+            <div className="absolute top-full right-3 left-[68px] z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
               {contactsQuery.isFetching ? (
                 <p className="flex items-center gap-2 px-3 py-2 text-sm text-gray-500">
                   <Loader2 className="size-3.5 animate-spin" /> Searching...
@@ -218,15 +231,15 @@ const NewMessageDialog = ({
         </div>
 
         {/* Via */}
-        <div className="relative flex items-center gap-3 border-b border-gray-200 px-5 py-3 dark:border-gray-700">
-          <span className="w-8 text-sm text-gray-500">Via:</span>
+        <div className="relative flex min-h-[52px] items-center gap-3 border-b border-gray-200 px-5 py-2.5 dark:border-gray-700">
+          <span className="w-9 shrink-0 text-sm font-medium text-gray-500">Via</span>
           <button
             type="button"
             disabled={!contact}
             onClick={() => setInboxOpen((v) => !v)}
             className={cn(
-              'flex min-w-0 flex-1 items-center gap-2 text-left text-sm',
-              contact ? 'cursor-pointer' : 'cursor-not-allowed text-gray-300',
+              'flex min-w-0 flex-1 items-center gap-2 bg-transparent text-left text-sm disabled:bg-transparent',
+              contact ? 'cursor-pointer' : 'cursor-not-allowed',
             )}
           >
             {inbox ? (
@@ -251,7 +264,7 @@ const NewMessageDialog = ({
             {contact && contactable.length > 0 && <ChevronDown className="ml-auto size-4 shrink-0 text-gray-400" />}
           </button>
           {inboxOpen && contact && contactable.length > 0 && (
-            <div className="absolute top-full right-3 left-14 z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+            <div className="absolute top-full right-3 left-[68px] z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
               {contactable.map((opt) => {
                 const meta = CHANNEL_META[resolveConversationChannel(opt.channel_type, opt.medium ?? undefined)];
                 return (
@@ -293,7 +306,7 @@ const NewMessageDialog = ({
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-2 border-t border-gray-200 px-5 py-3 dark:border-gray-700">
+        <div className="flex items-center justify-end gap-2 border-t border-gray-200 bg-gray-50/60 px-5 py-3 dark:border-gray-700 dark:bg-transparent">
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={sendMutation.isPending}>
             Discard
           </Button>
