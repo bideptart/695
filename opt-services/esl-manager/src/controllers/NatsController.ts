@@ -223,6 +223,18 @@ export class NatsController {
         // console.log("subscription closed");
       })();
 
+      /* MCM_LIVE_SNAPSHOT_V1:B - callcenter.live.snapshot {domain} -> that company's calls in progress */
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        require("./mcm-live-snapshot.cjs").register({
+          nc,
+          codec: jc,
+          source: () => CallController.mcmLiveSnapshotSource(),
+        });
+      } catch (err) {
+        console.warn("[MCM_LIVE_SNAPSHOT_V1] snapshot responder not registered:", err?.message || err);
+      } /* MCM_LIVE_SNAPSHOT_V1:B_END */
+
       const transcript = nc.subscribe("transcript.request");
       (async () => {
         for await (const m of transcript) {

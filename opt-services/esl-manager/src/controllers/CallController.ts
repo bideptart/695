@@ -237,6 +237,17 @@ async function __nextParkSlot(lot: string): Promise<string> {
 }
 
 export class CallController {
+  /* MCM_LIVE_SNAPSHOT_V1:C - read-only view of the calls esl-manager tracks, for the
+     callcenter.live.snapshot responder (controllers/mcm-live-snapshot.cjs). */
+  public static mcmLiveSnapshotSource() {
+    return {
+      tracked: aLegMap,
+      build: __buildTrackedCallPayload,
+      getState: () => store.getState() as any,
+      esl: () => ESLController,
+    };
+  } /* MCM_LIVE_SNAPSHOT_V1:C_END */
+
   public static testing() {
     __saveTranscriptFile("epoupmkuracm65pfmi79");
   }
@@ -253,6 +264,12 @@ export class CallController {
   }
 
   public static async eslEvent(event) {
+    /* MCM_PARK_RECEIVED_V1:E - MCM_MERGE_QUEUE_LEG_V1:E: note each channel's own SIP Call-ID and domains */
+    try {
+      mcmQueueLeg.note(event);
+    } catch (_mq) {
+      /* never in the way of the event */
+    } /* MCM_PARK_RECEIVED_V1:E_END */
     console.log("CallController ~ eslEvent ~ event.type:", event.type);
     switch (event.type) {
       case "CHANNEL_CREATE":
@@ -558,7 +575,9 @@ export class CallController {
   public static async parkCall(data) {
     const owner = __normalizeUser(data?.conferenceOwner || data?.owner || "");
     const sipCallId = String(data?.sipCallId || data?.callerSipCallId || "").trim();
-    const leg = __resolveLocalLegBySipCallId(sipCallId, owner);
+    const leg =
+      __resolveLocalLegBySipCallId(sipCallId, owner) ||
+      (await __mcmParkReceivedLeg(data, sipCallId, owner)); /* MCM_PARK_RECEIVED_V1:A */
     const bridgeCalls = ((store.getState() as any).bridgeCalls || []) as any[];
     const record = bridgeCalls.find((call) =>
       [call?.sipCallId, call?.xCid, call?.callerUniqueId, call?.calledUniqueId]
@@ -660,7 +679,9 @@ export class CallController {
     const safe = (value: string) => String(value || "").replace(/[;,'"\\\n\r]/g, " ").trim().slice(0, 64);
     const agentPlacedIt = (await getvar(leg, "direction")) === "inbound";
     const callerNumber = safe(
-      agentPlacedIt ? await getvar(leg, "destination_number") : await getvar(partner, "caller_id_number"),
+      agentPlacedIt
+        ? await getvar(leg, "destination_number")
+        : /* MCM_PARK_RECEIVED_V1:B */ (await getvar(leg, "sip_from_user")) || (await getvar(partner, "caller_id_number")),
     );
     const callerName = safe(
       agentPlacedIt ? await getvar(leg, "callee_id_name") : await getvar(partner, "caller_id_name"),
@@ -858,6 +879,57 @@ const __resolveLocalLegBySipCallId = (sipCallId: string, owner: string): string 
   }
   return "";
 };
+
+/* MCM_PARK_RECEIVED_V1:L - what Park on a RECEIVED call stands on (src port, 24 Oct 2026;
+   lib/index.js has had it since 7 / 20 / 23 Oct).
+   MCM_MERGE_INCOMING_V1: the leg of a bridge in the asker's domain whose own
+   sip_call_id is the one the browser reported (asks the switch). */
+const mcmMergeOwnLegs = new Set<string>();
+const mcmLegBySipCallId = async (sipCallId: string, requesterDomain: string): Promise<string> => {
+  const wanted = String(sipCallId || "").trim();
+  if (!wanted) return "";
+  const domain = String(requesterDomain || "").trim().toLowerCase();
+  try {
+    for (const call of ((store.getState() as any).bridgeCalls || []) as any[]) {
+      if (domain && String(call?.domain || "").trim().toLowerCase() !== domain) continue;
+      for (const uuid of [call?.callerUniqueId, call?.calledUniqueId]) {
+        if (!uuid) continue;
+        const own = String((await ESLController.api("uuid_getvar", `${uuid} sip_call_id`)) || "").trim();
+        if (own === wanted) {
+          console.log(`[merge-incoming] SIP Call-ID ${wanted} is leg ${uuid}`);
+          mcmMergeOwnLegs.add(uuid);
+          setTimeout(() => mcmMergeOwnLegs.delete(uuid), 60000);
+          return uuid;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[merge-incoming] lookup failed", err);
+  }
+  return "";
+};
+/* MCM_MERGE_QUEUE_LEG_V1: the leg index (controllers/mcm-merge-queue-leg.cjs). */
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const mcmQueueLeg = require("./mcm-merge-queue-leg.cjs")({
+  T: __resolveLocalLegBySipCallId,
+  legacy: mcmLegBySipCallId,
+  own: mcmMergeOwnLegs,
+  getState: () => store.getState() as any,
+  esl: () => ESLController,
+});
+/* MCM_PARK_RECEIVED_V1:A helper - the browser's own leg of a call the switch rang it with. */
+const __mcmParkReceivedLeg = async (data, sipCallId: string, owner: string): Promise<string> => {
+  const domain = String(data?.domain || "").trim();
+  if (!sipCallId || !domain) return "";
+  try {
+    const leg = await mcmQueueLeg.resolve(sipCallId, owner, domain);
+    console.log(`[park-received] SIP Call-ID ${sipCallId} is leg ${leg || "none"} domain=${domain} owner=${owner}`);
+    return leg || "";
+  } catch (err) {
+    console.warn("[park-received] lookup failed", err);
+    return "";
+  }
+}; /* MCM_PARK_RECEIVED_V1:L_END */
 
 // MCM_CONF_MEMBER_CONTROL:member-merge
 // Who asked, from the login token: socket-api stamps requester_extension and

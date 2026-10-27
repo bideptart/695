@@ -1,7 +1,7 @@
 {
-  "after": "8a8a53d1806c1a8627df6c6a16721bd43f864bc8",
+  "after": "1b665ae21e3ece0e84e4492e32905bf292e17753",
   "base_ref": "refs/heads/develop",
-  "before": "47ea3be4441345e000295feeb99943675ee33eb3",
+  "before": "bf29d948fdbe76db5a30374e2784b18f6abb8732",
   "commits": [
     {
       "author": {
@@ -13,30 +13,14 @@
         "name": "Codex Recovery"
       },
       "distinct": false,
-      "id": "ccc0a4e399875f1b2ebf10906da3a36fad9bd8b4",
-      "message": "Analytics: carried-over breaks, measured adherence on Day, the real time-zone rule\n\n- A break that began on an earlier day is drawn from the day's start, listed\n  with its date (\"23 Oct, 12:52\") and counted on the day it began; only its\n  minutes inside the shown day/range are added (the agent-day summary's own\n  rule) - person Today and Workforce, Workforce > Breaks, the Overview card,\n  the dashboard widgets and Agent performance > Day (\"began on an earlier\n  day\" instead of \"x0\").\n- Agent performance > Day (and the Agent Status Summary rows) show the\n  adherence campaign-api measures against a published schedule, \"No schedule\"\n  otherwise; the Day request sends the activity-code categories as Workforce\n  does; the notes no longer say campaign calls only / no schedules.\n- Targets & settings: call, queue, message and Captain reports count in the\n  browser's zone (sent as tz, honoured by tenant-api); Workforce and Agent\n  performance > Day and Breaks count in the company's zone.\n- e2e/62-analytics-fix-r3.spec.ts, unit tests for the rows and break figures.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
-      "timestamp": "2026-10-27T05:52:21Z",
-      "tree_id": "4083d0d74c554f89c910ee0d093a1bb5246ea77f",
-      "url": "https://github.com/bideptart/695/commit/ccc0a4e399875f1b2ebf10906da3a36fad9bd8b4"
-    },
-    {
-      "author": {
-        "email": "codex-recovery@mycountrymobile.com",
-        "name": "Codex Recovery"
-      },
-      "committer": {
-        "email": "codex-recovery@mycountrymobile.com",
-        "name": "Codex Recovery"
-      },
-      "distinct": false,
-      "id": "8a8a53d1806c1a8627df6c6a16721bd43f864bc8",
-      "message": "Analytics filter bar: a whole custom date range fits in its field\n\nThe filter bar caps its inputs at 200 px; \"2026-10-18 - 2026-10-24\" needs about 210 px and was\ncut to \"2026-10-23 - 2026-10\" at 1366x768. The date-range input may take 15rem. e2e: the picker\nvalue fits (scrollWidth <= clientWidth) at 1366x768 and 1365x615.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
-      "timestamp": "2026-10-27T05:52:21Z",
-      "tree_id": "1a7a3ea12188214fd5018d1edc9d829449ba282a",
-      "url": "https://github.com/bideptart/695/commit/8a8a53d1806c1a8627df6c6a16721bd43f864bc8"
+      "id": "1b665ae21e3ece0e84e4492e32905bf292e17753",
+      "message": "Person › Queues: the share cell of a removed queue says \"Not counted\" next to answered calls (AN-PT-6)\n\nThe tile was fixed in bf29d948f; the By queue table's \"Share of the queue\" cell still said\n\"No calls\" beside Answered 7 for a queue with no totals.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-27T07:42:11Z",
+      "tree_id": "6db236b649374b6b9c1fa04955a3ef7c11f20d13",
+      "url": "https://github.com/bideptart/695/commit/1b665ae21e3ece0e84e4492e32905bf292e17753"
     }
   ],
-  "compare": "https://github.com/bideptart/695/compare/47ea3be44413...8a8a53d1806c",
+  "compare": "https://github.com/bideptart/695/compare/bf29d948fdbe...1b665ae21e3e",
   "created": false,
   "deleted": false,
   "forced": false,
@@ -50,11 +34,11 @@
       "name": "Codex Recovery"
     },
     "distinct": false,
-    "id": "8a8a53d1806c1a8627df6c6a16721bd43f864bc8",
-    "message": "Analytics filter bar: a whole custom date range fits in its field\n\nThe filter bar caps its inputs at 200 px; \"2026-10-18 - 2026-10-24\" needs about 210 px and was\ncut to \"2026-10-23 - 2026-10\" at 1366x768. The date-range input may take 15rem. e2e: the picker\nvalue fits (scrollWidth <= clientWidth) at 1366x768 and 1365x615.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
-    "timestamp": "2026-10-27T05:52:21Z",
-    "tree_id": "1a7a3ea12188214fd5018d1edc9d829449ba282a",
-    "url": "https://github.com/bideptart/695/commit/8a8a53d1806c1a8627df6c6a16721bd43f864bc8"
+    "id": "1b665ae21e3ece0e84e4492e32905bf292e17753",
+    "message": "Person › Queues: the share cell of a removed queue says \"Not counted\" next to answered calls (AN-PT-6)\n\nThe tile was fixed in bf29d948f; the By queue table's \"Share of the queue\" cell still said\n\"No calls\" beside Answered 7 for a queue with no totals.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+    "timestamp": "2026-10-27T07:42:11Z",
+    "tree_id": "6db236b649374b6b9c1fa04955a3ef7c11f20d13",
+    "url": "https://github.com/bideptart/695/commit/1b665ae21e3ece0e84e4492e32905bf292e17753"
   },
   "pusher": {
     "email": "bideptartment8976@gmail.com",
@@ -146,9 +130,9 @@
     "private": true,
     "pull_request_creation_policy": "all",
     "pulls_url": "https://api.github.com/repos/bideptart/695/pulls{/number}",
-    "pushed_at": 1793080342,
+    "pushed_at": 1793086932,
     "releases_url": "https://api.github.com/repos/bideptart/695/releases{/id}",
-    "size": 463068,
+    "size": 463438,
     "ssh_url": "git@github.com:bideptart/695.git",
     "stargazers": 0,
     "stargazers_count": 0,
