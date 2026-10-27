@@ -619,6 +619,9 @@ test('Queues: a call answered in a removed queue with no goal - not a link, no 0
   const gone = q.locator('tbody tr', { hasText: 'Inbound - testing' });
   await expect(gone).toContainText('(removed)');
   await expect(gone.getByRole('link')).toHaveCount(0);
+  /* Its share cell, like the tile: answered calls in a queue with no totals are not counted, not "No calls". */
+  const answeredCell = (await gone.locator('td').nth(1).textContent())?.trim();
+  await expect(gone.locator('td').nth(2)).toHaveText(answeredCell === '0' ? 'No calls' : 'Not counted');
   await expect(tile(page, 'Answered within goal').locator('.ab-kv')).toHaveText('No goal set');
   await expect(tile(page, 'Share of queue calls').locator('.ab-kv')).not.toHaveText('No queue calls');
 });

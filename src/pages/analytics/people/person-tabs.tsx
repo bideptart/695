@@ -846,7 +846,7 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
                       {r.target != null ? <small className="ab-muted" style={{ display: 'block' }}>goal: answered in {r.target} s</small> : null}
                     </td>
                     <td className="n">{fmtN(answeredOf(r))}</td>
-                    <td className="n">{r.queueAnswered ? fmtP(pct(answeredOf(r), r.queueAnswered)) : <span className="ab-muted ab-small">{caps.has('queue-series') ? 'No calls' : 'Not counted'}</span>}</td>
+                    <td className="n">{r.queueAnswered ? fmtP(pct(answeredOf(r), r.queueAnswered)) : <span className="ab-muted ab-small">{answeredOf(r) > 0 || !caps.has('queue-series') ? 'Not counted' : 'No calls'}</span>}</td>
                     <td className="n">{r.aht == null ? <span className="ab-muted ab-small">No calls</span> : mmss(r.aht)}</td>
                     <td className="n">{r.wait == null ? <span className="ab-muted ab-small">Not measured</span> : mmss(r.wait)}</td>
                     <td>{r.withinPct == null ? <span className="ab-muted ab-small">{r.target == null ? 'No goal set' : 'No calls'}</span> : <Meter value={r.withinPct} />}</td>
