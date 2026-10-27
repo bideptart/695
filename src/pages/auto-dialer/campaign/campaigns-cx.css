@@ -373,3 +373,96 @@
 .cx.cx-cl .cx-cl-team {
   font-weight: 600;
 }
+
+/* Campaigns list, matched to the rest of the site: plain-sans figures, the
+   site search bar and segmented toggle, and a Team column that truncates so
+   the Actions column always fits inside the card. */
+.cx.cx-cl .cx-ph h1 {
+  font-size: 24px;
+  font-weight: 700;
+}
+.cx.cx-cl .cx-kpi .v {
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.cx.cx-cl .cx-kpi .v.sm {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 32px;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-num,
+.cx.cx-cl .cx-cl-zero,
+.cx.cx-cl .cx-cl-tbl .cx-cl-lnk.cx-num {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.cx.cx-cl .cx-sbox {
+  height: 42px;
+  min-width: 280px;
+  gap: 9px;
+  padding: 0 13px;
+  border: 1px solid #dce8ff;
+  border-radius: 10px;
+  background: var(--cx-surface);
+  font-size: 13.5px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.cx.cx-cl .cx-sbox svg {
+  width: 16px;
+  height: 16px;
+}
+.cx.cx-cl .cx-sbox:focus-within {
+  border-color: var(--cx-accent);
+  box-shadow: 0 0 0 3px var(--cx-accent-bg);
+}
+.cx.cx-cl .cx-sbox input:focus-visible {
+  outline: 0;
+}
+.cx.cx-cl .cx-seg {
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: #eff4ff;
+}
+.dark .cx.cx-cl .cx-seg {
+  background: #142039;
+}
+.cx.cx-cl .cx-seg button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: #6b7891;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.cx.cx-cl .cx-seg button:hover {
+  color: #0d1526;
+}
+.cx.cx-cl .cx-seg button[aria-pressed='true'] {
+  background: #fff;
+  color: #0d1526;
+  box-shadow: 0 1px 3px rgba(37, 76, 150, 0.06);
+}
+.dark .cx.cx-cl .cx-seg button[aria-pressed='true'] {
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+}
+.cx.cx-cl .cx-seg button .n {
+  font-family: inherit;
+}
+.cx.cx-cl .cx-cl-team > div {
+  min-width: 0;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

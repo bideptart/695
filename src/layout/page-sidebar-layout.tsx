@@ -12,6 +12,7 @@ const PageSidebarLayout = ({
   fullHeightOnMobile = false,
   fillWidth = false,
   showCollapseButton = true,
+  hideTitle = false,
 }: {
   title?: string;
   headerCustomClass?: string;
@@ -24,6 +25,8 @@ const PageSidebarLayout = ({
   fillWidth?: boolean;
   // The chat nav supplies its own collapse control.
   showCollapseButton?: boolean;
+  // Keep the title for the layout's sizing rules but don't draw the header.
+  hideTitle?: boolean;
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -98,7 +101,7 @@ const PageSidebarLayout = ({
       )}
 
       <div className={cn('flex flex-col', fullHeightOnMobile ? 'h-full' : 'h-auto sm:h-full')}>
-        {(title || action) && (
+        {!hideTitle && (title || action) && (
           <div
             className={cn(
               'flex items-center justify-between p-3 transition-opacity duration-300 border-b border-gray-200 min-h-[65px]',

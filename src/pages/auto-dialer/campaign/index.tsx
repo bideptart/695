@@ -1063,7 +1063,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     <CxPage className="cx-cl">
       {!embedded ? (
         <PageHead
-          eyebrow="Campaign · outbound and inbound"
           title="Campaigns"
           desc={`${access.isOwner ? 'Every campaign in the company.' : 'Campaigns run by the teams you supervise.'} Open one to watch it live.`}
           actions={
