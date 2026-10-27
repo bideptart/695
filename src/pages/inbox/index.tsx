@@ -809,11 +809,9 @@ const InnerSidebarInbox = (props: any) => {
       className="mcm-col h-full w-full min-h-0 gap-0"
     >
       <div className="mcm-col-head">
+        {/* No title row: the SMS / Fax switch leads, with New beside it. */}
         <div className="mcm-col-title">
-          <h2>Inbox</h2>
-          {headerAction}
-        </div>
-        <TabsList className="mcm-seg" style={{ width: '100%' }}>
+        <TabsList className="mcm-seg" style={{ flex: 1, minWidth: 0 }}>
           {messagesAccess?.send_message || messagesAccess?.send_mms ? (
             <TabsTrigger value="messages">
               <MessageSquareText className="size-3.5" />
@@ -832,6 +830,8 @@ const InnerSidebarInbox = (props: any) => {
             </TabsTrigger>
           )}
         </TabsList>
+          {headerAction}
+        </div>
 
         <div className="flex flex-col gap-1">
           <span className="mcm-eyebrow">{type === 'fax' ? 'Fax number' : 'Your number'}</span>
