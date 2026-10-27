@@ -158,16 +158,22 @@
   letter-spacing: -0.015em;
   color: var(--ac-ink);
 }
+/* No title row above the controls any more, so they take the top padding. */
 .ac-polish .ac-sidebar__controls {
-  padding: 0 16px 14px;
+  padding: 14px 16px 14px;
   border-bottom: 1px solid var(--ac-line);
 }
 
+/* The site's segmented toggle (Phone › History, Chat): light track, the
+   open tab white with dark text. */
 .ac-polish .ac-tabs {
-  height: 40px;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--ac-surface-3);
+  height: 38px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #eff4ff;
+}
+.dark .ac-polish .ac-tabs {
+  background: #142039;
 }
 /* Size each tab to its label and count, so a long label never spills.
    Four labels plus counts share ~330px, hence the tight metrics. */
@@ -179,10 +185,10 @@
   flex: 1 1 auto;
   height: 100%;
   padding: 0 4px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--ac-ink-3);
-  font-size: 11.5px;
+  color: #6b7891;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
   box-shadow: none;
@@ -192,16 +198,19 @@
     box-shadow 0.15s ease;
 }
 .ac-polish .ac-tab:hover {
-  background: rgba(255, 255, 255, 0.6);
-  color: var(--ac-ink-2);
+  background: transparent;
+  color: #0d1526;
 }
 .ac-polish .ac-tab.is-active,
 .ac-polish .ac-tab.is-active:hover {
+  background: #fff;
+  color: #0d1526;
+  box-shadow: 0 1px 3px rgba(37, 76, 150, 0.06);
+}
+.dark .ac-polish .ac-tab.is-active,
+.dark .ac-polish .ac-tab.is-active:hover {
   background: var(--ac-surface);
   color: var(--ac-ink);
-  box-shadow:
-    0 1px 2px rgba(13, 21, 38, 0.08),
-    0 2px 6px -2px rgba(13, 21, 38, 0.08);
 }
 .ac-polish .ac-tab:focus-visible {
   outline-offset: 0;
@@ -246,21 +255,26 @@
 .ac-polish .ac-search__row {
   margin-top: 10px;
 }
+/* Same bar as the Phone page's searches: white, the light-blue hairline,
+   42px tall, 13.5px type. */
 .ac-polish .ac-search .ac-search__input {
-  height: 36px;
-  min-height: 36px;
-  padding-left: 36px;
+  height: 42px;
+  min-height: 42px;
+  padding-left: 40px;
   padding-right: 12px;
-  border: 1px solid var(--ac-line);
+  border: 1px solid #dce8ff;
   border-radius: 10px;
-  background: var(--ac-surface-2);
+  background: var(--ac-surface);
   color: var(--ac-ink);
-  font-size: 13px;
+  font-size: 13.5px;
   box-shadow: none;
   transition:
     border-color 0.15s ease,
     background-color 0.15s ease,
     box-shadow 0.15s ease;
+}
+.dark .ac-polish .ac-search .ac-search__input {
+  border-color: var(--ac-line);
 }
 .ac-polish .ac-search .ac-search__input::placeholder {
   color: var(--ac-ink-4);

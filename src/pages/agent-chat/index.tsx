@@ -800,12 +800,6 @@ const SidebarContent = ({
 
   return (
     <div className="ac-sidebar w-full h-full bg-white">
-      <div className="ac-sidebar__head min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200">
-        <div className="ac-sidebar__title text-xl font-semibold w-full min-w-0 truncate text-gray-900">
-          Web Chat Manager
-        </div>
-      </div>
-
       <div className="ac-sidebar__controls px-4 pt-4 pb-5 border-b border-border bg-white">
         <div className="ac-tabs h-12 rounded-[14px] bg-muted p-[5px]">
           <div className="ac-tabs__grid grid h-full grid-cols-[1.5fr_1fr_1fr_1.15fr] gap-1.5">
