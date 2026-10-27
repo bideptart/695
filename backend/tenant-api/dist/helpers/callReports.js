@@ -126,6 +126,16 @@
  *   lead did not call us. A row with a person on `extension` (an internal
  *   call to a colleague's voicemail) is not touched.
  *   capabilities + "calls-campaign-voicemail".
+ *
+ * MCM_TENANT_CAMPAIGN_VM_V2 (27 Oct 2026, owner decision 27 Oct): "no person
+ *   on `extension`" also reads a phone number stored there - digits (a leading
+ *   + allowed), 7 or more; a person's extension is 3 to 6 digits, and a device
+ *   id such as 1000_web has letters, so an internal voicemail is not touched.
+ *   Rows today: Sushil Company 2634 (the caller's number in `extension`) and
+ *   2709 / 2755 / 2762 (a conference leg, 0000000000), voicemails left for
+ *   1000 and 7242 that were read as outgoing calls nobody made. Transfer legs
+ *   (context 'xfer') stay out of these reports as before.
+ *   capabilities + "calls-campaign-voicemail-number-ext".
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -153,6 +163,7 @@ exports.CAPABILITIES = {
     "calls-quality-good-at-line": true, /*MCM_TENANT_MOS_GOOD_AT_V1*/
     "calls-person-voicemail": true, /*MCM_TENANT_REPORTS_V5_1*/
     "calls-campaign-voicemail": true, /*MCM_TENANT_CAMPAIGN_VM_V1*/
+    "calls-campaign-voicemail-number-ext": true, /*MCM_TENANT_CAMPAIGN_VM_V2*/
 };
 exports.OUTCOME_LABEL = {
     answered: "Answered",
@@ -278,7 +289,8 @@ const extensionsOfUsers = async (companyUuid, userUuids) => {
     return rows.map((r) => String(r.extension));
 };
 /*MCM_TENANT_CAMPAIGN_VM_V1 a voicemail no person placed (see the header), over the first leg f */
-const CAMPAIGN_VM_SQL = "(f.direction = 'Outbound' AND COALESCE(f.is_voicemail, 0) = 1 AND COALESCE(f.extension, '') = '' AND COALESCE(f.vm_target_extension, '') <> '')";
+/*MCM_TENANT_CAMPAIGN_VM_V2 no person: `extension` empty, or a phone number (7+ digits) on a leg that is not a transfer leg */
+const CAMPAIGN_VM_SQL = "(f.direction = 'Outbound' AND COALESCE(f.is_voicemail, 0) = 1 AND (COALESCE(f.extension, '') = '' OR (CHAR_LENGTH(f.extension) >= 7 AND f.extension REGEXP '^[+]{0,1}[0-9]{7,}' AND f.extension NOT REGEXP '[^0-9+]' AND COALESCE(f.context, '') <> 'xfer')) AND COALESCE(f.vm_target_extension, '') <> '')";
 /**
  * The calls of a report, one row per call, as three CTEs: g (legs grouped by
  * call), c (with the first leg's fields) and k (with the outcome). `where` is

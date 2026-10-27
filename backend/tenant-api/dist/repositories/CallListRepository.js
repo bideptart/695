@@ -14,7 +14,10 @@ const CallHistoryOld_1 = require("../models/CallHistoryOld");
   dialler handed to a queue) - that ended in a person's voicemail (is_voicemail 1, vm_target_extension set) is that
   person's VOICEMAIL, not an outgoing call. Over one call_history row: such a row is labelled Inbound, is listed under
   Received / Voicemail and never under Made, and the agents report counts it incoming, not outgoing. */
-const CAMPAIGN_VM_ROW_SQL = "(direction = 'Outbound' AND COALESCE(is_voicemail, 0) = 1 AND COALESCE(extension, '') = '' AND COALESCE(vm_target_extension, '') <> '')";
+/*MCM_TENANT_CAMPAIGN_VM_LIST_V2 (27 Oct 2026, the call-list half of MCM_TENANT_CAMPAIGN_VM_V2 in helpers/callReports.js):
+  no person on `extension` = empty, or a phone number (digits, a leading + allowed, 7 or more; a person's extension
+  is 3 to 6 digits, a device id such as 1000_web has letters) on a row that is not a transfer leg (context 'xfer'). */
+const CAMPAIGN_VM_ROW_SQL = "(direction = 'Outbound' AND COALESCE(is_voicemail, 0) = 1 AND (COALESCE(extension, '') = '' OR (CHAR_LENGTH(extension) >= 7 AND extension REGEXP '^[+]{0,1}[0-9]{7,}' AND extension NOT REGEXP '[^0-9+]' AND COALESCE(context, '') <> 'xfer')) AND COALESCE(vm_target_extension, '') <> '')";
 const sequelize_1 = require("sequelize");
 const HttpException_1 = require("../exceptions/HttpException");
 const NotificationApiService_1 = require("../services/NotificationApiService");

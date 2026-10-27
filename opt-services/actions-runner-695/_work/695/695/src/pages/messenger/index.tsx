@@ -1655,52 +1655,13 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
                    below, which stays exactly as it was for the real
                    whatsapp/website/instagram/... deep links. */
                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-white dark:bg-card p-6 text-center">
-                  {/* Two chat bubbles on a soft halo. Drawn in currentColor
-                      (text-primary) so it follows the tenant's brand colour;
-                      the reply bubble switches to grey-800 in dark mode. */}
-                  <svg
-                    className="mb-5 h-[132px] w-[168px] text-primary"
-                    viewBox="0 0 168 132"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <defs>
-                      <filter id="mx-empty-shadow" x="-30%" y="-30%" width="160%" height="170%">
-                        <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#1e3a8a" floodOpacity="0.14" />
-                      </filter>
-                    </defs>
-                    <circle cx="84" cy="66" r="62" fill="currentColor" opacity="0.05" />
-                    <circle cx="84" cy="66" r="44" fill="currentColor" opacity="0.07" />
-                    {/* Message, with three lines of text and a tail. */}
-                    <g filter="url(#mx-empty-shadow)">
-                      <path
-                        d="M48 30h48a14 14 0 0 1 14 14v22a14 14 0 0 1-14 14H64l-12 10v-10h-4a14 14 0 0 1-14-14V44a14 14 0 0 1 14-14Z"
-                        fill="currentColor"
-                      />
-                    </g>
-                    <rect x="48" y="44" width="40" height="5" rx="2.5" fill="#fff" opacity="0.95" />
-                    <rect x="48" y="54" width="48" height="5" rx="2.5" fill="#fff" opacity="0.7" />
-                    <rect x="48" y="64" width="28" height="5" rx="2.5" fill="#fff" opacity="0.5" />
-                    {/* Reply being typed. */}
-                    <g filter="url(#mx-empty-shadow)">
-                      <path
-                        className="fill-white dark:fill-gray-800"
-                        d="M94 66h38a12 12 0 0 1 12 12v12a12 12 0 0 1-12 12h-2v9l-11-9H94a12 12 0 0 1-12-12V78a12 12 0 0 1 12-12Z"
-                      />
-                    </g>
-                    <circle cx="101" cy="84" r="3.2" fill="currentColor" opacity="0.35" />
-                    <circle cx="113" cy="84" r="3.2" fill="currentColor" opacity="0.55" />
-                    <circle cx="125" cy="84" r="3.2" fill="currentColor" opacity="0.8" />
-                    {/* Sparkles and specks. */}
-                    <path d="M138 18c1.2 5 3 6.8 8 8-5 1.2-6.8 3-8 8-1.2-5-3-6.8-8-8 5-1.2 6.8-3 8-8Z" fill="currentColor" opacity="0.75" />
-                    <path d="M30 22c.7 2.9 1.8 4 4.6 4.6-2.8.7-3.9 1.8-4.6 4.6-.7-2.8-1.8-3.9-4.6-4.6 2.8-.6 3.9-1.7 4.6-4.6Z" fill="currentColor" opacity="0.45" />
-                    <circle cx="24" cy="92" r="2.5" fill="currentColor" opacity="0.3" />
-                    <circle cx="150" cy="56" r="2" fill="currentColor" opacity="0.3" />
-                  </svg>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-foreground">
+                  <span className="mb-2 flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <MessageSquareIcon className="size-5" />
+                  </span>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-foreground">
                     No conversation selected
                   </p>
-                  <p className="max-w-sm text-sm leading-relaxed text-gray-500 dark:text-muted-foreground">
+                  <p className="max-w-sm text-xs leading-relaxed text-gray-500 dark:text-muted-foreground">
                     Choose a conversation from the list to start messaging, or start a new one with
                     the + button.
                   </p>
