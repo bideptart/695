@@ -54,7 +54,7 @@
 }
 .mcm-video-area .mcm-rec-title {
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--mcm-ink);
@@ -556,7 +556,7 @@
 }
 .mcm-video-area .mcm-rec-empty > p:first-of-type {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--mcm-ink);
 }
 .mcm-video-area .mcm-rec-empty > p + p {
@@ -649,7 +649,7 @@
 .mcm-video-dialog--player .mcm-rec-player-head h5 {
   padding-right: 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--mcm-ink);
 }
@@ -950,7 +950,7 @@
 }
 .mcm-rec-details .mcm-rd-titlebar h5 {
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--mcm-ink);
 }
