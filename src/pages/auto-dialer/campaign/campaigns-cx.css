@@ -487,7 +487,7 @@
   }
   .cx.cx-cl .cx-cl-tbl .cx-cname b,
   .cx.cx-cl .cx-cl-meta {
-    max-width: 200px;
+    max-width: 250px;
   }
   .cx.cx-cl .cx-cl-team > svg {
     display: none;
@@ -531,11 +531,6 @@
 .cx.cx-cl .cx-kpi .v.sm {
   font-size: 15px;
   line-height: 30px;
-}
-.cx.cx-cl .cx-kpi .s {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .cx.cx-cl .cx-cl-tbl th {
   font-size: 12px;

@@ -1166,6 +1166,11 @@
     color: var(--ink-2, #4a5670) !important;
     opacity: 0.45 !important;
   }
+  /* ...except the borderless icon row on the Campaigns list. */
+  .cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib:disabled {
+    background-color: transparent !important;
+    border-color: transparent !important;
+  }
   .cx .cx-btn.primary:disabled {
     background-color: var(--accent, #2563eb) !important;
     border-color: var(--accent, #2563eb) !important;
