@@ -462,3 +462,53 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The five stat cards stay on one row while they fit, instead of a 3 + 2
+   grid with a hole in it. */
+.cx.cx-cl .cx-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+/* At laptop widths the table must still fit its card with every Actions
+   button showing: tighter cells, names and teams cut with an ellipsis. */
+@media (max-width: 1440px) {
+  .cx.cx-cl .cx-cl-tbl th,
+  .cx.cx-cl .cx-cl-tbl td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .cx.cx-cl .cx-cl-tbl th:first-child,
+  .cx.cx-cl .cx-cl-tbl td:first-child {
+    padding-left: 14px;
+  }
+  .cx.cx-cl .cx-cl-tbl th:last-child,
+  .cx.cx-cl .cx-cl-tbl td:last-child {
+    padding-right: 12px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-cname b,
+  .cx.cx-cl .cx-cl-tbl .cx-cname > span:not(.cx-cl-inmode) {
+    display: block;
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cx.cx-cl .cx-cl-team > svg {
+    display: none;
+  }
+  .cx.cx-cl .cx-cl-team > div {
+    max-width: 130px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-prog {
+    min-width: 84px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-health {
+    max-width: 130px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-acts {
+    gap: 2px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib {
+    width: 28px;
+    height: 28px;
+  }
+}
