@@ -589,3 +589,37 @@ test('dark mode: the Contact menu and the new tabs draw on the dark tokens and f
   }
   await shot(page, 'pd-15-dark-campaigns');
 });
+
+test('Queues: a call answered in a removed queue with no goal - not a link, no 0 % goal, no "No queue calls"', async ({ page }) => {
+  const sent: Sent = [];
+  await open(page, 'ADMIN', `${P}?tab=queues`, {
+    caps: ALL_ON,
+    captainCaps: { 'captain-copilot-person': true },
+    acks: ACKS(),
+    extra: async (p, w) => {
+      await everyday(p, w, sent);
+      await contract(p, w, sent);
+      /* Registered last, so it answers first: only one queue call, in a queue the company has since removed. */
+      await p.route(/\/api\/tenant\/report\/calls\/list/, (route) => {
+        const b = body(route);
+        if (b.direction === 'voicemail' || !(b.user_uuids || []).includes(OTHER_UUID)) return route.fallback();
+        const rows = [
+          {
+            id: 'call-gone', sipcall_id: 'call-gone', start: w.iso(300), end: w.iso(298), direction: 'in', outcome: 'answered',
+            from: { number: '+447700900111', name: null, extension: null }, to: { number: '+13155550100', name: null, extension: '1002' },
+            did: '+13155550100', route: { type: 'QUEUE', id: 'q-gone', name: 'Inbound - testing' }, agent: { extension: '1002', name: 'Grace Hopper' },
+            talk_seconds: 61, wait_seconds: 9, mos: null, charge: null, has_recording: false, legs: 1,
+          },
+        ];
+        return route.fulfill(ok({ page: b.page, limit: b.limit, total: rows.length, totals: { calls: rows.length }, rows }));
+      });
+    },
+  });
+  const q = page.getByTestId('person-queues');
+  const gone = q.locator('tbody tr', { hasText: 'Inbound - testing' });
+  await expect(gone).toContainText('(removed)');
+  await expect(gone.getByRole('link')).toHaveCount(0);
+  await expect(tile(page, 'Answered within goal').locator('.ab-kv')).toHaveText('No goal set');
+  await expect(tile(page, 'Share of queue calls').locator('.ab-kv')).not.toHaveText('No queue calls');
+});
+

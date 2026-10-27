@@ -708,13 +708,14 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
   })();
 
   const rows = useMemo(() => {
-    const byQueue = new Map<string, { id: string; name: string; target: number | null; answered: number; talk: number; waits: number[]; within: number; measured: number }>();
-    const ensure = (id: string, name: string, target: number | null) => {
+    /* live: still in the company's queue list (a removed queue keeps its calls but is no longer a page). */
+    const byQueue = new Map<string, { id: string; name: string; target: number | null; live: boolean; answered: number; talk: number; waits: number[]; within: number; measured: number }>();
+    const ensure = (id: string, name: string, target: number | null, live = false) => {
       const k = id || name;
-      if (!byQueue.has(k)) byQueue.set(k, { id, name, target, answered: 0, talk: 0, waits: [], within: 0, measured: 0 });
+      if (!byQueue.has(k)) byQueue.set(k, { id, name, target, live, answered: 0, talk: 0, waits: [], within: 0, measured: 0 });
       return byQueue.get(k)!;
     };
-    queues.forEach((q) => ensure(queueIdOf(q), String(q?.name || 'Queue'), serviceLevelTargetOf(q).seconds || null));
+    queues.forEach((q) => ensure(queueIdOf(q), String(q?.name || 'Queue'), serviceLevelTargetOf(q).seconds || null, true));
     calls.rows.forEach((r: any) => {
       if (String(r?.route?.type || '').toUpperCase() !== 'QUEUE') return;
       /* The exact list says the outcome; talk time alone counted calls the
@@ -732,8 +733,11 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
       if (r?.wait_seconds !== null && r?.wait_seconds !== undefined) {
         const w = Number(r.wait_seconds) || 0;
         e.waits.push(w);
-        e.measured += 1;
-        if (e.target != null && w <= e.target) e.within += 1;
+        /* "Within goal" is judged only against a queue that has a goal. */
+        if (e.target != null) {
+          e.measured += 1;
+          if (w <= e.target) e.within += 1;
+        }
       }
     });
     const totals = new Map<string, number>();
@@ -784,10 +788,15 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
           { label: 'Queue calls answered', value: calls.isPending ? 'Loading' : fmtN(total), sub: range.label.toLowerCase() },
           {
             label: 'Share of queue calls',
-            value: queueTotal ? fmtP(pct(total, queueTotal)) : caps.has('queue-series') ? 'No queue calls' : 'Not counted',
+            /* Calls answered in a queue that has no totals (e.g. a removed queue) are not "no queue calls". */
+            value: queueTotal ? fmtP(pct(total, queueTotal)) : total > 0 || !caps.has('queue-series') ? 'Not counted' : 'No queue calls',
             sub: 'of everything answered in these queues',
           },
-          { label: 'Answered within goal', value: measured ? fmtP(pct(within, measured)) : 'No calls', sub: 'their calls that waited less than the queue’s goal' },
+          {
+            label: 'Answered within goal',
+            value: measured ? fmtP(pct(within, measured)) : total > 0 ? 'No goal set' : 'No calls',
+            sub: 'their calls that waited less than the queue’s goal',
+          },
           ...(rings.on
             ? [
                 { label: 'Rings offered', icon: 'phone' as const, value: rings.isPending ? 'Loading' : fmtN(ringT.offered), sub: `${fmtN(ringT.answered)} answered` },
@@ -824,7 +833,16 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
                 {rows.map((r) => (
                   <tr key={r.id || r.name}>
                     <td>
-                      {r.id ? <Link to={`/analytics/contact-centre/queues/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link> : <b>{r.name}</b>}
+                      {r.id && r.live ? (
+                        <Link to={`/analytics/contact-centre/queues/${encodeURIComponent(r.id)}`}>
+                          <b>{r.name}</b>
+                        </Link>
+                      ) : (
+                        <b>
+                          {r.name}
+                          {r.live ? null : <small className="ab-muted" style={{ fontWeight: 400 }}> (removed)</small>}
+                        </b>
+                      )}
                       {r.target != null ? <small className="ab-muted" style={{ display: 'block' }}>goal: answered in {r.target} s</small> : null}
                     </td>
                     <td className="n">{fmtN(answeredOf(r))}</td>
