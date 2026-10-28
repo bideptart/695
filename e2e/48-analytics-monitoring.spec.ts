@@ -211,6 +211,20 @@ const endedNow = () => [
 ];
 
 const listBodies: Json[] = [];
+const agentBodies: Json[] = [];
+/* Today's figures per extension, as POST /api/tenant/report/agents answers (tenant-api reportAgents). */
+const day = (extension: string, total: number, incoming: number, incomingAnswered: number, outgoing: number, answered: number, talk: number) => ({
+  extension,
+  total_calls: total,
+  incoming_calls: incoming,
+  incoming_answered_calls: incomingAnswered,
+  outgoing_calls: outgoing,
+  answered_calls: answered,
+  time_on_calls_raw: talk,
+  time_on_calls_minutes: Math.floor(talk / 60),
+  time_on_calls_seconds: talk % 60,
+});
+const AGENT_DAY = [day('1001', 9, 6, 5, 3, 7, 1260), day('1002', 14, 12, 10, 2, 12, 2880), day('1003', 4, 0, 0, 4, 3, 300), day('1004', 3, 3, 0, 0, 0, 0)];
 
 const open = async (
   page: Page,
@@ -218,6 +232,7 @@ const open = async (
   { theme, moves = NO_TAKEOVER, board, caps, extra }: { theme?: 'light' | 'dark'; moves?: Record<string, boolean>; board?: Json[]; caps?: Record<string, boolean>; extra?: (page: Page) => Promise<void> } = {},
 ) => {
   listBodies.length = 0;
+  agentBodies.length = 0;
   NOW = Date.now();
   const ENDED = endedNow();
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -236,6 +251,10 @@ const open = async (
       contentType: 'application/json',
       body: JSON.stringify(envelope({ page: body.page, limit: body.limit, total: ENDED.length, totals: { calls: 5, in: 4, out: 1, internal: 0 }, rows: body.page === 1 ? ENDED : [] })),
     });
+  });
+  await page.route(/\/api\/tenant\/report\/agents$/, (route) => {
+    agentBodies.push((route.request().postDataJSON() || {}) as Json);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope({ rows: AGENT_DAY })) });
   });
   await page.route(/\/api\/tenant\/report\/history\//, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope({ rows: [], totalItems: 0 })) }),
@@ -395,6 +414,7 @@ test('plan without intercept and hang up: not offered on any tab', async ({ page
   await expect(page.getByRole('button', { name: /^Intercept/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Hang up/ })).toHaveCount(0);
   await page.getByRole('tab', { name: 'By agent' }).click();
+  await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Cards' }).click();
   await expect(page.getByTestId('mon-agent-cards').getByRole('button', { name: /Listen to Grace/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Intercept/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Hang up/ })).toHaveCount(0);
@@ -411,6 +431,8 @@ test('plan with intercept and hang up: offered, each named for what it does, on 
   await page.getByRole('tab', { name: 'By queue' }).click();
   await check(page.getByTestId('mon-members').locator('tr[data-member="1002"]'));
   await page.getByRole('tab', { name: 'By agent' }).click();
+  await check(page.getByTestId('mon-agent-report').locator('[data-person="1002"]'));
+  await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Cards' }).click();
   await check(page.getByTestId('mon-agent-cards').locator('[data-person="1002"]'));
 });
 
@@ -454,8 +476,8 @@ test('By queue: strip opens the queue; waiting callers, calls in progress, membe
   await expect(page.getByRole('combobox', { name: 'Queue or campaign' })).toHaveValue('camp:camp-1');
 });
 
-test('By agent: who is on what, presence for the rest, status chips, name to the person page', async ({ page }) => {
-  await open(page, `${M}?tab=agents`);
+test('By agent cards: who is on what, presence for the rest, status chips, name to the person page', async ({ page }) => {
+  await open(page, `${M}?tab=agents&view=cards`);
   const cards = page.getByTestId('mon-agent-cards');
   await expect(cards.locator('[data-person]')).toHaveCount(6);
   const grace = cards.locator('[data-person="1002"]');
@@ -474,6 +496,64 @@ test('By agent: who is on what, presence for the rest, status chips, name to the
   await shot(page, '48-monitor-by-agent');
   await grace.getByRole('link', { name: 'Grace Hopper' }).click();
   await expect(page).toHaveURL(new RegExp(`/analytics/people/${OTHER_UUID}$`));
+});
+
+test('By agent: the live agent report - floor tiles, status, call in progress and today per person', async ({ page }) => {
+  await open(page, `${M}?tab=agents`);
+  const kpi = (label: string) => page.getByTestId('mon-agent-kpis').locator('.ab-kpi', { has: page.locator('.ab-kl', { hasText: new RegExp(`^${label}$`) }) });
+  await expect(kpi('Signed in').locator('.ab-kv')).toHaveText('5 of 6');
+  await expect(kpi('On a call').locator('.ab-kv')).toHaveText('3');
+  await expect(kpi('Calls today').locator('.ab-kv')).toHaveText('30');
+  await expect(kpi('Calls today')).toContainText('22 answered · 6 missed');
+  await expect(kpi('Talk time today').locator('.ab-kv')).toHaveText('1h 14m');
+  /* Only the people in scope are asked for, by extension, for today. */
+  expect(agentBodies[0]?.extensions).toEqual(['1001', '1002', '1003', '1004', '1005', '1006']);
+  expect((agentBodies[0]?.filter_date as Json)?.from).toBe(new Date().toLocaleDateString('en-CA'));
+
+  const t = page.getByTestId('mon-agent-report');
+  await expect(t.locator('thead th')).toHaveText(['Agent', 'Status ↑', 'Doing now', 'Calls', 'Answered', 'Missed', 'Out', 'Talk', 'Avg', 'Actions']);
+  await expect(t.locator('tbody tr')).toHaveCount(6);
+  const grace = t.locator('tr[data-person="1002"]');
+  await expect(grace).toContainText('On a call');
+  await expect(grace).toContainText('Priya Sharma');
+  await expect(grace).toContainText('Support');
+  await expect(grace.locator('td.n')).toHaveText(['14', '12', '2', '2', '48m 00s', '4:00']);
+  await expect(grace.getByRole('button', { name: /Listen to Grace/ })).toBeVisible();
+  await expect(t.locator('tr[data-person="1001"]')).toContainText(/Available\s*signed in 2[45]m ago/);
+  await expect(t.locator('tr[data-person="1001"]')).toContainText('Not on a call');
+  await expect(t.locator('tr[data-person="1005"]')).toContainText('Signed out');
+  /* Busy people first; a header sorts, biggest first. */
+  await expect(t.locator('tbody tr').first()).toHaveAttribute('data-person', '1002');
+  await t.getByRole('button', { name: 'Sort by Calls' }).click();
+  await expect(t.locator('tbody tr').nth(1)).toHaveAttribute('data-person', '1001');
+  await t.getByRole('button', { name: 'Sort by Missed' }).click();
+  await expect(t.locator('tbody tr').first()).toHaveAttribute('data-person', '1004');
+  /* The queue filter keeps a queue's members; the search finds a name. */
+  await page.getByRole('combobox', { name: 'Show the members of a queue' }).selectOption('q-1');
+  await expect(kpi('Signed in').locator('.ab-kv')).toHaveText('3 of 3');
+  await expect(t.locator('tbody tr')).toHaveCount(3);
+  await page.getByRole('combobox', { name: 'Show the members of a queue' }).selectOption('all');
+  await page.getByRole('searchbox', { name: 'Find a person by name or extension' }).fill('grace');
+  await expect(t.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Find a person by name or extension' }).fill('');
+  await expect(page.getByTestId('mon-agent-updated')).toContainText("today's figures at");
+  /* Export gives a CSV of the rows shown. */
+  const dl = page.waitForEvent('download');
+  await page.locator('.mon-agright').getByRole('button', { name: 'Export' }).click();
+  expect((await dl).suggestedFilename()).toMatch(/^agent-live-report-.*\.csv$/);
+  await fits(page);
+  await shot(page, '48-monitor-agent-report');
+});
+
+test('By agent: when today\'s report fails, status stays live and the tiles say so', async ({ page }) => {
+  await open(page, `${M}?tab=agents`, {
+    extra: async (p) => {
+      await p.route(/\/api\/tenant\/report\/agents$/, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    },
+  });
+  await expect(page.getByTestId('mon-agent-updated')).toContainText("Today's figures could not be loaded");
+  await expect(page.getByTestId('mon-agent-kpis')).toContainText('Not available');
+  await expect(page.getByTestId('mon-agent-report').locator('tr[data-person="1002"]')).toContainText('On a call');
 });
 
 test('Just ended: 30 and 60 minute windows from calls/list, a row opens the call details', async ({ page }) => {
