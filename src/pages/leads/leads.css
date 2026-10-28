@@ -314,3 +314,21 @@
 .cx .cx-lead-count .cx-tag {
   font-family: inherit;
 }
+
+/* the tab row as the head of the table card (Lists, Imports) */
+.cx .cx-lead-tabs.is-cardhead {
+  margin-bottom: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--cx-line);
+  border-bottom: 1px solid var(--cx-line);
+  border-radius: var(--cx-r-lg) var(--cx-r-lg) 0 0;
+  background: var(--cx-surface);
+}
+.cx .cx-lead-tabs.is-cardhead + .cx-card {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.cx .cx-lead-tabs .cx-sbox {
+  height: 38px;
+}

@@ -214,7 +214,9 @@ const LeadsScreen: FC = () => {
             }
           />
           {viewOnly}
-          <div className="cx-lead-tabs">
+          {/* On Lists and Imports the row is the head of the table card under
+              it; All people brings its own search and filter row. */}
+          <div className={`cx-lead-tabs${tab === 'people' ? '' : ' is-cardhead'}`}>
             <Seg<Tab>
               label="Leads view"
               value={tab}
