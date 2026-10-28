@@ -1580,3 +1580,42 @@ textarea.cx-inp {
   white-space: nowrap;
   color: var(--cx-ink-3);
 }
+
+/* The strip's cells always share the full width: a flex row, so a 4-figure
+   strip is four equal cells (the grid capped it at 3 below 1320px and left a
+   hole), and on a narrow screen the wrapped cells stretch to fill the row. */
+.cx .cx-kpis {
+  display: flex;
+  flex-wrap: wrap;
+}
+.cx .cx-kpis .cx-kpi {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+/* empty states: the site's soft icon tile */
+.cx .cx-empty {
+  gap: 6px;
+  padding: 40px 16px;
+}
+.cx .cx-empty > svg.cx-i {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 6px;
+  padding: 13px;
+  border-radius: 16px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+.dark .cx .cx-empty > svg.cx-i {
+  background: rgba(37, 99, 235, 0.14);
+  color: #93c5fd;
+}
+.cx .cx-empty b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cx .cx-empty span {
+  font-size: 13px;
+}
