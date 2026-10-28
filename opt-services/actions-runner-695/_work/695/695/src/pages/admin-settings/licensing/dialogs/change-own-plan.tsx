@@ -59,8 +59,8 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const noun = target === 'YEARLY' ? 'yearly' : 'monthly';
   const curNoun = cur === 'YEARLY' ? 'yearly' : 'monthly';
   /* When the billing frequency changes, the two columns are in different units: say so. */
-  const totalLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} total, before tax` : `Total, before tax (${curNoun} now, ${noun} after)`;
-  const estimateLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} estimate, before tax` : `Estimate, before tax (${curNoun} now, ${noun} after)`;
+  const totalLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} total` : `Total (${curNoun} now, ${noun} after)`;
+  const estimateLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} estimate` : `Estimate (${curNoun} now, ${noun} after)`;
   const diff = featureDiff(from, to);
   const verb = kind === 'upgrade' ? 'Upgrade' : kind === 'downgrade' ? 'Downgrade' : 'Switch billing';
 
@@ -179,7 +179,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
 
       {s.showPrices ? (
         total > 0 ? (
-          <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="tax included" />
+          <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="" />
         ) : (
           <Rows
             rows={[

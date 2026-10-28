@@ -124,7 +124,7 @@ const Overview = (p: TabProps) => {
         <Kpi label="Main plan" value={<span title={main?.plan_name}>{main?.plan_name ?? '—'}</span>} sub={money && mainPrice ? `your own plan · ${formatCents(mainPrice.perMonthCents)}` : 'your own plan'} />
         <Kpi label="Seats in use" value={`${sm.used} of ${sm.total}`} sub={`${sm.available} free · ${sm.pending} pending`} />
         <Kpi label="Plans in use" value={use.length} sub={use[0] ? `${use[0].plan.plan_name}${use.length > 1 ? ` +${use.length - 1}` : ''}` : ''} />
-        {money ? <Kpi label={`${cycle === 'YEARLY' ? 'Yearly' : 'Monthly'} total`} value={formatCents(bill.totalCents)} sub="tax included" /> : null}
+        {money ? <Kpi label={`${cycle === 'YEARLY' ? 'Yearly' : 'Monthly'} total`} value={formatCents(bill.totalCents)} sub="" /> : null}
         {money ? <Kpi label="Wallet" value={formatCents(s.wallet.balanceCents)} sub={`auto top-up ${s.wallet.autoTopUp.on ? 'on' : 'off'}`} /> : null}
         <Kpi label="Renews" value={fmtDay(sub.renewal)} sub={cycle === 'YEARLY' ? 'Annual' : 'Monthly'} />
       </div>
@@ -178,7 +178,7 @@ const Overview = (p: TabProps) => {
             {money ? <Td>{formatCents(bill.lines.filter((l) => l.kind === 'plan').reduce((n, l) => n + l.amountCents, 0))}</Td> : null}
           </tr>
         </Table>
-        {money ? <p className="mt-2 text-xs text-gray-500">Seats per plan × price = the {per(cycle)}ly figure before tax and add-ons. Unassigned seats are billed too. Every location shares this one billing account; moving a person between locations never adds a charge.</p> : null}
+        {money ? <p className="mt-2 text-xs text-gray-500">Seats per plan × price = the {per(cycle)}ly figure and add-ons. Unassigned seats are billed too. Every location shares this one billing account; moving a person between locations never adds a charge.</p> : null}
       </div>
 
       <div className="mt-5">
@@ -221,9 +221,6 @@ const Overview = (p: TabProps) => {
           </Button>
           <Button type="button" variant="outline" onClick={() => p.openDialog({ type: 'buy-seats' })}>
             Buy seats
-          </Button>
-          <Button type="button" variant="outline" onClick={() => p.openDialog({ type: 'invite' })}>
-            Invite people
           </Button>
         </div>
       ) : null}

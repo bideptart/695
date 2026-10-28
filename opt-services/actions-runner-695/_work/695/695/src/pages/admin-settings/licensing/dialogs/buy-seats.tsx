@@ -87,7 +87,7 @@ const BuySeats = ({ s, api, apply, dialog, close }: DialogProps<Extract<Licensin
               ]}
             />
           ) : null}
-          {s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={quote.charge.totalCents} what="prorated, tax included" /> : null}
+          {s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={quote.charge.totalCents} what="prorated" /> : null}
         </>
       ) : null}
       {act.error ? <Note tone="bad">{act.error}</Note> : null}

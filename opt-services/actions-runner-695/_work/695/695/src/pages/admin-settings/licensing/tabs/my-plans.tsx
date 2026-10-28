@@ -2,7 +2,8 @@
    the pricing page), Status and mode (renewal, cancellation) and History. */
 
 import { useState } from 'react';
-import { Check, Lock, Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Check, Lock } from 'lucide-react';
 
 import { formatCents } from '@/lib/licensing/rules';
 import {
@@ -54,6 +55,7 @@ const statusChip = (p: TabProps) => {
 /* ---------------------------------------------------------------- overview */
 
 const Overview = (p: TabProps) => {
+  const navigate = useNavigate();
   const { s } = p;
   const sub = s.subscription;
   const cycle = cycleOf(s);
@@ -107,20 +109,20 @@ const Overview = (p: TabProps) => {
           </div>
           {sm.available === 0 && sm.total > 0 ? (
             <Note tone={owner ? 'info' : 'bad'} className="mt-3">
-              <b>{tip(true)}</b> {owner ? 'Seats are bought per person: inviting someone buys a seat of the plan you choose for them.' : 'Ask the Account Owner, who can buy seats while inviting.'}
+              <b>{tip(true)}</b> {owner ? 'Seats are bought per person. Add people on the People page, or buy seats here first.' : 'Ask the Account Owner, who can buy seats while inviting.'}
             </Note>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             {owner ? (
               <>
-                <Button type="button" variant="primary" onClick={() => p.openDialog({ type: 'invite' })}>
-                  <Plus className="size-4" aria-hidden /> Invite people
-                </Button>
-                <Button type="button" variant="outline" onClick={() => p.openDialog({ type: 'buy-seats' })}>
+                <Button type="button" variant="primary" onClick={() => p.openDialog({ type: 'buy-seats' })}>
                   Buy seats
                 </Button>
                 <Button type="button" variant="outline" onClick={() => p.setSub('change-plan')}>
                   Upgrade plan
+                </Button>
+                <Button type="button" variant="outline" onClick={() => navigate('/admin-settings/people')}>
+                  Add people (People page)
                 </Button>
               </>
             ) : null}

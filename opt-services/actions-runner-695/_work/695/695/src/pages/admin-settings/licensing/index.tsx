@@ -12,14 +12,14 @@ import { toast } from 'react-toastify';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 
 import DemoBar from './demo-bar';
+import { BILLING_BASE, slugOf, tabOfSlug } from './slugs';
 import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
-import { Banner, GetStarted, Header, SideMenu, SummaryCard } from './shell-parts';
+import { Banner, GetStarted, Header, SummaryCard } from './shell-parts';
 import { LICENSING_TABS, type DialogProps, type LicensingDialog, type TabProps } from './tab-props';
 import { SubTabs } from './parts-b/kit';
 
@@ -43,7 +43,7 @@ const DRAWS_OWN_SUBTABS = new Set(['license-assignment', 'usage', 'billing-order
 const TAB_LOADERS = import.meta.glob('./tabs/*.tsx') as Record<string, () => Promise<TabModule>>;
 const DIALOG_LOADERS = import.meta.glob('./dialogs/*.tsx') as Record<string, () => Promise<{ default: ComponentType<DialogProps<never>> }>>;
 
-const BASE = '/admin-settings/licensing';
+const BASE = BILLING_BASE;
 
 const dialogCache = new Map<string, LazyExoticComponent<ComponentType<DialogProps<never>>>>();
 const dialogFor = (type: string) => {
@@ -64,10 +64,12 @@ const ComingSoon = ({ what }: { what: string }) => (
   </div>
 );
 
+/* No placeholder blocks: a small spinner and a word, which never flash a coloured
+   shape before the data arrives. */
 const Loading = () => (
-  <div className="space-y-3" aria-busy="true" aria-label="Loading">
-    <Skeleton className="bg-slate-200 h-24 w-full" />
-    <Skeleton className="bg-slate-200 h-64 w-full" />
+  <div className="flex items-center gap-2 py-6 text-sm text-gray-500" aria-busy="true" role="status">
+    <span className="size-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-500" aria-hidden />
+    Loading…
   </div>
 );
 
@@ -143,12 +145,12 @@ export default function LicensingPage() {
   /* The tabs this person may open. A Super Admin sees them all, read only. */
   const role = snap?.me.role;
   const tabs = useMemo(() => LICENSING_TABS.filter((t) => !role || role === 'super_admin' || (t.roles as readonly string[]).includes(role)), [role]);
-  const tabId = tabs.find((t) => t.id === params.tab)?.id ?? tabs[0]?.id ?? 'my-plans';
+  const tabId = tabs.find((t) => t.id === tabOfSlug(params.tab ?? ''))?.id ?? tabs[0]?.id ?? 'my-plans';
   const sub = params.sub ?? null;
 
   /* An address for a tab this role may not open is replaced by the first one. */
   useEffect(() => {
-    if (snap && params.tab && params.tab !== tabId) navigate(`${BASE}/${tabId}`, { replace: true });
+    if (snap && params.tab && params.tab !== slugOf(tabId)) navigate(`${BASE}/${slugOf(tabId)}`, { replace: true });
   }, [snap, params.tab, tabId, navigate]);
 
   useEffect(() => {
@@ -166,8 +168,8 @@ export default function LicensingPage() {
     };
   }, [tabId]);
 
-  const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${tab}${to ? `/${to}` : ''}`), [navigate]);
-  const setSub = useCallback((to: string) => navigate(`${BASE}/${tabId}/${to}`), [navigate, tabId]);
+  const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${slugOf(tab)}${to ? `/${to}` : ''}`), [navigate]);
+  const setSub = useCallback((to: string) => navigate(`${BASE}/${slugOf(tabId)}/${to}`), [navigate, tabId]);
   const openDialog = useCallback((d: LicensingDialog) => setDialog(d), []);
 
   const label = LICENSING_TABS.find((t) => t.id === tabId)?.label ?? tabId;
@@ -182,9 +184,9 @@ export default function LicensingPage() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="h-full min-h-0 w-full overflow-y-auto overflow-x-hidden" data-testid="licensing-scroll">
-      <div className="mx-auto w-full max-w-[1240px] p-4 pb-16 md:p-6 md:pb-20" data-testid="licensing-shell">
-        <Header />
+      <section className="mcm-adminpage" data-testid="licensing-shell">
+        <Header title={label || 'Billing'} />
+        <div className="mcm-adminpage-body">
         {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
 
         {error ? (
@@ -202,8 +204,7 @@ export default function LicensingPage() {
           <>
             <SummaryCard s={snap} />
             <Banner s={snap} go={go} />
-            <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
-              <SideMenu tabs={tabs} active={tabId} onPick={(id) => go(id)} />
+            <div>
               <main className="min-w-0" aria-label={label}>
                 {showSubRow ? <SubTabs tabs={subTabs} value={activeSub} onChange={setSub} /> : null}
                 {!ready ? (
@@ -241,8 +242,8 @@ export default function LicensingPage() {
             </Dialog>
           )
         ) : null}
-      </div>
-      </div>
+        </div>
+      </section>
     </TooltipProvider>
   );
 }

@@ -214,7 +214,9 @@ test("H: an ADD_ON override price of 0 is not sold free - the catalogue price is
 
 /* ---------------------------------------------------------------- I */
 
-test("I: on a real gateway tax comes from the tax provider (Stripe Tax), never the rate; no tax -> no charge", async () => {
+test("I: with LICENSING_TAX=stripe a real gateway takes tax from the provider (Stripe Tax), never the rate; no tax -> no charge", async () => {
+  process.env.LICENSING_TAX = "stripe";
+  try {
   const { createSimulatedGateway } = require(path.join(LIB, "gateway.simulated.js"));
   const real = Object.assign(createSimulatedGateway(), { simulated: false, name: "fake-real" });
   const asked = [];
@@ -233,6 +235,20 @@ test("I: on a real gateway tax comes from the tax provider (Stripe Tax), never t
   sim.org().settings = { taxRate: 0.1 };
   await sim.svc.buySeats(sim.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key() });
   assert.equal(sim.org().payments[0].amountCents, 2200, "simulated gateway: settings.taxRate");
+  } finally { delete process.env.LICENSING_TAX; }
+});
+
+test("I2: tax is OFF by default on a real gateway: the provider is never asked and the charge has no tax", async () => {
+  delete process.env.LICENSING_TAX;
+  const { createSimulatedGateway } = require(path.join(LIB, "gateway.simulated.js"));
+  const real = Object.assign(createSimulatedGateway(), { simulated: false, name: "fake-real" });
+  const asked = [];
+  const w = makeWorld({ gateway: real, taxProvider: async () => { asked.push(1); throw new Error("Tax could not be calculated"); } });
+  w.org().settings = { pay: { seat: "card" } };
+  const r = await w.svc.buySeats(w.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key() });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(asked.length, 0, "Stripe Tax is not called");
+  assert.equal(real.calls[0].amountCents, 2000, "subtotal only, no tax");
 });
 
 test("real gateway: Renew now pays a DUE renewal and refuses an early one", async () => {

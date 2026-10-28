@@ -139,7 +139,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
                   <span>
                     <b>Immediately</b> · today, {fmtDay(s.today)}.{' '}
                     {s.settings.upgradeCharge === 'full_price'
-                      ? `The full price of ${to.plan_name} is charged now${s.showPrices ? ` (${formatCents(quotePlanChange({ from, to, cycle, when: 'now', today: s.today, renewal: sub.renewal, policy: policyOf(s) })?.charge.totalCents ?? 0)} incl. tax)` : ''}, with no adjustment for ${from.plan_name}.`
+                      ? `The full price of ${to.plan_name} is charged now${s.showPrices ? ` (${formatCents(quotePlanChange({ from, to, cycle, when: 'now', today: s.today, renewal: sub.renewal, policy: policyOf(s) })?.charge.totalCents ?? 0)})` : ''}, with no adjustment for ${from.plan_name}.`
                       : `The price difference for the days left in this cycle is charged now.`}
                   </span>
                 </label>
@@ -167,7 +167,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
               {[
                 [`${who}’s plan`, from.plan_name, to.plan_name],
                 ['Price of this seat', `${formatCents(quote.oldPeriodCents)}/seat/${periodWord(cycle)}`, `${formatCents(quote.newPeriodCents)}/seat/${periodWord(cycle)}`],
-                [`Organization ${cycle === 'YEARLY' ? 'yearly' : 'monthly'} total, before tax`, formatCents(before.subtotalCents), quote.scheduled ? `${formatCents(after.subtotalCents)} from ${fmtDayShort(quote.effective)}` : formatCents(after.subtotalCents)],
+                [`Organization ${cycle === 'YEARLY' ? 'yearly' : 'monthly'} total`, formatCents(before.subtotalCents), quote.scheduled ? `${formatCents(after.subtotalCents)} from ${fmtDayShort(quote.effective)}` : formatCents(after.subtotalCents)],
                 ['Effective', '—', quote.scheduled ? fmtDay(quote.effective) : `Today, ${fmtDay(s.today)}`],
               ].map((r) => (
                 <div key={r[0]} className="grid grid-cols-[1.3fr_1fr_1fr] gap-2 border-t border-gray-100 px-3 py-2">
@@ -179,7 +179,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
             </div>
           ) : null}
 
-          {s.showPrices && total > 0 ? <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what={s.settings.upgradeCharge === 'full_price' ? 'full price of the new plan, tax included' : 'price difference, tax included'} /> : null}
+          {s.showPrices && total > 0 ? <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what={s.settings.upgradeCharge === 'full_price' ? 'full price of the new plan' : 'price difference'} /> : null}
           {quote.scheduled && s.showPrices ? <p className="text-xs text-gray-500">{quote.note}</p> : null}
 
           {diff ? (

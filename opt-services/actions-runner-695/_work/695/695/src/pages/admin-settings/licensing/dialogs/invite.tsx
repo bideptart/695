@@ -178,9 +178,9 @@ const Invite = ({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, {
                       {toBuy} {plan.plan_name} seat{toBuy === 1 ? '' : 's'} will be bought when you send.
                     </b>{' '}
                     Every person needs their own seat.
-                    {buyQuote && s.showPrices ? ` Price for the rest of this cycle, tax included: ${formatCents(buyQuote.charge.totalCents)}.` : ''}
+                    {buyQuote && s.showPrices ? ` Price for the rest of this cycle: ${formatCents(buyQuote.charge.totalCents)}.` : ''}
                   </Note>
-                  {buyQuote && s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={buyQuote.charge.totalCents} what="prorated, tax included" /> : null}
+                  {buyQuote && s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={buyQuote.charge.totalCents} what="prorated" /> : null}
                 </>
               ) : null}
               {noRoom ? (

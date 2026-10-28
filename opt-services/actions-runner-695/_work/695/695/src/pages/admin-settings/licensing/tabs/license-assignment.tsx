@@ -2,7 +2,6 @@
    the actions their seat allows) and Licence inventory per plan. */
 
 import { useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -113,7 +112,6 @@ function People({ s, api, apply, openDialog }: TabProps) {
   return (
     <Card
       title="License Assignment"
-      right={<Button variant="primary" onClick={() => openDialog({ type: 'invite' })}><Plus className="size-4" /> Invite people</Button>}
     >
       <div className="flex flex-wrap gap-3 p-4">
         <Kpi label="Seats in plan" value={c.purchased} sub={sc.all ? 'organization pool' : 'in your scope'} />

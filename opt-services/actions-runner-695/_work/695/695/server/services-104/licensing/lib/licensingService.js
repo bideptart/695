@@ -137,7 +137,10 @@ function createLicensingService(deps) {
     if (o && Number(o.overridePriceCents) > 0) return o.overridePriceCents;
     return row.priceCents;
   };
-  const realTax = () => !gateway.simulated;
+  /* Tax is OFF unless LICENSING_TAX=stripe (owner decision 28 Oct 2026: no tax for
+     now, amounts are worked out without it). Off = settings.taxRate, which is 0
+     by default, on a real gateway too. */
+  const realTax = () => !gateway.simulated && String(process.env.LICENSING_TAX || "").toLowerCase() === "stripe";
   /** Subtotal -> {subtotalCents, taxCents, totalCents}. */
   async function priced(st, subtotalCents, reference) {
     if (subtotalCents <= 0) return R.withTax(0, 0);

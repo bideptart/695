@@ -35,7 +35,7 @@ createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <HashRouter>
       <Routes>
-        <Route path="/admin-settings/licensing/:tab?/:sub?" element={<Licensing />} />
+        <Route path="/admin-settings/billing/:tab?/:sub?" element={<Licensing />} />
         <Route path="/admin-settings/licensing-admin/:page?/:sub?" element={<LicensingSuperAdmin />} />
         <Route path="/sign-up/licensing" element={<SignUpLicensing />} />
         <Route path="*" element={<Licensing />} />
