@@ -1,5 +1,6 @@
 /* The six steps. All rules (validation, quote, trial, numbers) live in
    src/lib/licensing/signup.ts; this file only draws them. */
+import LogoIcon from '@/assets/images/LogoIcon.svg';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -88,7 +89,7 @@ const Shell = ({ onExit, children }: { onExit: () => void; children: ReactNode }
   return (
     <div className="min-h-screen bg-[#eef2f8]">
       <header className="flex items-center justify-between border-b border-gray-200 bg-white px-8 py-4">
-        <span className="text-base font-bold text-primary">695 Phone</span>
+        <span className="flex items-center gap-2 text-base font-bold text-primary"><img src={LogoIcon} alt="" className="h-8 w-8" />695</span>
         <span className="text-sm text-gray-600">
           Need help? <button type="button" className="font-semibold text-primary" onClick={onExit}>See plans</button> · <button type="button" className="font-semibold text-primary" onClick={() => navigate('/')}>Log in</button>
         </span>
@@ -119,6 +120,8 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
   const [company, setCompany] = useState('');
   const [country, setCountry] = useState('');
   const [size, setSize] = useState('');
+  const [address, setAddress] = useState('');
+  const [mobile, setMobile] = useState('');
   /* 3 */
   const startPlan = plans.find((p) => p.uuid === initialPlanUuid) ?? null;
   const [product, setProduct] = useState<ProductLine>(startPlan ? productOf(startPlan) : 'BUSINESS');
@@ -305,6 +308,12 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
               <h2 className="text-2xl font-bold">Tell us about your company</h2>
               <Field id="su-company" label="Company name" error={show(cErr.company)}>
                 <input id="su-company" className={input} value={company} autoComplete="organization" onChange={(e) => setCompany(e.target.value)} />
+              </Field>
+              <Field id="su-address" label="Company address (optional)">
+                <input id="su-address" className={input} value={address} autoComplete="street-address" onChange={(e) => setAddress(e.target.value)} />
+              </Field>
+              <Field id="su-mobile" label="Mobile number (optional)">
+                <input id="su-mobile" type="tel" className={input} value={mobile} autoComplete="tel" onChange={(e) => setMobile(e.target.value)} />
               </Field>
               <Field id="su-country" label="Country" error={show(cErr.country)}>
                 <select id="su-country" className={input} value={country} onChange={(e) => setCountry(e.target.value)}>

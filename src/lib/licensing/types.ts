@@ -157,6 +157,8 @@ export interface Order {
   kind: EntryKind;
   summary: string;
   amountCents: number | null;
+  /* What the order adds to (or takes off) the monthly bill; null when it does not change it. */
+  monthlyEffectCents?: number | null;
   status: 'completed' | 'scheduled' | 'requested' | 'cancelled';
 }
 

@@ -232,7 +232,7 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
       heldAddons: role === 'agent' ? held.filter((h) => h.assignedPersonIds.length > 0).map((h) => ({ ...h, qty: h.assignedPersonIds.length })) : held,
       wallet: money ? o.wallet : { balanceCents: 0, autoTopUp: { on: false, belowCents: 0, addCents: 0 }, topUpSteps: [] },
       cards: money ? o.cards : [],
-      orders: money || role === 'location_admin' ? o.orders.map((x) => (money ? x : { ...x, amountCents: null })) : [],
+      orders: money || role === 'location_admin' ? o.orders.map((x) => (money ? x : { ...x, amountCents: null, monthlyEffectCents: null })) : [],
       payments: money ? o.payments : [],
       invoices: money ? o.invoices : [],
       walletEntries: money ? o.walletEntries : [],
@@ -294,14 +294,14 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
     subtotalCents: number,
     summary: string,
     lines: Invoice['lines'],
-    over?: { source?: LicensingSettings['pay'][ChargeKind]; period?: string },
+    over?: { source?: LicensingSettings['pay'][ChargeKind]; period?: string; monthlyCents?: number },
   ): Paid | Fail => {
     const trial = o.subscription?.trial;
     const sub = trial ? 0 : subtotalCents;
     const c = withTax(sub, o.org.taxRate);
     const at = stamp(o);
     const orderId = nid(o, 'ORD');
-    const order = { id: orderId, at, kind: entry, summary: trial ? `${summary} (free trial, nothing charged)` : summary, amountCents: c.totalCents, status: 'completed' as const };
+    const order = { id: orderId, at, kind: entry, summary: trial ? `${summary} (free trial, nothing charged)` : summary, amountCents: c.totalCents, monthlyEffectCents: trial ? 0 : over?.monthlyCents ?? null, status: 'completed' as const };
     if (c.totalCents <= 0) {
       o.orders.unshift(order);
       return { ok: true, orderId, totalCents: 0, how: trial ? 'Nothing charged during the free trial.' : 'Nothing to pay.' };
@@ -369,7 +369,7 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
     const unit = seatPrice(plan, sub.cycle)!.periodCents;
     const paid = charge(r.o, 'seat', 'seats', q.charge.subtotalCents, label, [
       { label: `${plan.plan_name} (${q.daysCovered} days to ${sub.renewal})`, qty, unitCents: unit, amountCents: q.charge.subtotalCents },
-    ]);
+    ], { monthlyCents: Math.round((unit * qty) / cycleMonths(sub.cycle)) });
     if (isFail(paid)) return paid;
     for (let i = 0; i < qty; i += 1) {
       r.o.seats.push({
@@ -694,7 +694,7 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
 
         const paid = charge(r.o, 'plan_change', 'plan_change', q.charge.subtotalCents, `${who}: ${from.plan_name} to ${to.plan_name}`, [
           { label: `${to.plan_name} (plan change for ${who})`, qty: 1, unitCents: q.charge.subtotalCents, amountCents: q.charge.subtotalCents },
-        ]);
+        ], { monthlyCents: Math.round(((seatPrice(to, sub.cycle)?.periodCents ?? 0) - (seatPrice(from, sub.cycle)?.periodCents ?? 0)) / cycleMonths(sub.cycle)) });
         if (isFail(paid)) return paid;
         const lost = addonsLostOnMove(
           r.o.heldAddons.filter((h) => h.assignedPersonIds.includes(s.personId!)).map((h) => h.addonId),
@@ -771,7 +771,7 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
 
         const paid = charge(r.o, 'plan_change', 'plan_change', q!.charge.subtotalCents, `Your plan: ${from.plan_name} to ${to.plan_name}`, [
           { label: `${to.plan_name} (your plan)`, qty: 1, unitCents: q!.charge.subtotalCents, amountCents: q!.charge.subtotalCents },
-        ]);
+        ], { monthlyCents: Math.round(((seatPrice(to, sub.cycle)?.periodCents ?? 0) - (seatPrice(from, sub.cycle)?.periodCents ?? 0)) / cycleMonths(sub.cycle)) });
         if (isFail(paid)) return paid;
         mine.planUuid = to.uuid;
         mine.scheduled = null;
@@ -821,7 +821,7 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
           const unit = addonMonthlyCents(it, sub.mainPlanUuid)! * cycleMonths(sub.cycle);
           const { days } = cycleBounds(sub.renewal, sub.cycle);
           const sum = prorateCents(unit * delta, days, daysLeft(r.o.today, sub.renewal)) + it.setupFeeCents * delta;
-          const paid = charge(r.o, 'addon', 'addon', sum, `${delta} x ${it.name}`, [{ label: `${it.name} (to ${sub.renewal})`, qty: delta, unitCents: Math.round(sum / delta), amountCents: sum }]);
+          const paid = charge(r.o, 'addon', 'addon', sum, `${delta} x ${it.name}`, [{ label: `${it.name} (to ${sub.renewal})`, qty: delta, unitCents: Math.round(sum / delta), amountCents: sum }], { monthlyCents: Math.round((unit * delta) / cycleMonths(sub.cycle)) });
           if (isFail(paid)) return paid;
           how = paid.how;
         }
@@ -1072,7 +1072,7 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
       const off = trial ? 0 : Math.round((gross * promoPct) / 100);
       const lines = [{ label: plan.plan_name, qty: i.seats, unitCents: unit, amountCents: gross }];
       if (off > 0) lines.push({ label: `Promo ${promo} (${promoPct}% off)`, qty: 1, unitCents: -off, amountCents: -off });
-      const paid = charge(o, 'renewal', 'subscription', gross - off, `Subscription: ${i.seats} x ${plan.plan_name}`, lines, { source: 'card', period: `${today} to ${renewal}` });
+      const paid = charge(o, 'renewal', 'subscription', gross - off, `Subscription: ${i.seats} x ${plan.plan_name}`, lines, { source: 'card', period: `${today} to ${renewal}`, monthlyCents: Math.round((gross - off) / cycleMonths(i.cycle)) });
       if (isFail(paid)) return { ok: false, code: paid.code, message: paid.message };
       log(o, o.people[0].name, 'Sign up', `${o.org.name} signed up on ${plan.plan_name}`);
       if ((i.number ?? '').trim()) log(o, o.people[0].name, 'First number', `Chose ${i.number!.trim()} as the first number`);

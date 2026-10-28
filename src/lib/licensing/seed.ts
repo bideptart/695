@@ -453,6 +453,13 @@ const build = (spec: OrgSpec): OrgRecord => {
     rec.walletEntries.push({ id: `WAL-${spec.n}-1`, at: '2026-09-14T09:10:00Z', kind: 'topup', amountCents: spec.wallet, balanceAfterCents: spec.wallet, note: 'Opening balance' });
   }
   rec.activity.push({ id: `ACT-${spec.n}-1`, at: '2026-09-14T09:00:00Z', actor: spec.owner, action: 'Organization created', detail: spec.name, result: 'done' });
+  if (spec.history) {
+    let a = 1;
+    const act = (at: string, action: string, detail: string) => rec.activity.unshift({ id: `ACT-${spec.n}-${(a += 1)}`, at, actor: spec.owner, action, detail, result: 'done' });
+    const seated = spec.team.filter((t) => !t.noSeat);
+    seated.filter((t) => !t.invited).forEach((t, i) => act(`2026-09-${String(15 + (i % 6)).padStart(2, '0')}T10:00:00Z`, 'Licence assigned', `${t.name}, ${spec.locations[t.loc].name}${t.group ? `, ${t.group}` : ''}.`));
+    seated.filter((t) => t.invited).forEach((t) => act('2026-10-14T09:00:00Z', 'Invitation sent', `${t.name}, ${spec.locations[t.loc].name}.`));
+  }
   return rec;
 };
 
@@ -484,7 +491,7 @@ const seedFirstBill = (rec: OrgRecord) => {
     totalCents: bill.totalCents,
     status: 'paid',
   };
-  const order: Order = { id: orderId, at, kind: 'renewal', summary: 'Monthly renewal', amountCents: bill.totalCents, status: 'completed' };
+  const order: Order = { id: orderId, at, kind: 'renewal', summary: 'Monthly renewal', amountCents: bill.totalCents, monthlyEffectCents: null, status: 'completed' };
   const payment: Payment = {
     id: `PAY-${n}-1`,
     at,
@@ -509,11 +516,11 @@ const seedEarlierBills = (rec: OrgRecord) => {
   const n = rec.org.code.slice(-4);
   const months = cycleMonths('MONTHLY');
   let k = rec.invoices.length;
-  const add = (at: string, period: string, kind: Order['kind'], summary: string, lines: Invoice['lines'], note: string) => {
+  const add = (at: string, period: string, kind: Order['kind'], summary: string, lines: Invoice['lines'], note: string, monthlyEffectCents: number | null = null) => {
     k += 1;
     const subtotal = lines.reduce((t, l) => t + l.amountCents, 0);
     const inv: Invoice = { id: `INV-${n}-${k}`, at, period, lines, subtotalCents: subtotal, taxCents: 0, totalCents: subtotal, status: 'paid' };
-    const ord: Order = { id: `ORD-${n}-${k}`, at, kind, summary, amountCents: subtotal, status: 'completed' };
+    const ord: Order = { id: `ORD-${n}-${k}`, at, kind, summary, amountCents: subtotal, monthlyEffectCents, status: 'completed' };
     const pay: Payment = { id: `PAY-${n}-${k}`, at, method: 'card', cardLast4: '4242', amountCents: subtotal, status: 'paid', orderId: ord.id, invoiceId: inv.id, note };
     rec.invoices.push(inv);
     rec.orders.push(ord);
@@ -539,7 +546,7 @@ const seedEarlierBills = (rec: OrgRecord) => {
     const plan = byUuid.get(uuid)!;
     const unit = buildBill([{ seatId: 'x', plan }], [], 'MONTHLY', 0).lines[0].unitCents;
     const part = prorateCents(unit, days, left);
-    add(at, '21 Sep 2026 to 14 Oct 2026', 'seats', `${qty} x ${plan.plan_name} licence, prorated to 14 Oct 2026`, [{ label: `${plan.plan_name} licence, prorated`, qty, unitCents: part, amountCents: part * qty }], 'Licences paid by card');
+    add(at, '21 Sep 2026 to 14 Oct 2026', 'seats', `${qty} x ${plan.plan_name} licence, prorated to 14 Oct 2026`, [{ label: `${plan.plan_name} licence, prorated`, qty, unitCents: part, amountCents: part * qty }], 'Licences paid by card', unit * qty);
   }
   rec.invoices.sort((a, b) => (a.at < b.at ? 1 : -1));
   rec.orders.sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -550,35 +557,35 @@ const seedEarlierBills = (rec: OrgRecord) => {
 
 const NW_LOCS = [
   { name: 'New York', address: '350 5th Avenue, New York, NY', region: 'US-East', timezone: 'America/New_York', groups: ['Tier 1 Support', 'Tier 2 Support', 'Sales'] },
-  { name: 'Austin', address: '600 Congress Avenue, Austin, TX', region: 'US-Central', timezone: 'America/Chicago', groups: ['Operations', 'Sales'] },
-  { name: 'Denver', address: '1700 Lincoln Street, Denver, CO', region: 'US-Mountain', timezone: 'America/Denver', groups: ['Sales'] },
-  { name: 'Seattle', address: '701 Fifth Avenue, Seattle, WA', region: 'US-West', timezone: 'America/Los_Angeles', groups: ['Support'] },
+  { name: 'Austin', address: '600 Congress Avenue, Austin, TX', region: 'US-Central', timezone: 'America/Chicago', groups: ['Tier 1 Support', 'Sales'] },
+  { name: 'Denver', address: '1700 Lincoln Street, Denver, CO', region: 'US-Mountain', timezone: 'America/Denver', groups: ['Tier 1 Support'] },
+  { name: 'Seattle', address: '701 Fifth Avenue, Seattle, WA', region: 'US-West', timezone: 'America/Los_Angeles', groups: ['General'] },
 ];
 
 const NW_TEAM: PersonSpec[] = [
-  /* 18 licensed people besides the owner: 19 seats used of 25 (14 assigned, 5 invited), as on the guide. */
+  /* 19 seats used of 25 as on the guide: 14 assigned (New York 8, Austin 4, Denver 2, Seattle 0, the owner counted in New York) and 5 pending (1, 2, 0, 2). 22 people in all. */
   { name: 'Daniel Brooks', role: 'location_admin', loc: 0, plan: 'bp-pro' },
   { name: 'Noah Silva', role: 'group_admin', loc: 0, group: 'Tier 1 Support', plan: 'bp-std' },
-  { name: 'Rita Gomez', role: 'agent', loc: 1, group: 'Operations', plan: 'bp-std' },
-  { name: 'Elena Rossi', role: 'location_admin', loc: 1, plan: 'bp-pro' },
-  { name: 'Marcus Lee', role: 'location_admin', loc: 2, plan: 'bp-pro' },
-  { name: 'Priya Nair', role: 'location_admin', loc: 3, plan: 'bp-pro' },
+  { name: 'Rita Gomez', role: 'agent', loc: 0, group: 'Tier 1 Support', plan: 'bp-std' },
+  { name: 'Ava Chen', role: 'agent', loc: 0, group: 'Tier 1 Support', plan: 'bp-std' },
+  { name: 'Liam Ortiz', role: 'agent', loc: 0, group: 'Tier 1 Support', plan: 'bp-std' },
   { name: 'Tom Becker', role: 'agent', loc: 0, group: 'Tier 1 Support', plan: 'bp-pro' },
   { name: 'Mia Khan', role: 'agent', loc: 0, group: 'Tier 2 Support', plan: 'bp-pro' },
-  { name: 'Chloe Martin', role: 'agent', loc: 3, group: 'Support', plan: 'bp-pro' },
-  { name: 'Hannah Kim', role: 'agent', loc: 2, group: 'Sales', plan: 'bp-std' },
-  { name: 'Jack Wilson', role: 'agent', loc: 3, group: 'Support', plan: 'bp-std' },
-  { name: 'Aisha Khan', role: 'agent', loc: 0, group: 'Tier 1 Support', plan: 'sup-ess' },
-  { name: 'Liam Carter', role: 'agent', loc: 0, group: 'Sales', plan: 'sell-ess' },
-  { name: 'Ethan Wright', role: 'agent', loc: 0, group: 'Sales', plan: 'bp-pro', invited: true },
-  { name: 'Sam Reed', role: 'agent', loc: 3, group: 'Support', plan: 'bp-pro', invited: true },
-  { name: 'Leo Garcia', role: 'agent', loc: 2, group: 'Sales', plan: 'bp-std', invited: true },
-  { name: 'Zoe Adams', role: 'agent', loc: 1, group: 'Sales', plan: 'sell-ess', invited: true },
-  { name: 'Ivy Chen', role: 'agent', loc: 3, group: 'Support', plan: 'ai-chat', invited: true },
+  { name: 'Sofia Rossi', role: 'location_admin', loc: 1, plan: 'bp-pro' },
+  { name: 'Zoe Park', role: 'agent', loc: 1, group: 'Tier 1 Support', plan: 'sell-ess' },
+  { name: 'Marcus Lee', role: 'agent', loc: 1, group: 'Tier 1 Support', plan: 'bp-pro' },
+  { name: 'Hannah Kim', role: 'agent', loc: 1, group: 'Sales', plan: 'bp-pro' },
+  { name: 'Omar Haddad', role: 'location_admin', loc: 2, plan: 'bp-pro' },
+  { name: 'Isla Moore', role: 'agent', loc: 2, group: 'Tier 1 Support', plan: 'sup-ess' },
+  { name: 'Sam Lee', role: 'agent', loc: 0, group: 'Tier 1 Support', plan: 'bp-pro', invited: true },
+  { name: 'Priya Shah', role: 'agent', loc: 1, group: 'Tier 1 Support', plan: 'bp-pro', invited: true },
+  { name: 'Ben Ali', role: 'agent', loc: 1, group: 'Tier 1 Support', plan: 'sell-ess', invited: true },
+  { name: 'Grace Lee', role: 'location_admin', loc: 3, group: 'General', plan: 'bp-std', invited: true },
+  { name: 'Owen Price', role: 'agent', loc: 3, group: 'General', plan: 'ai-chat', invited: true },
   /* Three more on the roster with no licence, as on the guide (22 people, 19 seats used). */
-  { name: 'Omar Haddad', role: 'agent', loc: 0, group: 'Tier 2 Support', plan: 'bp-std', noSeat: true },
-  { name: 'Nina Petrov', role: 'agent', loc: 1, group: 'Sales', plan: 'bp-std', noSeat: true },
-  { name: 'Luca Moretti', role: 'agent', loc: 2, group: 'Sales', plan: 'bp-std', noSeat: true },
+  { name: 'Priya Nair', role: 'agent', loc: 1, group: 'Tier 1 Support', plan: 'bp-std', noSeat: true },
+  { name: 'Nina Petrov', role: 'agent', loc: 2, group: 'Tier 1 Support', plan: 'bp-std', noSeat: true },
+  { name: 'Luca Moretti', role: 'agent', loc: 0, group: 'Tier 2 Support', plan: 'bp-std', noSeat: true },
 ];
 
 const oneLoc = (name: string, address: string) => [{ name, address, region: 'US-East', timezone: 'America/New_York', groups: ['Front desk'] }];

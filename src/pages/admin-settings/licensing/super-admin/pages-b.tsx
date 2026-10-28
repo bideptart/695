@@ -16,7 +16,7 @@ export function Locations() {
   const rows = filterLocRows(all, f.values);
   return (
     <div>
-      <PageTitle title="Locations" sub="Every location of every organization." />
+      <PageTitle title="Locations" sub="All locations. A location has no subscription or seat of its own; it shares the organization's seats." />
       <Card>
         <FilterBar active={f.active} clear={f.clear} shown={rows.length} total={all.length}>
           <SearchBox value={f.values.q} onChange={(v) => f.set('q', v)} />
@@ -25,18 +25,16 @@ export function Locations() {
         </FilterBar>
         {rows.length === 0 ? <NoRows what="locations" /> : (
           <Tbl>
-            <thead><tr><th className={th}>Location</th><th className={th}>Organization</th><th className={th}>Region</th><th className={th}>Address</th><th className={th}>Admin</th><th className={thr}>People</th><th className={thr}>Seats</th><th className={th}>Status</th></tr></thead>
+            <thead><tr><th className={th}>Location</th><th className={th}>Organization</th><th className={th}>Location admin</th><th className={th}>Status</th><th className={thr}>Licensed users</th><th className={th}>Subscription</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={`${r.orgId}:${r.id}`}>
-                  <td className={`${td} font-medium`}>{r.name}</td>
-                  <td className={td}>{r.orgName}</td>
-                  <td className={td}>{r.region}</td>
-                  <td className={td}>{r.address}</td>
-                  <td className={td}>{r.admin}</td>
-                  <td className={tdr}>{r.people}</td>
-                  <td className={tdr}><Num to={saLink('license-assignment', null, { org: r.orgId })}>{r.seats}</Num></td>
+                  <td className={td}><div className="font-semibold">{r.name}</div><div className="text-xs text-gray-500">{r.address}</div></td>
+                  <td className={td}><div className="font-medium text-primary">{r.orgName}</div><div className="text-xs text-gray-500">{r.orgCode} · {r.region}</div></td>
+                  <td className={td}>{r.admin}{r.adminInvited ? <Chip tone="warn">Invited</Chip> : null}</td>
                   <td className={td}><Chip tone={r.active ? 'good' : 'mute'}>{r.active ? 'Active' : 'Inactive'}</Chip></td>
+                  <td className={tdr}><Num to={saLink('license-assignment', null, { org: r.orgId })}>{r.seats}</Num></td>
+                  <td className={td}>{r.subId ? <><div>{r.subId}</div><div className="text-xs text-gray-500">shared organization subscription</div></> : <span className="text-gray-500">None</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -55,6 +53,24 @@ export function LicenseAssignment() {
   return (
     <div>
       <PageTitle title="License Assignment" sub="Every seat and who holds it. Assigning and revoking is done by each organization." />
+      <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+        {[
+          ['Seats purchased', String(all.length), ''],
+          ['In use', String(all.filter((r) => r.status === 'assigned').length), 'accepted'],
+          ['Reserved', String(all.filter((r) => r.status === 'invited').length), 'pending invitations'],
+          ['Available', String(all.filter((r) => r.status === 'unassigned').length), ''],
+          ...[...new Set(all.map((r) => r.planName))].map((pn) => {
+            const mine = all.filter((r) => r.planName === pn);
+            return [pn, `${mine.filter((r) => r.status === 'assigned' || r.status === 'invited').length} / ${mine.length}`, 'assigned / seats'];
+          }),
+        ].map(([label, value, note]) => (
+          <div key={label} className="rounded-xl border border-gray-200 bg-white p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</div>
+            <div className="mt-1 text-xl font-semibold text-gray-900">{value}</div>
+            {note ? <div className="text-xs text-gray-500">{note}</div> : null}
+          </div>
+        ))}
+      </div>
       <Card>
         <FilterBar active={f.active} clear={f.clear} shown={rows.length} total={all.length}>
           <SearchBox value={f.values.q} onChange={(v) => f.set('q', v)} />
@@ -101,6 +117,20 @@ export function AddOns({ sub, setSub }: { sub: string | null; setSub: (s: string
       <PageTitle title="Add-ons" sub="Which add-ons are held, by how many organizations, and by whom." />
       <SubTabs tabs={ADDON_TABS} value={tab} onChange={setSub} />
       {tab === 'by-add-on' ? (
+        <>
+        <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            ['Add-ons in use', `${byAddon.filter((a) => a.qty > 0).length} of ${byAddon.length}`],
+            ['Seats bought', String(byAddon.reduce((t, a) => t + a.qty, 0))],
+            ['Assigned', `${byAddon.reduce((t, a) => t + a.assigned, 0)} of ${byAddon.reduce((t, a) => t + a.qty, 0)}`],
+            ['People using add-ons', String(new Set(byAddon.flatMap((a) => a.people.map((x) => x.id))).size)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl border border-gray-200 bg-white p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</div>
+              <div className="mt-1 text-xl font-semibold text-gray-900">{value}</div>
+            </div>
+          ))}
+        </div>
         <Card>
           {byAddon.length === 0 ? <Empty title="No add-ons in the catalogue" /> : (
             <Tbl>
@@ -120,6 +150,7 @@ export function AddOns({ sub, setSub }: { sub: string | null; setSub: (s: string
             </Tbl>
           )}
         </Card>
+        </>
       ) : (
         <Card>
           {byOrg.length === 0 ? <Empty title="No organization holds an add-on" /> : (

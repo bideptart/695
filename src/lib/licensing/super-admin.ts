@@ -306,6 +306,9 @@ export interface LocRow {
   address: string;
   active: boolean;
   admin: string;
+  adminInvited: boolean;
+  orgCode: string;
+  subId: string | null;
   people: number;
   seats: number;
 }
@@ -314,6 +317,7 @@ export const locationRowsAll = (orgs: Org[]): LocRow[] =>
   orgs.flatMap((o) =>
     o.locations.map((l) => {
       const ids = new Set(o.people.filter((p) => p.locationId === l.id).map((p) => p.id));
+      const adminOf = o.people.find((p) => p.id === l.adminPersonId);
       return {
         orgId: o.org.id,
         orgName: o.org.name,
@@ -322,7 +326,10 @@ export const locationRowsAll = (orgs: Org[]): LocRow[] =>
         region: l.region,
         address: l.address,
         active: l.active,
-        admin: o.people.find((p) => p.id === l.adminPersonId)?.name ?? '—',
+        admin: adminOf?.role === 'location_admin' ? adminOf.name : 'None',
+        adminInvited: Boolean(adminOf && adminOf.role === 'location_admin' && o.seats.some((x) => x.personId === adminOf.id && x.status === 'invited')),
+        orgCode: o.org.code,
+        subId: o.subscription?.id ?? null,
         people: ids.size,
         seats: o.seats.filter((x) => live(x) && x.personId && ids.has(x.personId)).length,
       };
