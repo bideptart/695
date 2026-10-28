@@ -199,6 +199,14 @@ function createMemoryStore(seed = {}) {
     async markTouchRestored(orgId, id, at) { const t = org(orgId).touches.find((x) => x.id === id); if (t) t.restoredAt = at; },
     async recordNotice(orgId, n) { org(orgId).notices.push(clone(n)); },
     async listNotices(orgId) { return clone(org(orgId).notices); },
+    async listUnsentNotices(orgId, maxAttempts = 10) { return clone(org(orgId).notices.filter((n) => !n.sentAt && (n.attempts || 0) < maxAttempts)); },
+    async markNotice(orgId, n, r) {
+      const row = org(orgId).notices.find((x) => x.kind === n.kind && x.forDate === n.forDate);
+      if (!row) return;
+      if (r.sentAt) row.sentAt = r.sentAt;
+      else row.attempts = (row.attempts || 0) + 1;
+      row.lastError = r.error || null;
+    },
     async listCompanyNumbers(orgId) { return clone(org(orgId).numbers.filter((n) => !n.released)); },
     async releaseNumber(orgId, d) { const n = org(orgId).numbers.find((x) => x.id === d.id); if (n) n.released = true; org(orgId).releasedNumbers.push(d.id); },
     async setUserStatus(orgId, personId, status) { const p = org(orgId).people.find((x) => x.id === personId); if (p) p.status = status; },

@@ -1859,7 +1859,7 @@ export const router = createBrowserRouter([
                are in the address so a screen can be linked to. */
             path: 'licensing/:tab?/:sub?',
             id: 'licensing',
-            element: <ProtectedRoute element={<Licensing />} guard={{ adminOnly: true }} sectionName="Licensing" />,
+            element: <ProtectedRoute element={<Licensing />} sectionName="Licensing" />,
           },
           {
             /* Super Admin Licensing: read only, all organizations. The screen

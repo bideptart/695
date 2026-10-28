@@ -62,7 +62,8 @@ export default function SuperAdminLicensing() {
   if (orgs && !allowed) return <AccessDenied section="Super Admin Licensing" />;
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] p-4 md:p-6" data-testid="licensing-super-admin">
+    <div className="h-full min-h-0 w-full overflow-y-auto overflow-x-hidden" data-testid="licensing-super-admin-scroll">
+    <div className="mx-auto w-full max-w-[1320px] p-4 pb-16 md:p-6 md:pb-20" data-testid="licensing-super-admin">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900">Licensing, all organizations</h1>
         <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">View only</span>
@@ -73,7 +74,7 @@ export default function SuperAdminLicensing() {
           <Button className="mt-3" size="sm" variant="outline" onClick={() => setTick((t) => t + 1)}>Try again</Button>
         </div>
       ) : !orgs ? (
-        <div className="space-y-3" aria-busy="true"><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full" /></div>
+        <div className="space-y-3" aria-busy="true"><Skeleton className="bg-slate-200 h-24 w-full" /><Skeleton className="bg-slate-200 h-64 w-full" /></div>
       ) : (
         <SaProvider value={{ orgs, today: todayOf(orgs) }}>
           {demo ? <div className="mb-3"><Note>Sample organizations (preview build). Nothing here is real data.</Note></div> : null}
@@ -110,6 +111,7 @@ export default function SuperAdminLicensing() {
           </div>
         </SaProvider>
       )}
+    </div>
     </div>
   );
 }

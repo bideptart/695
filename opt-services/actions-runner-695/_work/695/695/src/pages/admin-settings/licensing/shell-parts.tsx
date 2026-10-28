@@ -61,8 +61,8 @@ export function Header() {
   return (
     <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Admin settings › Licensing</div>
-        <h1 className="text-2xl font-bold text-gray-900">Licensing</h1>
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Admin settings › Billing and Licensing</div>
+        <h1 className="text-2xl font-bold text-gray-900">Billing and Licensing</h1>
         <p className="text-sm text-gray-500">Plans, seats and who holds them.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

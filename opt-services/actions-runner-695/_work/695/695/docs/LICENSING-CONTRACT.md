@@ -305,6 +305,43 @@ on}, exempt, graceExtensionDays, exportOffered, settings}` (non-owners: state on
 Switches (all in default-api `.env`): `LICENSING_LIFECYCLE_CRON=on` schedules the job at 00:20 UTC (off by
 default; it can be run by hand); `LICENSING_RELEASE_NUMBERS=on` allows the day-90 release (off).
 
+### Notices by e-mail (`LICENSING_NOTICES_EMAIL`, default OFF)
+
+`lib/notices.js`. The lifecycle job records each notice once (`licensing_notices`, unique company + kind +
+day); after the moves are saved it e-mails the unsent ones through the platform's existing mail call
+(`SmsController.sendNotification({email_notification:{subject, body, template:false}}, email, null, null,
+company_uuid)` - the company's own organisation sender and branding). Recipients: the Account Owner and the
+Location Admins (resolved ADMIN / MANAGER, ACTIVE, with an e-mail). Kinds: renewal due (−7/−3/−1), past due
+(days 0/3), restricted (daily), suspended, closed + export offered, final notice before release, trial
+ended. `sent_at` is set when every recipient was accepted; otherwise `attempts + 1` and it is retried next run
+(up to 10). A mail failure never blocks or undoes a move. Nothing about recipients or bodies is logged.
+
+### Schedules and switch-on scripts
+
+| Script | What it does |
+|---|---|
+| `scripts/go-schedules.sh [--go] [--with-renewals]` | prints the read-only expiry report; with `--go`: gate (live calls 0 twice), `LICENSING_LIFECYCLE_CRON=on` + `LICENSING_NOTICES_EMAIL=on` (leading newline), plain restart, smoke. `LICENSING_RENEWAL_CRON=on` only with `--with-renewals` (it charges; card payers need `LICENSING_GATEWAY=stripe`). Refuses when `LICENSING_SAFE_EXPIRY=off`. |
+| `scripts/go-stripe-test.sh [--go]` | reports the Stripe mode of every licensing company (`stripeModeReport.js` → `stripeModeStore.paymentFor`, modes only); refuses unless all are TEST; then `LICENSING_GATEWAY=stripe`, plain restart, smoke. |
+
+### What a lifecycle state means for CALLS (not enforced in default-api)
+
+The dialplan is served by fs-xml-api (`/opt/fs-xml-api-1.2.5/dialplan_service.py`), so call restrictions are
+NOT implemented in this kit. Today the only effect on calls is indirect: suspended/closed set
+`companies.plan_status = EXPIRED`, which signs users out of the portal and apps. A later fs-xml-api patch should
+read, per call, `licensing_subscriptions.state` for the caller's/callee's company (`company_uuid` via the
+domain → `companies.db_name`), cache it ~60 s, and apply:
+
+| `licensing_subscriptions.state` | Outbound (user → PSTN / external) | Inbound to a company number | Internal ext → ext | Voicemail | Campaign / dialer legs |
+|---|---|---|---|---|---|
+| active, trial, hold (past due) | allowed | ring as configured | allowed | yes | allowed |
+| restricted, trial_ended | **refused** (play "outgoing calls are paused; contact your administrator"); emergency numbers always allowed | ring as configured | allowed | yes | **refused** |
+| suspended | refused (emergency allowed) | answer, play "this service is suspended, please contact the account owner", hang up | refused | no new messages | refused |
+| closed / released | refused (emergency allowed) | numbers quarantined: same announcement, no routing | refused | no | refused |
+| no row (not on licensing) | unchanged (today's `companies.plan_status` rules) | unchanged | unchanged | unchanged | unchanged |
+
+The check must fail OPEN for inbound and emergency calls if the database cannot be read, and must never
+consult the old `companies.plan_status` for a company that has a licensing row.
+
 ### SAFE_EXPIRY (all companies)
 
 `patch_dist.py` patches `CronController.planInactive` and `releaseInactiveDID` (hourly). With

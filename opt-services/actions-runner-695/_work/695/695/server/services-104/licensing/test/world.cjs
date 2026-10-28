@@ -71,7 +71,7 @@ function makeWorld(opts = {}) {
   let today = opts.today || TODAY;
   const store = createMemoryStore({ plans: opts.plans || PLANS, catalogue: CATALOGUE, overrides: opts.overrides || OVERRIDES, orgs: [acme(opts.org || {})] });
   const gateway = opts.gateway || createSimulatedGateway();
-  const svc = createLicensingService({ store, gateway, taxProvider: opts.taxProvider, clock: () => today, now: () => `${today}T12:00:00.000Z` });
+  const svc = createLicensingService({ store, gateway, taxProvider: opts.taxProvider, mailer: opts.mailer, clock: () => today, now: () => `${today}T12:00:00.000Z` });
   const as = (role, personId, extra = {}) => Object.assign({ orgId: "org-acme", personId, role, actorName: personId }, extra);
   return {
     store, gateway, svc,

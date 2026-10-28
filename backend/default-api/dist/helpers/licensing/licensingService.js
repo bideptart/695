@@ -84,6 +84,8 @@ function createLicensingService(deps) {
      company address); settings.taxRate is then ignored. A tax that cannot be
      calculated stops the charge - it is never silently 0. */
   const taxProvider = deps.taxProvider || null;
+  const NOTICES = require("./notices");
+  const mailer = deps.mailer || null;
 
   /* ------------------------------------------------------------ state */
 
@@ -1276,6 +1278,21 @@ function createLicensingService(deps) {
 
     /** The daily lifecycle job: moves each licensing company between states,
         sends the notices, logs every move. Run AFTER runRenewals. */
+    /** E-mails the unsent lifecycle notices (LICENSING_NOTICES_EMAIL=on, or
+        opts.force). Separate from the moves: a mail failure never blocks one. */
+    async sendNotices(opts = {}) {
+      if (!opts.force && !NOTICES.on()) return { sent: 0, failed: 0, skipped: 0, off: true };
+      const m = mailer || NOTICES.createPlatformMailer();
+      return NOTICES.sendPending({
+        store, mailer: m, orgIds: await store.listOrgIds(), log: opts.log || ((l) => console.log(l)),
+        contextFor: async (orgId) => {
+          const st = await loadState(orgId, null);
+          const v = st ? lifecycleView(st) : null;
+          return { orgName: st && st.org.name, dueDate: v && v.dueDate, nextOn: v && v.next && v.next.on, nextState: v && v.next && v.next.state };
+        },
+      });
+    },
+
     async runLifecycle(asOf = clock(), opts = {}) {
       const releaseNumbers = opts.releaseNumbers !== undefined ? !!opts.releaseNumbers : String(process.env.LICENSING_RELEASE_NUMBERS || "").toLowerCase() === "on";
       const out = [];
@@ -1292,6 +1309,8 @@ function createLicensingService(deps) {
           out.push({ orgId, ok: false, message: e && e.message });
         }
       }
+      /* after every move is saved; failures are only logged and retried */
+      try { await api.sendNotices({ force: opts.sendNotices, log: opts.log }); } catch (e) { console.error("[licensing notices]", e && e.message); }
       return out;
     },
 

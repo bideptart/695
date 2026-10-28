@@ -66,8 +66,8 @@ const ComingSoon = ({ what }: { what: string }) => (
 
 const Loading = () => (
   <div className="space-y-3" aria-busy="true" aria-label="Loading">
-    <Skeleton className="h-24 w-full" />
-    <Skeleton className="h-64 w-full" />
+    <Skeleton className="bg-slate-200 h-24 w-full" />
+    <Skeleton className="bg-slate-200 h-64 w-full" />
   </div>
 );
 
@@ -107,15 +107,21 @@ export default function LicensingPage() {
     driver.api
       .load()
       .then((s) => !cancel && setSnap(s))
-      .catch(async () => {
+      .catch(async (e: unknown) => {
+        const r = (e as { response?: { status?: number; data?: { message?: string; error?: string; code?: string } } }).response;
+        const status = r?.status ?? 0;
+        const serverSays = r?.data?.message || r?.data?.error || (e as { message?: string }).message || '';
         const installed = await licensingServerAnswers();
-        if (!cancel) {
-          setError(
-            installed
-              ? 'Licensing could not be loaded. Check your connection and try again.'
-              : 'Licensing is not switched on for this server yet. Your plan, invoices and payments are still available under Billing.',
-          );
-        }
+        if (cancel) return;
+        /* Say what the server said, so a failure can be read and reported exactly. */
+        const detail = `${status ? `Server answered ${status}` : 'No answer from the server'}${serverSays ? `: ${serverSays}` : ''}.`;
+        setError(
+          !installed && (status === 404 || status === 0)
+            ? `Licensing is not switched on for this server yet. Your plan, invoices and payments are still available under Billing. ${detail}`
+            : status === 401
+              ? 'Your session has ended. Sign in again to open Licensing.'
+              : `Licensing could not be loaded. ${detail}`,
+        );
       });
     return () => {
       cancel = true;
@@ -176,7 +182,8 @@ export default function LicensingPage() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="mx-auto w-full max-w-[1240px] p-4 md:p-6" data-testid="licensing-shell">
+      <div className="h-full min-h-0 w-full overflow-y-auto overflow-x-hidden" data-testid="licensing-scroll">
+      <div className="mx-auto w-full max-w-[1240px] p-4 pb-16 md:p-6 md:pb-20" data-testid="licensing-shell">
         <Header />
         {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
 
@@ -234,6 +241,7 @@ export default function LicensingPage() {
             </Dialog>
           )
         ) : null}
+      </div>
       </div>
     </TooltipProvider>
   );

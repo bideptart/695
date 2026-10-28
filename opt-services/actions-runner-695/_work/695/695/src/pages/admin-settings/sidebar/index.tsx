@@ -548,12 +548,15 @@ export const adminSettingArr = (
          in its order). Offered to administrators; each tab is a screen of
          /admin-settings/licensing, which says so plainly when the server side
          is not installed yet. */
-      title: 'Licensing',
+      title: 'Billing and Licensing',
       type: 'accordion',
       value: 'licensing',
       icon: 'Billing',
-      enabled: Boolean(IS_ADMIN),
-      visible: Boolean(IS_ADMIN),
+      /* Everyone signed in sees their own part of it; the server decides the
+         person's role and what each tab may show or do (prices are hidden for
+         every role but the Account Owner). */
+      enabled: true,
+      visible: true,
       children: [
         ['My Plans', 'my-plans'],
         ['Subscription', 'subscription'],
@@ -562,24 +565,22 @@ export const adminSettingArr = (
         ['Add-ons', 'add-ons'],
         ['Usage & Limits', 'usage'],
         ['Billing & Orders', 'billing-orders'],
-      ].map(([title, tab]) => ({ title, path: `/admin-settings/licensing/${tab}`, icon: 'BillingPlanIcon' })),
-    },
-    {
-      /* Billing's pages come from one shared list, so this menu and the router
-         cannot drift apart. Admin-only, because who may look at the company's
-         money is a question about the person, not about which calling features
-         the company has bought. */
-      title: 'Billing',
-      type: 'accordion',
-      value: 'billing',
-      icon: 'Billing',
-      enabled: Boolean(IS_ADMIN),
-      visible: Boolean(IS_ADMIN),
-      children: BILLING_SECTIONS.map((section) => ({
-        title: section.label,
-        path: ABSOLUTE(section),
-        icon: section.icon,
-      })),
+      ]
+        .filter(([, tab]) =>
+          IS_ADMIN || IS_ACCOUNT_ADMIN ? true : ['my-plans', 'subscription', 'add-ons'].includes(tab),
+        )
+        .map(([title, tab]) => ({ title, path: `/admin-settings/licensing/${tab}`, icon: 'BillingPlanIcon' }))
+        /* The two records that still live on the existing billing pages, where the
+           money is really taken and the invoices really are: adding credits (Stripe)
+           and the invoice list. Everything else the old Billing menu offered is now
+           inside the seven tabs above. The old pages stay reachable by address. */
+        .concat(
+          (IS_ADMIN ? BILLING_SECTIONS : []).filter((section) => section.path === 'purchase' || section.path === 'invoices').map((section) => ({
+            title: section.path === 'purchase' ? 'Add credits' : 'Invoices',
+            path: ABSOLUTE(section),
+            icon: section.icon,
+          })),
+        ),
     },
     {
       key: 'admin-settings.compliance',

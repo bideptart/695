@@ -352,3 +352,29 @@ test("DB: backfill-owner-seats - report only writes nothing; apply assigns only 
     await s.close();
   }
 });
+
+/* Collation: existing tables are utf8mb4_unicode_ci, the server default is
+   utf8mb4_0900_ai_ci. Every licensing table must be unicode_ci and every
+   cross-table comparison the kit (and its patches) makes must run. */
+test("DB: collation - licensing tables are utf8mb4_unicode_ci and every cross-table query runs", { skip }, async () => {
+  const { Sequelize } = require(path.join(NM, "sequelize"));
+  const s = new Sequelize(URL_, { logging: false, dialectModule: require(path.join(NM, "mysql2")) });
+  const T = s.QueryTypes.SELECT;
+  try {
+    const bad = await s.query(`SELECT TABLE_NAME t, TABLE_COLLATION c FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                               AND (TABLE_NAME LIKE 'licensing\\_%' OR TABLE_NAME IN ('license_plan_changes','wallet_entries')) AND TABLE_COLLATION <> 'utf8mb4_unicode_ci'`, { type: T });
+    assert.deepEqual(bad, [], "every licensing table is utf8mb4_unicode_ci");
+    const badCols = await s.query(`SELECT TABLE_NAME t, COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLLATION_NAME IS NOT NULL
+                                   AND COLLATION_NAME <> 'utf8mb4_unicode_ci'`, { type: T });
+    assert.deepEqual(badCols, [], "no string column in another collation (existing tables included)");
+    /* the queries that failed: the report subselects, the patched renewPlanCron literal, the seat-features join */
+    await s.query("SELECT c.uuid, (SELECT state FROM licensing_subscriptions ls WHERE ls.company_uuid = c.uuid) st, (SELECT MAX(p.created_at) FROM licensing_payments p WHERE p.company_uuid = c.uuid) lp FROM companies c", { type: T });
+    await s.query("SELECT uuid FROM companies WHERE uuid NOT IN (SELECT company_uuid FROM licensing_subscriptions)", { type: T });
+    await s.query("SELECT ac.entitlement_key FROM licensing_addon_assignments a JOIN addon_catalogue ac ON ac.addon_key = a.addon_key", { type: T });
+    await s.query("SELECT l.uuid FROM company_licenses l JOIN license_plan_changes c ON c.license_uuid = l.uuid", { type: T });
+    await s.query("SELECT n.kind FROM licensing_notices n JOIN companies c ON c.uuid = n.company_uuid", { type: T });
+    await s.query("SELECT a.user_uuid FROM licensing_addon_assignments a JOIN users u ON u.uuid = a.user_uuid", { type: T });
+  } finally {
+    await s.close();
+  }
+});
