@@ -149,13 +149,24 @@ export type KpiItem = {
   sub?: ReactNode;
   tone?: 'warn' | 'ok' | 'bad' | 'acc';
   compact?: boolean;
+  /** Optional icon tile beside the label. */
+  icon?: LucideIcon;
 };
 
 export const Kpis = ({ items, cols }: { items: KpiItem[]; cols?: number }) => (
   <div className="cx-kpis" style={{ '--cx-kpi-cols': cols ?? items.length } as CSSProperties}>
     {items.map((k, i) => (
-      <div className="cx-kpi" key={i}>
-        <b>{k.label}</b>
+      <div className={cls('cx-kpi', k.icon && 'has-ic', k.tone && `is-${k.tone}`)} key={i}>
+        {k.icon ? (
+          <div className="cx-kpi-top">
+            <span className="cx-kpi-ic" aria-hidden="true">
+              <k.icon />
+            </span>
+            <b>{k.label}</b>
+          </div>
+        ) : (
+          <b>{k.label}</b>
+        )}
         <div className={cls('v', k.compact && 'sm', k.tone)}>
           {k.value}
           {k.small != null ? <small> {k.small}</small> : null}
