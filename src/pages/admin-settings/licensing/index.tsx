@@ -66,8 +66,8 @@ const ComingSoon = ({ what }: { what: string }) => (
 
 const Loading = () => (
   <div className="space-y-3" aria-busy="true" aria-label="Loading">
-    <Skeleton className="h-24 w-full" />
-    <Skeleton className="h-64 w-full" />
+    <Skeleton className="bg-slate-200 h-24 w-full" />
+    <Skeleton className="bg-slate-200 h-64 w-full" />
   </div>
 );
 
@@ -182,7 +182,8 @@ export default function LicensingPage() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="mx-auto w-full max-w-[1240px] p-4 md:p-6" data-testid="licensing-shell">
+      <div className="h-full min-h-0 w-full overflow-y-auto overflow-x-hidden" data-testid="licensing-scroll">
+      <div className="mx-auto w-full max-w-[1240px] p-4 pb-16 md:p-6 md:pb-20" data-testid="licensing-shell">
         <Header />
         {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
 
@@ -240,6 +241,7 @@ export default function LicensingPage() {
             </Dialog>
           )
         ) : null}
+      </div>
       </div>
     </TooltipProvider>
   );
