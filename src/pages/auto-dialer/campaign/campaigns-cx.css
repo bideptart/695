@@ -608,3 +608,66 @@
     overflow-x: auto;
   }
 }
+
+/* ---- round 6: room to breathe ----
+   Taller rows and wider cells; the mode reads as plain text before the
+   dates (the site is in the tooltip); three action icons and a More menu. */
+.cx.cx-cl .cx-cl-tbl tbody td {
+  padding-top: 15px;
+  padding-bottom: 15px;
+}
+.cx.cx-cl .cx-cl-tbl th {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.cx.cx-cl .cx-cl-tbl th,
+.cx.cx-cl .cx-cl-tbl td {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.cx.cx-cl .cx-cl-tbl th:first-child,
+.cx.cx-cl .cx-cl-tbl td:first-child {
+  padding-left: 20px;
+}
+.cx.cx-cl .cx-cl-tbl th:last-child,
+.cx.cx-cl .cx-cl-tbl td:last-child {
+  padding-right: 16px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-cname b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cx.cx-cl .cx-cl-meta {
+  gap: 0;
+  margin-top: 4px;
+}
+.cx.cx-cl .cx-cl-meta .cx-mode {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: inherit;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-meta .cx-mode svg {
+  display: none;
+}
+.cx.cx-cl .cx-cl-meta .cx-cl-inmode::after {
+  content: '·';
+  margin: 0 6px;
+  color: var(--cx-ink-4);
+}
+.cx.cx-cl .cx-cl-team > div {
+  line-height: 1.35;
+}
+.cx.cx-cl .cx-cl-sub {
+  margin-top: 3px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-acts,
+.cx.cx-cl .cx-cl-tbl .cx-acts {
+  gap: 6px;
+}
+.cx-cl-more {
+  min-width: 150px;
+}

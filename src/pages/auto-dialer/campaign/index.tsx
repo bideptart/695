@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  MoreHorizontal,
   Volume2,
   Pause,
   Pencil,
@@ -27,6 +28,12 @@ import {
 } from 'lucide-react';
 
 import SideDrawer from '@/components/custom/side-drawer';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { handleAlert } from '@/lib/utils';
 import {
   allNumbersList,
@@ -363,9 +370,8 @@ const CampaignRow = ({
           <span className="cx-cl-inmode">
             {modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}
           </span>
-          <span className="cx-cl-where">
-            {site}
-            {days.startDay ? ` · ${days.windowText}` : ' · no dates set'}
+          <span className="cx-cl-where" title={site}>
+            {days.startDay ? days.windowText : 'No dates set'}
           </span>
         </div>
       </td>
@@ -499,23 +505,58 @@ const CampaignRow = ({
           )}
           <IconAction icon={Eye} label="Open" reason={gates.open} onClick={() => onOpen(row)} />
           <IconAction icon={Pencil} label="Edit" reason={editReason} onClick={() => onEdit(row)} />
-          <IconAction icon={Copy} label="Copy" reason={gates.create} onClick={() => onCopy(row)} />
-          <IconAction
-            icon={Trash2}
-            label="Delete"
-            reason={deleteReason}
-            onClick={() => onDelete(row)}
-          />
-          {/* Kept from the old row: a campaign past its end date can be given
-              a new run. Shown only where it applies. */}
-          {canReschedule ? (
-            <IconAction
-              icon={CalendarClock}
-              label="Reschedule"
-              reason={gates.run}
-              onClick={() => onReschedule(row)}
-            />
-          ) : null}
+          {/* The rarer actions wait behind "More", so a row shows three icons
+              instead of six. The menu sits in a portal, and React still bubbles
+              its clicks to the row - which would open the campaign - so they
+              stop here. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="cx-ib"
+                title="More"
+                aria-label="More actions"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="cx-cl-more"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {/* Kept from the old row: a campaign past its end date can be
+                  given a new run. Shown only where it applies. */}
+              {canReschedule ? (
+                <DropdownMenuItem
+                  disabled={Boolean(gates.run)}
+                  title={gates.run || undefined}
+                  onSelect={() => onReschedule(row)}
+                >
+                  <CalendarClock aria-hidden="true" />
+                  Reschedule
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                disabled={Boolean(gates.create)}
+                title={gates.create || undefined}
+                onSelect={() => onCopy(row)}
+              >
+                <Copy aria-hidden="true" />
+                Copy
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={Boolean(deleteReason)}
+                title={deleteReason || undefined}
+                onSelect={() => onDelete(row)}
+              >
+                <Trash2 aria-hidden="true" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </td>
     </tr>
