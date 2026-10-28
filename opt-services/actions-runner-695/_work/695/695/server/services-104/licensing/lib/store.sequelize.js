@@ -38,6 +38,43 @@ const json = (v, d) => {
 };
 const dbTime = (isoStr) => (isoStr ? new Date(isoStr) : new Date());
 
+/* users.role is free text. Resolve the way RoleResolverService.resolveIdentity
+   does: custom_role_uuid -> its parent predefined role; else role_uuid ->
+   roles.name; else (only when no custom role was set) the text if it already
+   IS a system key. A custom role that no longer resolves never falls back to
+   the text (a deleted custom role named "ADMIN" must not make an owner). */
+const SYSTEM_KEYS = ["ADMIN", "SUB-ADMIN", "MANAGER", "AGENT", "SUPERVISOR"];
+const normaliseSystemRole = (v) => {
+  const k = String(v === null || v === undefined ? "" : v).trim().toUpperCase().replace(/_/g, "-");
+  return SYSTEM_KEYS.includes(k) ? k : null;
+};
+function resolveSystemRole(row) {
+  if (row.custom_role_uuid) {
+    const k = normaliseSystemRole(row.custom_parent_name);
+    if (k) return k;
+    return null;
+  }
+  if (row.role_uuid) {
+    const k = normaliseSystemRole(row.role_uuid_name);
+    if (k) return k;
+  }
+  if (row.role_text_role_name) { const k = normaliseSystemRole(row.role_text_role_name); if (k) return k; }
+  if (row.role_text_custom_parent_name) { const k = normaliseSystemRole(row.role_text_custom_parent_name); if (k) return k; }
+  return normaliseSystemRole(row.role);
+}
+const PEOPLE_SQL = `
+  SELECT u.uuid, u.first_name, u.last_name, u.email, u.role, u.role_uuid, u.custom_role_uuid, u.site_uuid, u.status, u.created_at,
+         cp.name AS custom_parent_name, ru.name AS role_uuid_name, rt.name AS role_text_role_name, ctp.name AS role_text_custom_parent_name
+  FROM users u
+  LEFT JOIN custom_roles c   ON c.uuid = u.custom_role_uuid AND c.company_uuid = u.company_uuid
+  LEFT JOIN roles cp         ON cp.uuid = c.role_uuid
+  LEFT JOIN roles ru         ON ru.uuid = u.role_uuid
+  LEFT JOIN roles rt         ON rt.uuid = u.role
+  LEFT JOIN custom_roles ct  ON ct.uuid = u.role AND ct.company_uuid = u.company_uuid
+  LEFT JOIN roles ctp        ON ctp.uuid = ct.role_uuid
+  WHERE u.company_uuid = :orgId AND u.deleted_at IS NULL
+  ORDER BY u.created_at ASC, u.id ASC`;
+
 async function q(sql, replacements = {}, type = "SELECT") {
   const s = sequelize();
   const ctx = als.getStore();
@@ -72,10 +109,11 @@ function createSequelizeStore(options = {}) {
     },
 
     async getOrg(orgId) {
-      const [c] = await q("SELECT uuid, name, db_name, created_at FROM companies WHERE uuid = :orgId AND deleted_at IS NULL", { orgId });
+      const [c] = await q("SELECT uuid, name, db_name, country, created_at FROM companies WHERE uuid = :orgId AND deleted_at IS NULL", { orgId });
       if (!c) return null;
-      const [owner] = await q("SELECT uuid FROM users WHERE company_uuid = :orgId AND role = 'ADMIN' AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1", { orgId });
-      return { id: c.uuid, code: String(c.db_name || c.uuid).replace(/^mcm_/, "").toUpperCase(), name: c.name, ownerPersonId: owner ? owner.uuid : null, createdAt: day(c.created_at) };
+      /* The owner = the earliest person whose RESOLVED role is ADMIN. */
+      const owner = (await q(PEOPLE_SQL, { orgId })).find((u) => resolveSystemRole(u) === "ADMIN");
+      return { id: c.uuid, code: String(c.db_name || c.uuid).replace(/^mcm_/, "").toUpperCase(), name: c.name, country: c.country || null, ownerPersonId: owner ? owner.uuid : null, createdAt: day(c.created_at) };
     },
 
     async getSubscription(orgId) {
@@ -96,29 +134,45 @@ function createSequelizeStore(options = {}) {
         { orgId, cycle: s.cycle, renewal: s.renewal, state: s.state, main: s.mainPlanUuid, ts: s.trialStart || null, te: s.trialEnd || null, cancel: s.cancelAtRenewal ? 1 : 0, pending: s.pendingCycle || null, attempts: s.renewalAttempts || 0, last: s.lastRenewedOn || null }, "RAW");
     },
 
+    /* companies plan columns, kept in step with the subscription in the SAME
+       transaction (licensingService.deriveCompany). INACTIVE (switched off by a
+       super admin) is never overwritten. licenses = non-revoked licence rows. */
+    async syncCompany(orgId, f) {
+      await q(`UPDATE companies SET plan_expiration_date = :exp,
+                 plan_status = IF(plan_status = 'INACTIVE', 'INACTIVE', :status),
+                 plan_uuid = :plan, plan_duration = :dur, is_trial = :trial,
+                 licenses = (SELECT COUNT(*) FROM company_licenses l WHERE l.company_uuid = :orgId AND l.is_license_revoked = 0),
+                 updated_at = NOW()
+               WHERE uuid = :orgId`,
+        { orgId, exp: f.plan_expiration_date, status: f.plan_status, plan: f.plan_uuid, dur: f.plan_duration, trial: f.is_trial }, "RAW");
+    },
     async getSettings(orgId) {
       const [r] = await q("SELECT * FROM licensing_settings WHERE company_uuid = :orgId", { orgId });
       if (!r) return null;
       return {
         upgradeCharge: r.upgrade_charge, pay: { renewal: r.pay_renewal, seat: r.pay_seat, plan_change: r.pay_plan_change, addon: r.pay_addon },
-        trialDays: Number(r.trial_days), taxRate: Number(r.tax_rate) || 0,
+        trialDays: Number(r.trial_days), taxRate: Number(r.tax_rate) || 0, holdGraceDays: r.hold_grace_days === undefined || r.hold_grace_days === null ? undefined : Number(r.hold_grace_days),
+        suspendDay: r.suspend_day === undefined ? undefined : Number(r.suspend_day), closeDay: r.close_day === undefined ? undefined : Number(r.close_day),
+        releaseDay: r.release_day === undefined ? undefined : Number(r.release_day), finalNoticeDays: r.final_notice_days === undefined ? undefined : Number(r.final_notice_days),
+        trialNumbersDay: r.trial_numbers_day === undefined ? undefined : Number(r.trial_numbers_day), trialDataDay: r.trial_data_day === undefined ? undefined : Number(r.trial_data_day),
+        noticeDays: json(r.notice_days, undefined), pastDueNoticeDays: json(r.past_due_notice_days, undefined),
         autoTopUp: { on: !!r.auto_topup_on, belowCents: Number(r.auto_topup_below_cents) || 0, addCents: Number(r.auto_topup_add_cents) || 0 },
         topUpSteps: json(r.topup_steps, undefined),
       };
     },
     async saveSettings(orgId, s) {
       const steps = Array.isArray(s.topUpSteps) ? JSON.stringify(s.topUpSteps) : null;
-      await q(`INSERT INTO licensing_settings (company_uuid, upgrade_charge, pay_renewal, pay_seat, pay_plan_change, pay_addon, trial_days, tax_rate, auto_topup_on, auto_topup_below_cents, auto_topup_add_cents, topup_steps, created_at, updated_at)
-               VALUES (:orgId, :uc, :pr, :ps, :ppc, :pa, :td, :tax, :on, :below, :add, :steps, NOW(), NOW())
+      await q(`INSERT INTO licensing_settings (company_uuid, upgrade_charge, pay_renewal, pay_seat, pay_plan_change, pay_addon, trial_days, tax_rate, hold_grace_days, auto_topup_on, auto_topup_below_cents, auto_topup_add_cents, topup_steps, created_at, updated_at)
+               VALUES (:orgId, :uc, :pr, :ps, :ppc, :pa, :td, :tax, :grace, :on, :below, :add, :steps, NOW(), NOW())
                ON DUPLICATE KEY UPDATE upgrade_charge = VALUES(upgrade_charge), pay_renewal = VALUES(pay_renewal), pay_seat = VALUES(pay_seat), pay_plan_change = VALUES(pay_plan_change),
-               pay_addon = VALUES(pay_addon), trial_days = VALUES(trial_days), tax_rate = VALUES(tax_rate), auto_topup_on = VALUES(auto_topup_on),
+               pay_addon = VALUES(pay_addon), trial_days = VALUES(trial_days), tax_rate = VALUES(tax_rate), hold_grace_days = VALUES(hold_grace_days), auto_topup_on = VALUES(auto_topup_on),
                auto_topup_below_cents = VALUES(auto_topup_below_cents), auto_topup_add_cents = VALUES(auto_topup_add_cents), topup_steps = VALUES(topup_steps), updated_at = NOW()`,
-        { orgId, uc: s.upgradeCharge, pr: s.pay.renewal, ps: s.pay.seat, ppc: s.pay.plan_change, pa: s.pay.addon, td: s.trialDays, tax: s.taxRate || 0, on: s.autoTopUp.on ? 1 : 0, below: s.autoTopUp.belowCents || 0, add: s.autoTopUp.addCents || 0, steps }, "RAW");
+        { orgId, uc: s.upgradeCharge, pr: s.pay.renewal, ps: s.pay.seat, ppc: s.pay.plan_change, pa: s.pay.addon, td: s.trialDays, tax: s.taxRate || 0, grace: s.holdGraceDays || 0, on: s.autoTopUp.on ? 1 : 0, below: s.autoTopUp.belowCents || 0, add: s.autoTopUp.addCents || 0, steps }, "RAW");
     },
 
     /* Plans: the same rows /api/plan/list serves. Prices stay in plans.cost. */
     async listPlans() {
-      const rows = await q(`SELECT uuid, plan_name, description, is_trial, trial_period, cost, licenses, sales_led, billing_model, product_line, tier, tier_rank, min_seats,
+      const rows = await q(`SELECT uuid, plan_name, description, is_trial, trial_period, trial_requires_card, cost, licenses, sales_led, billing_model, product_line, tier, tier_rank, min_seats,
                                    show_on_pricing, sort_order, status, features
                             FROM plans WHERE status = 'A' AND deleted_at IS NULL`);
       return rows.map((p) => Object.assign({}, p, { cost: json(p.cost, []), features: json(p.features, null) }));
@@ -136,11 +190,12 @@ function createSequelizeStore(options = {}) {
     },
 
     async listPeople(orgId) {
-      const rows = await q("SELECT uuid, first_name, last_name, email, role, site_uuid, status FROM users WHERE company_uuid = :orgId AND deleted_at IS NULL", { orgId });
-      return rows.map((u) => ({ id: u.uuid, name: `${u.first_name || ""} ${u.last_name || ""}`.trim() || u.email, email: u.email, role: u.role, locationId: u.site_uuid || "", status: u.status }));
+      const rows = await q(PEOPLE_SQL, { orgId });
+      /* role = the RESOLVED system role (null when it cannot be resolved). */
+      return rows.map((u) => ({ id: u.uuid, name: `${u.first_name || ""} ${u.last_name || ""}`.trim() || u.email, email: u.email, role: resolveSystemRole(u), locationId: u.site_uuid || "", status: u.status }));
     },
     async listLocations(orgId) {
-      const rows = await q("SELECT uuid, name, address, city, state, timezone, is_active, admin_user_uuid FROM sites WHERE company_uuid = :orgId AND deleted_at IS NULL ORDER BY name", { orgId });
+      const rows = await q("SELECT uuid, name, address, city, state, country, postal_code, timezone, is_active, admin_user_uuid FROM sites WHERE company_uuid = :orgId AND deleted_at IS NULL ORDER BY name", { orgId });
       return rows.map((s) => ({ id: s.uuid, name: s.name, address: [s.address, s.city].filter(Boolean).join(", "), region: s.state || "", timezone: s.timezone || "", adminPersonId: s.admin_user_uuid || null, active: Number(s.is_active) !== 0 }));
     },
     async listGroups(orgId, auth) {
@@ -148,13 +203,14 @@ function createSequelizeStore(options = {}) {
     },
     async insertLocation(orgId, l) {
       const id = uuid();
-      await q(`INSERT INTO sites (uuid, company_uuid, name, address, state, timezone, is_active, admin_user_uuid, created_at, updated_at)
-               VALUES (:id, :orgId, :name, :address, :region, :tz, 1, :admin, NOW(), NOW())`,
-        { id, orgId, name: l.name, address: (l.address || "").slice(0, 100), region: (l.region || "").slice(0, 50), tz: l.timezone || null, admin: l.adminPersonId || null }, "RAW");
+      /* address, city, state, country, postal_code are NOT NULL on sites. */
+      await q(`INSERT INTO sites (uuid, company_uuid, name, address, city, state, country, postal_code, timezone, is_active, admin_user_uuid, created_at, updated_at)
+               VALUES (:id, :orgId, :name, :address, :city, :region, :country, :postal, :tz, 1, :admin, NOW(), NOW())`,
+        { id, orgId, name: l.name, address: (l.address || "").slice(0, 100), city: (l.city || "Unknown").slice(0, 50), region: (l.region || "").slice(0, 50), country: (l.country || "Unknown").slice(0, 50), postal: (l.postalCode || "").slice(0, 10), tz: l.timezone || null, admin: l.adminPersonId || null }, "RAW");
       return Object.assign({ id, active: true }, l);
     },
     async updateLocation(orgId, id, p) {
-      const cols = { name: "name", address: "address", region: "state", timezone: "timezone", adminPersonId: "admin_user_uuid" };
+      const cols = { name: "name", address: "address", region: "state", timezone: "timezone", city: "city", country: "country", postalCode: "postal_code", adminPersonId: "admin_user_uuid" };
       const sets = [];
       const repl = { orgId, id };
       Object.keys(cols).forEach((k) => { if (p[k] !== undefined) { sets.push(`${cols[k]} = :${k}`); repl[k] = p[k]; } });
@@ -249,7 +305,7 @@ function createSequelizeStore(options = {}) {
         roleUuid = byKey.get(systemRole) ? byKey.get(systemRole).uuid : null;
       } catch (e) { roleUuid = null; }
       if (!roleUuid) {
-        const [r] = await q("SELECT uuid FROM roles WHERE UPPER(name) = :n AND (company_uuid IS NULL OR company_uuid = '') LIMIT 1", { n: systemRole });
+        const [r] = await q("SELECT uuid FROM roles WHERE UPPER(REPLACE(name, '_', '-')) = :n AND company_uuid = 'PREDEFINED' LIMIT 1", { n: systemRole });
         roleUuid = r ? r.uuid : null;
       }
       await q("UPDATE users SET role = :role, role_uuid = :ru, custom_role_uuid = NULL, updated_at = NOW() WHERE uuid = :personId AND company_uuid = :orgId", { orgId, personId, role: systemRole, ru: roleUuid }, "RAW");
@@ -283,8 +339,10 @@ function createSequelizeStore(options = {}) {
       return rows.map((r) => ({ id: r.uuid, at: iso(r.created_at), kind: r.kind, amountCents: Number(r.amount_cents), balanceAfterCents: Number(r.balance_after_cents), note: r.note }));
     },
     async listCards(orgId) {
-      const rows = await q("SELECT payment_method_id, card_id, last4, brand, exp_month, exp_year, is_primary FROM cards WHERE company_uuid = :orgId ORDER BY is_primary DESC, id DESC", { orgId });
-      return rows.map((c) => ({ id: c.payment_method_id || c.card_id, brand: c.brand, last4: c.last4, expires: `${String(c.exp_month || "").padStart(2, "0")}/${String(c.exp_year || "").slice(-2)}`, primary: Number(c.is_primary) === 1 }));
+      /* Only rows with a Stripe payment method (cards.card_id is encrypted, not
+         a payment method). last4 is SMALLINT: "0123" reads back as 123. */
+      const rows = await q("SELECT payment_method_id, last4, brand, exp_month, exp_year, is_primary FROM cards WHERE company_uuid = :orgId AND payment_method_id IS NOT NULL AND payment_method_id <> '' ORDER BY is_primary DESC, id DESC", { orgId });
+      return rows.map((c) => ({ id: c.payment_method_id, brand: c.brand, last4: c.last4 === null || c.last4 === undefined ? "" : String(c.last4).padStart(4, "0"), expires: `${String(c.exp_month || "").padStart(2, "0")}/${String(c.exp_year || "").slice(-2)}`, primary: Number(c.is_primary) === 1 }));
     },
 
     async findOrderByKey(orgId, key) {
@@ -370,6 +428,77 @@ function createSequelizeStore(options = {}) {
 
     /* One billings row per paid licensing payment, so the existing Billing
        history and the back office see it. charge_token = licensing_payments.uuid. */
+    /* --- plan-expiry lifecycle (licensing_lifecycle*, licensing_notices) --- */
+    async getLifecycle(orgId) {
+      const [r] = await q("SELECT exempt, grace_extension_days FROM licensing_lifecycle WHERE company_uuid = :orgId", { orgId });
+      return r ? { exempt: Number(r.exempt) === 1, graceExtensionDays: Number(r.grace_extension_days) || 0 } : null;
+    },
+    async saveLifecycle(orgId, lc) {
+      await q(`INSERT INTO licensing_lifecycle (company_uuid, exempt, grace_extension_days, updated_by, updated_at) VALUES (:orgId, :ex, :g, :by, NOW())
+               ON DUPLICATE KEY UPDATE exempt = VALUES(exempt), grace_extension_days = VALUES(grace_extension_days), updated_by = VALUES(updated_by), updated_at = NOW()`,
+        { orgId, ex: lc.exempt ? 1 : 0, g: Number(lc.graceExtensionDays) || 0, by: lc.updatedBy || null }, "RAW");
+    },
+    async insertMove(orgId, m) {
+      const id = uuid();
+      await q("INSERT INTO licensing_lifecycle_moves (uuid, company_uuid, from_state, to_state, reason, actor, created_at) VALUES (:id, :orgId, :from, :to, :reason, :actor, :at)",
+        { id, orgId, from: m.from, to: m.to, reason: String(m.reason || "").slice(0, 255), actor: String(m.actor || "").slice(0, 120), at: dbTime(m.at) }, "RAW");
+      return Object.assign({ id, undoneAt: null }, m);
+    },
+    async listMoves(orgId) {
+      const rows = await q("SELECT * FROM licensing_lifecycle_moves WHERE company_uuid = :orgId ORDER BY id DESC LIMIT 200", { orgId });
+      return rows.map((r) => ({ id: r.uuid, at: iso(r.created_at), from: r.from_state, to: r.to_state, reason: r.reason, actor: r.actor, undoneAt: iso(r.undone_at) }));
+    },
+    async markMoveUndone(orgId, id, at) { await q("UPDATE licensing_lifecycle_moves SET undone_at = :at WHERE uuid = :id AND company_uuid = :orgId", { orgId, id, at: dbTime(at) }, "RAW"); },
+    async insertTouch(orgId, t) {
+      const id = uuid();
+      await q(`INSERT INTO licensing_lifecycle_touches (uuid, company_uuid, kind, ref_uuid, action, prev_value, reason, restorable, created_at)
+               VALUES (:id, :orgId, :kind, :ref, :action, :prev, :reason, :rest, :at)`,
+        { id, orgId, kind: t.kind, ref: t.ref, action: t.action, prev: t.prev || null, reason: String(t.reason || "").slice(0, 255), rest: t.restorable ? 1 : 0, at: dbTime(t.at) }, "RAW");
+      return Object.assign({ id, restoredAt: null }, t);
+    },
+    async listTouches(orgId) {
+      const rows = await q("SELECT * FROM licensing_lifecycle_touches WHERE company_uuid = :orgId ORDER BY id", { orgId });
+      return rows.map((r) => ({ id: r.uuid, kind: r.kind, ref: r.ref_uuid, action: r.action, prev: r.prev_value, reason: r.reason, restorable: Number(r.restorable) === 1, at: iso(r.created_at), restoredAt: iso(r.restored_at) }));
+    },
+    async markTouchRestored(orgId, id, at) { await q("UPDATE licensing_lifecycle_touches SET restored_at = :at WHERE uuid = :id AND company_uuid = :orgId", { orgId, id, at: dbTime(at) }, "RAW"); },
+    async recordNotice(orgId, n) {
+      await q("INSERT IGNORE INTO licensing_notices (company_uuid, kind, for_date, created_at) VALUES (:orgId, :kind, :d, NOW())", { orgId, kind: n.kind, d: n.forDate }, "RAW");
+    },
+    async listNotices(orgId) {
+      const rows = await q("SELECT kind, DATE_FORMAT(for_date, '%Y-%m-%d') d FROM licensing_notices WHERE company_uuid = :orgId ORDER BY id", { orgId });
+      return rows.map((r) => ({ kind: r.kind, forDate: r.d }));
+    },
+    async listCompanyNumbers(orgId) {
+      const rows = await q("SELECT uuid, did_number FROM did_numbers WHERE company_uuid = :orgId AND deleted_at IS NULL", { orgId });
+      return rows.map((r) => ({ id: r.uuid, number: r.did_number }));
+    },
+    /* Day-90 release: the same call the old releaseInactiveDID makes (soft
+       delete + routing cleared; the nightly purge gives it back to the carrier
+       under the numbers rules - never resold). Only reached when
+       LICENSING_RELEASE_NUMBERS=on. */
+    async releaseNumber(orgId, d) {
+      const [c] = await q("SELECT db_name FROM companies WHERE uuid = :orgId", { orgId });
+      const CommonHelper = require("../CommonHelper").default;
+      await CommonHelper.releaseDidForwarding(c && c.db_name, d.number, { uuid: d.id, company_uuid: orgId });
+    },
+    async setUserStatus(orgId, personId, status) {
+      await q("UPDATE users SET status = :status, updated_at = NOW() WHERE uuid = :personId AND company_uuid = :orgId", { orgId, personId, status }, "RAW");
+    },
+    /* The payment RECORD of a renewal (not a state flag): a paid licensing
+       payment under that renewal's own idempotency key. */
+    async renewalPaid(orgId, due) {
+      const [r] = await q(`SELECT uuid, created_at FROM licensing_payments WHERE company_uuid = :orgId AND status = 'paid'
+                           AND idempotency_key LIKE :k ORDER BY id DESC LIMIT 1`, { orgId, k: `renewal:${orgId}:${due}:%` });
+      return r ? { id: r.uuid, forDate: due, at: iso(r.created_at) } : null;
+    },
+    async paymentPending(orgId) {
+      const [r] = await q("SELECT COUNT(*) n FROM licensing_payments WHERE company_uuid = :orgId AND status = 'pending'", { orgId });
+      return Number(r.n) > 0;
+    },
+    /* 695 keeps no port-out record. Until one exists this answers false and
+       the release stays behind LICENSING_RELEASE_NUMBERS (off). */
+    async portOutInProgress() { return false; },
+
     async mirrorBilling(orgId, p) {
       const type = { seat: "License Purchase", plan_change: "Plan Payment", renewal: "Plan Renew", addon: "Add-on Purchase", topup: "Account Refill" }[p.kind] || "Plan Payment";
       const mode = p.method === "card" ? "Credit Card" : "Wallet";
@@ -379,7 +508,11 @@ function createSequelizeStore(options = {}) {
     },
   };
 
+  /* Atomic: one guarded UPDATE (a debit only when amount >= x, checked by
+     affected rows) and the ledger row, in one transaction - the org lock's,
+     or its own when called outside one. */
   async function move(orgId, cents, e) {
+    if (!als.getStore()) return sequelize().transaction((tx) => als.run({ tx }, () => move(orgId, cents, e)));
     const key = e.key;
     const seen = await q("SELECT balance_after_cents FROM wallet_entries WHERE company_uuid = :orgId AND idempotency_key = :key", { orgId, key });
     if (seen.length) return Number(seen[0].balance_after_cents);
@@ -401,4 +534,4 @@ function createSequelizeStore(options = {}) {
   return store;
 }
 
-module.exports = { createSequelizeStore };
+module.exports = { createSequelizeStore, resolveSystemRole };

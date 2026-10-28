@@ -11,11 +11,16 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Activity,
+  AlertTriangle,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
   Copy,
   Eye,
+  Headphones,
+  PhoneOutgoing,
+  Target,
   Volume2,
   Pause,
   Pencil,
@@ -700,6 +705,15 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     return map;
   }, [allCampaigns]);
 
+  const stateCounts = useMemo(() => {
+    const out: Partial<Record<CampaignState, number>> = {};
+    allCampaigns.forEach((row) => {
+      const st = stateById[String(row?._id)];
+      if (st) out[st] = (out[st] || 0) + 1;
+    });
+    return out;
+  }, [allCampaigns, stateById]);
+
   const kpis = useMemo(() => {
     const count = (s: CampaignState) =>
       allCampaigns.filter((r) => stateById[String(r?._id)] === s).length;
@@ -1031,12 +1045,14 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const KPIS: KpiItem[] = [
     {
       label: 'Running now',
+      icon: Activity,
       value: kpis.running,
       small: `/ ${kpis.total}`,
       sub: `${kpis.scheduled} scheduled · ${kpis.paused} paused`,
     },
     {
       label: 'Need attention',
+      icon: AlertTriangle,
       value: attention,
       tone: attention ? 'warn' : undefined,
       sub: notReceiving
@@ -1046,12 +1062,14 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     kpis.boards
       ? {
           label: 'Agents on duty',
+          icon: Headphones,
           value: kpis.onDuty,
           small: kpis.people ? `/ ${kpis.people}` : undefined,
           sub: 'signed in, across running campaigns',
         }
       : {
           label: 'Agents on duty',
+          icon: Headphones,
           value: 'Not reported',
           compact: true,
           sub: 'shows while a campaign is running',
@@ -1060,11 +1078,13 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       /* Not "Calls today": the stored figures count contacts called since
          each campaign began, and nothing on this page counts by day. */
       label: 'Contacts called',
+      icon: PhoneOutgoing,
       value: fmt(kpis.dialed),
       sub: `${fmt(kpis.answered)} reached a person`,
     },
     {
       label: 'Reach rate',
+      icon: Target,
       value: kpis.dialed ? `${Math.round((kpis.answered / kpis.dialed) * 100)}%` : 'No calls yet',
       compact: !kpis.dialed,
       sub: 'people reached ÷ contacts called',
@@ -1097,16 +1117,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       ) : null}
 
       {!embedded ? <Kpis items={KPIS} /> : null}
-
-      <div className="cx-toolbar">
-        <SearchBox value={search} onChange={setSearch} placeholder="Search campaigns" />
-        <Seg
-          label="Campaign state"
-          value={filter}
-          onChange={setFilter}
-          options={FILTERS.map(([value, label]) => ({ value, label }))}
-        />
-      </div>
 
       <Card
         foot={
@@ -1156,6 +1166,20 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           </>
         }
       >
+        {/* Search and the state filter head the table they act on. */}
+        <div className="cx-toolbar cx-cl-bar">
+          <SearchBox value={search} onChange={setSearch} placeholder="Search campaigns" />
+          <Seg
+            label="Campaign state"
+            value={filter}
+            onChange={setFilter}
+            options={FILTERS.map(([value, label]) => ({
+              value,
+              label,
+              count: value === 'all' ? allCampaigns.length : stateCounts[value] || 0,
+            }))}
+          />
+        </div>
         <div className="cx-tblwrap">
           <table className="cx-tbl cx-cl-tbl">
             <thead>

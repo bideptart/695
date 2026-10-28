@@ -21,7 +21,9 @@ seat prices come from `plans.cost` (same discount rule as `pricing-cards.ts pric
 | Immediate upgrade charged per `licensing_settings.upgrade_charge`: `full_price` (default) or `prorated_difference` | `rules.quotePlanChange` |
 | Who pays, per kind (`renewal`, `seat`, `plan_change`, `addon`): `card` \| `credits` \| `credits_then_card`. Defaults renewal=card, others=credits | `rules.resolvePayment`, `licensing_settings.pay_*` |
 | Wallet auto top-up: when a credits charge is not covered, top up by whole steps of `auto_topup_add_cents` (card), then pay | `rules.topUpNeeded` |
-| 14-day trial (`licensing_settings.trial_days`) only on plans with `plans.is_trial = 1`; first bill on the trial end | `rules.startTrial`, `signUp` |
+| Trial only on plans with **`plans.trial_period > 0`, for that many days** (as live sign-up, AuthController); `licensing_settings.trial_days` is only a fallback. A card is required unless `plans.trial_requires_card = 'N'`. First bill on the trial end. (`plans.is_trial` is NOT read.) | `rules.startTrial`, `signUp` |
+| Every subscription change writes `companies` back in the same transaction (§3.3) | `deriveCompany`, `store.syncCompany` |
+| The old billing routes refuse a licensing company (§3.4) | `billingGuard.js` |
 | Sales-led plans (`plans.sales_led = 1` or `billing_model = 'QUOTE'`) cannot be bought or moved to; Talk to sales request instead | `rules.isSalesLed` |
 | Super Admin is view only | `act()` refuses role `super_admin` for every write |
 | Every charge has an idempotency key; repeating a key never charges or acts twice | §2.2 |
@@ -103,12 +105,12 @@ Roles: **O** owner, **L** location admin, **G** group admin, **A** agent. Super 
 | `topUp(i)` | `POST /api/licensing/wallet/top-up` | `{ amountCents, idempotencyKey }` | O | card |
 | `setAutoTopUp(on, below, add)` | `POST /api/licensing/wallet/auto-top-up` | `{ on, belowCents, addCents }` | O | — |
 | `setPaySettings(pay)` | `POST /api/licensing/settings/pay` | `{ pay: { renewal?, seat?, plan_change?, addon? } }` | O | — |
-| `createLocation(i)` | `POST /api/licensing/locations` | `LocationInput`; `newAdmin` is invited as location admin on the main plan (key `location-admin:<siteId>`) | O | may buy a seat |
+| `createLocation(i)` | `POST /api/licensing/locations` | `LocationInput` (+ optional `city`, `country`, `postalCode`; defaults `'Unknown'`, the company's country, `''` - these are NOT NULL on `sites`); `newAdmin` is invited as location admin on the main plan (key `location-admin:<siteId>`) | O | may buy a seat |
 | `updateLocation(id, i)` | `PATCH /api/licensing/locations/:id` | `Partial<LocationInput>` | O | — |
 | `setLocationActive(id, active)` | `POST /api/licensing/locations/:id/active` | `{ active }` (refused while people are there) | O | — |
-| `simulateRenewal()` | `POST /api/licensing/renewal/simulate` | — | O, **only on the simulated gateway** | runs §5 now |
+| `simulateRenewal()` | `POST /api/licensing/renewal/simulate` | — | O | simulated gateway: runs the next renewal now. **Real gateway: "Renew now"** - pays a renewal that is DUE (today or earlier, e.g. after a hold); refused (403) before the date |
 | `cancelSubscription(cancel)` | `POST /api/licensing/subscription/cancel` | `{ cancel }` | O | — |
-| `signUp(i)` | `POST /api/licensing/sign-up` | `SignUpInput` | O of an org with no subscription | first full period ×seats, kind `renewal`; trial: 0 |
+| `signUp(i)` | `POST /api/licensing/sign-up` | `SignUpInput` (`number?` = the first phone number chosen in the last step, optional; a repeat call with the same `idempotencyKey` may add it) | O of an org with no subscription | first full period ×seats, kind `renewal`; trial: 0 |
 | (quotes for dialogs) | `POST /api/licensing/quote` | `{ kind: 'seats', planUuid, qty }` \| `{ kind: 'plan_change', seatId, toPlanUuid, when }` \| `{ kind: 'bill' }` | O | read only |
 | `SuperAdminApi.organizations()` | `GET /api/admin/licensing/organizations?offset=&limit=` | — | super admin | read only → `{ ok, total, offset, limit, organizations: LicensingSnapshot[] }` |
 | (one org) | `GET /api/admin/licensing/organizations/:orgId` | — | super admin | read only |
@@ -116,7 +118,7 @@ Roles: **O** owner, **L** location admin, **G** group admin, **A** agent. Super 
 `signUp` note: the account itself (user, company, tenant DB, e-mail verification) is still created by the
 existing sign-up flow (`/api/signup…`). `/api/licensing/sign-up` is called **with the new owner's session**
 and starts the licensing subscription: plan, cycle, seats, trial. `name/email/company/country/size` are
-accepted and ignored. `promoCode` is recorded on the order, **not applied** (no promo rule exists yet).
+accepted and ignored. `promoCode` is sent as typed and recorded on the order, **not applied** by the server yet (no promo rule exists); the preview driver accepts one demo code only. `number` is sent with the final step; the server may reserve it or ignore it.
 
 Every write (including setSeatStatus and setPersonRole) honours the account-state blocks
 (suspended: only top-up/settings/cancel; hold: no purchases or plan changes) and writes the activity log.
@@ -153,9 +155,11 @@ The money is removed **on the server** (`scopeSnapshot`), not hidden on the scre
 | Locations | `sites` (`users.site_uuid`) | **+ columns** `is_active TINYINT DEFAULT 1`, `admin_user_uuid`. `region` ↔ `sites.state` |
 | Groups | tenant `ring_groups` via `AdminScopeService.groups` (tenant-api) | none (read only). `Group.locationId` is `""` — ring groups have no site |
 | Add-ons held | `company_addons` | none. Licensing writes `ACTIVE` rows (`unit_price` = monthly price at purchase) and sets `ENDED` |
-| Wallet balance | `companies.amount` (DECIMAL 15,3 dollars; what `add_fund` tops up and usage billing draws) | none. Moved only by atomic `UPDATE … amount = amount ± x` (debit guarded by `amount >= x`) |
+| Wallet balance | `companies.amount` (DECIMAL 15,3 dollars; what `add_fund` tops up and usage billing draws) | none. Moved only by atomic `UPDATE … amount = amount ± x` (debit guarded by `amount >= x`, checked by affected rows) with the `wallet_entries` row in the same transaction. `wallet_entries` logs licensing moves only: `balance_after_cents` does not chain, because usage moves the balance too. Balance is always read from `companies.amount`. **`companies.credits` (plan credits) is in use - SMS and fax spend it before the wallet; licensing never touches it.** |
+| Plan columns of the company | `companies.plan_expiration_date, plan_status, plan_uuid, plan_duration, licenses, is_trial` | written back on every change, §3.3 |
 | Activity log | `company_audit_logs` | none. `entity_type = 'licensing'`, `action = 'licensing.<Action>'`, `entity_uuid` = location |
-| Cards | `cards` (`payment_method_id`, `last4`, `is_primary`) | none (read only) |
+| Cards | `cards` (`payment_method_id`, `last4`, `is_primary`) | none (read only). **Only the primary card is charged** (no fallback, as today's renewal). Rows without `payment_method_id` are ignored (`card_id` is encrypted, not a payment method). `last4` is SMALLINT and is zero-padded on read |
+| Roles / owner | `users.role` (free text), `role_uuid` → `roles`, `custom_role_uuid` → `custom_roles.role_uuid` | read only. Resolved like `RoleResolverService`: custom role's parent, then `role_uuid`, then the text **only** when no custom role is set and it already is a key. Owner = earliest person whose resolved role is ADMIN. `setPersonRole` writes `role`, the predefined `role_uuid` (`roles.company_uuid = 'PREDEFINED'`) and clears `custom_role_uuid` |
 | Billing history | `billings` | none. One **mirror** row per paid licensing payment (`charge_token` = payment uuid, type `License Purchase`/`Plan Payment`/`Plan Renew`/`Add-on Purchase`/`Account Refill`, mode `Wallet`/`Credit Card`) so existing screens and the back office see it |
 
 **Why `billings` is not the ledger of record:** one dollar amount per row, a fixed `type`/`mode` ENUM,
@@ -183,6 +187,67 @@ columns stay (nullable/defaulted, unread by existing code).
 
 ---
 
+### 3.3 `companies` kept in step (CRITICAL)
+
+Live code still reads the company row: `CronController.checkPlanExpiry` (every 2 min) sets `EXPIRED`
+when `plan_status='ACTIVE' AND plan_expiration_date < today`; `AuthMiddleware` signs everyone out when
+`plan_status <> 'ACTIVE'`; `planInactive` deactivates users 7 days later; `releaseInactiveDID` releases
+numbers after 30; the dialplan caps concurrent calls at `companies.licenses`. So after **every successful
+licensing write and every renewal**, inside the same org-lock transaction, `syncCompany` writes:
+
+| Lifecycle state (§5b) | plan_status | plan_expiration_date | is_trial |
+|---|---|---|---|
+| active | ACTIVE | renewal day (co-termed) | N |
+| trial | ACTIVE | trial end (= first bill) | Y |
+| trial_ended | ACTIVE (sign in to buy a plan) | trial end + trial_data_day | Y |
+| hold (past due) / restricted | ACTIVE (everyone keeps signing in) | renewal + suspend_day - 1 (+ extension) | N |
+| suspended / closed / released / cancelled | EXPIRED (AuthMiddleware signs users out; an admin gets the plan-renewal session, which may now open Licensing and pay) | renewal | N |
+
+The live expiry cron therefore expires a past-due company on the same day the lifecycle suspends it.
+
+Backfill: one subscription per company from its expiry; seats = max(`companies.licenses`, licence rows) -
+missing paid seats are added as free seats of the company plan - and `licenses` set to that count.
+
+### 3.4 The old billing routes (guards)
+
+`patch_dist.py` puts `billingGuard.refuseIfLicensing` right after `AuthMiddleware` on
+`POST /api/payment/plan-renew`, `/api/payment/charge` (plan change), `/api/payment/upgrade-trial-plan`,
+`/api/user/buy-license`, `/api/user/revoke-license`, **`/api/user/add-member`** (it charges for seats
+beyond `companies.licenses`; a licensing company adds people through Licensing › Invite),
+`/api/company-addon/buy`, `/api/company-addon/cancel`.
+A company with a `licensing_subscriptions` row gets `409 { success:false, code:'BILLED_IN_LICENSING',
+message:'Billing for this company is managed in Licensing.' }`; every other company is untouched. Before
+the migration (no table) every request passes; any other DB error answers 503 (no money taken).
+The old `renewPlanCron` (off) skips licensing companies.
+
+### 3.5 Atomic wallet writers (`patch_wallet_atomic.py`, `--apply --also-wallet-atomic`)
+
+Approved for the production window (28 Oct 2026): `apply-licensing.sh --apply --also-wallet-atomic`
+installs it with licensing in one window, one stamp, one set of `.bak-licensing-<STAMP>` backups, one
+`rollback.sh <STAMP>`. The dry run prints each change as a diff. Proven on a patched scratch copy against
+MySQL: after a kit debit, the live Add Fund / auto-recharge code erases it, the patched code keeps it. Add Fund webhook set an
+absolute balance computed at intent time (erasing anything spent since) → `company.increment(top-up)`
+(the webhook already drops repeated Stripe event ids); auto-recharge webhook and three Didww paths did
+read-then-write → `increment`. Until it is installed, a top-up in flight can overwrite a licensing debit.
+Also: `users.auto_recharge_setting` (existing threshold recharge, cron every 2 min) and the licensing
+auto top-up are separate - only one should be switched on per company.
+
+### 3.6 Add-on prices
+
+`addon_catalogue.price` is monthly; 0 = no price (Contact Sales), never free. An `ADD_ON` override with
+`override_price` 0 or NULL falls back to the catalogue price; **free only through state `INCLUDED`**
+(`rules.addonAvailability` in both rules.js and rules.ts).
+
+### 3.7 New lifecycle tables and settings
+
+`licensing_lifecycle` (per company: `exempt` invoice-billed, `grace_extension_days`), `licensing_lifecycle_moves`
+(every move: from, to, reason, actor, `undone_at`), `licensing_lifecycle_touches` (every user / number / mark a
+lifecycle job touched, with `prev_value`, reason, stamp, `restorable`, `restored_at`), `licensing_notices`
+(kind, for_date; unique per day). New `licensing_settings` columns: `suspend_day` 30, `close_day` 60,
+`release_day` 90, `final_notice_days` 7, `trial_numbers_day` 14, `trial_data_day` 30, `notice_days` JSON
+(default [7,3,1]), `past_due_notice_days` JSON (default [0,3,7]); **`hold_grace_days` is the past-due grace =
+the day a company is restricted, default now 7**.
+
 ## 4. Store interface (the DB layer)
 
 `lib/store.memory.js` (tests) and `lib/store.sequelize.js` (MySQL) implement the same methods; a test checks
@@ -202,14 +267,70 @@ For every org whose `renewal_date` (= trial end during a trial) is today or earl
 6. Paid → `renewal_date` + one cycle, state `active`, trial cleared.
    **Not paid → invoice `failed`, state `hold`**, `renewal_attempts + 1`; the next run retries with a new
    attempt key (the old one is never charged again). While on hold: invite-with-purchase, buy seats,
-   change plans, buy add-ons and sign-up are refused; top-up, settings and Simulate renewal (retry) work.
+   change plans, buy add-ons and sign-up are refused; top-up, settings and Renew now work. A trial that is not
+   paid becomes `trial_ended`. Automatic retries happen only while past due (`hold`); from `restricted` on
+   only the owner's Renew now pays; from `closed` it is refused. Then the lifecycle (§5b) takes over.
 
 Running it twice on one day bills once (the date has moved). **Not scheduled by default**: automatic
 renewal was switched off on the owner's instruction on 6 Oct 2026, so `app.js` registers it (00:15 UTC)
 only when `LICENSING_RENEWAL_CRON=on`. The old `renewPlanCron` (also off) is patched to skip every
 company with a licensing subscription, so the two can never both bill one company.
 
-## 6. Card gateway
+## 5b. Plan-expiry lifecycle (owner decision 28 Oct 2026)
+
+Source: `/home/695-web/plan-expiry-recommendation-1016.md`. Code: `lib/lifecycle.js` (pure) and
+`licensingService.runLifecycle` (job, `renewalJob.js --lifecycle`). Day N = days after the unpaid renewal (or
+trial end), minus the super-admin grace extension. All days are per-company settings (§3.7).
+
+| Day | State (snapshot `org.state`) | Customer | What the job does |
+|---|---|---|---|
+| −7, −3, −1 | active | notice "renewal due" | records/sends notice |
+| 0 | `hold` (hold) - PAST DUE | everything keeps working; banner; Renew now | renewal retried on every renewal run; notices days 0, 3 |
+| 7 (`hold_grace_days`) | `restricted` (restricted) | incoming + voicemail work; admins sign in to pay; Licensing blocks new users, purchases, plan changes | no automatic charge any more; daily notice |
+| 30 | `suspended` (suspended) | users signed out (companies EXPIRED); admins sign in only to pay | **no user switched off individually; numbers stay** |
+| 60 | `closed` (closed) | export offered; Renew now refused (support) | numbers **quarantined**: a touch row each, still owned |
+| 90 | `released` (closed) | - | numbers released (`releaseDidForwarding`, never resold) **only** with `LICENSING_RELEASE_NUMBERS=on`, after a final notice ≥ 1 day old (sent from day 83), never with a pending payment, a port-out or exempt; otherwise stays closed with the blockers listed |
+| trial 0 | `trial_ended` (restricted) | calling stops, "buy a plan" (Renew now) | - |
+| trial 14 / 30 | trial_ended | - | `trial_numbers_pool` / `trial_data_marked` touch rows: **marked and reported only** |
+
+Rules: the job moves only forward; **before each move it reads the payment record** (`licensing_payments`, a
+paid payment under that renewal's own key) and a paid company is restored, not moved; every move is a
+`licensing_lifecycle_moves` row; **paying before day 60 restores everything in one step** - state, companies
+columns, and every open restorable touch (users a job deactivated go back to their recorded status, quarantined
+numbers out of quarantine); only what a job touched is touched. Exempt companies are never moved or charged by
+the jobs. Super admin: `POST /api/admin/licensing/organizations/:orgId/lifecycle {extendGraceDays 0-365, exempt,
+undo}` (undo = last move back, its touches restored). Snapshot: `lifecycle {state, dueDate, day, next {state,
+on}, exempt, graceExtensionDays, exportOffered, settings}` (non-owners: state only).
+
+Switches (all in default-api `.env`): `LICENSING_LIFECYCLE_CRON=on` schedules the job at 00:20 UTC (off by
+default; it can be run by hand); `LICENSING_RELEASE_NUMBERS=on` allows the day-90 release (off).
+
+### SAFE_EXPIRY (all companies)
+
+`patch_dist.py` patches `CronController.planInactive` and `releaseInactiveDID` (hourly). With
+`LICENSING_SAFE_EXPIRY` unset or `on` (the default) they switch **nobody** off and release **nothing**, for
+every company, and log `SAFE_EXPIRY would deactivate N users in C companies` / `would release M numbers`.
+`checkPlanExpiry` is untouched (still marks EXPIRED and notifies). `=off` restores the old behaviour exactly
+(test: same calls, same order, same logs as the live code) for non-licensing companies; a licensing company is
+never touched by the old jobs. The plan-renewal session allow-list (`AuthMiddleware`) gains
+`GET /api/licensing/snapshot`, `POST /api/licensing/renewal/simulate`, `POST /api/licensing/wallet/top-up`.
+
+### Expiry report (read only)
+
+`node dist/helpers/licensing/expiryReport.js [--date D]`; `scripts/expiry-report-cron.sh` writes
+`/root/backups/expiry-report-<date>.txt` (no cron installed). Per company, counts only: plan status, expiry,
+last payment date, lifecycle move due today (licensing), what the OLD jobs would do (users / numbers) and
+whether SAFE_EXPIRY stops them, INACTIVE users in expired companies ("possibly the old job").
+
+## 6. Tax
+
+* **Simulated gateway:** `licensing_settings.tax_rate` (default 0), applied by the rules.
+* **Real gateway:** `lib/tax.stripe.js` - the same Stripe Tax calculation today's add-on renewal uses
+  (`helpers/AddonRenewal.js` `taxFor`: the company's Stripe key via `CommonHelper.getStripeDetails`, the
+  company address). `tax_rate` is ignored. If tax cannot be calculated the charge is refused
+  (`code: 'error'`), never taxed at 0. Quotes use the same path.
+
+## 6b. Card gateway
 
 `lib/gateway.simulated.js` documents the interface (`charge`, `refund`, required idempotency key, `simulated`
 flag). `LICENSING_GATEWAY` picks the driver (default `simulated`; unknown name → no charge). A real Stripe
@@ -220,7 +341,8 @@ org live/test mode from `stripeModeStore`). Simulate renewal is refused on a non
 
 ```
 bash server/services-104/licensing/apply-licensing.sh            # dry run: patch a copy, run all tests on it
-bash server/services-104/licensing/apply-licensing.sh --apply    # dump → migrate → patch dist → pm2 restart → probe
+bash server/services-104/licensing/apply-licensing.sh --apply --also-wallet-atomic   # dump → migrate → patch dist (+ wallet) → pm2 restart → smoke
+bash server/services-104/licensing/apply-licensing.sh --smoke    # any time after: read-only 401 probes, pm2 status, error-log grep, roll-back triggers
 cd /var/www/prod/default-api && node dist/helpers/licensing/backfill.js           # report only
 cd /var/www/prod/default-api && node dist/helpers/licensing/backfill.js --apply
 bash server/services-104/licensing/rollback.sh <STAMP> [--apply] [--drop-tables]
@@ -237,7 +359,19 @@ company with `renewal_date = companies.plan_expiration_date`, cycle from `plan_d
   changes its price here, not yet the features that person gets. Needs an owner decision and a separate change.
 * **Invitation e-mail**: `invite` reserves the seat; the e-mail and the `users` row are still the People
   module's (`/api/invite`, add member). `acceptInvite` links the seat to the user with that e-mail.
-* **Tax**: `licensing_settings.tax_rate` (default 0); not wired to the Stripe tax calculation the old flow uses.
+* **Telephony enforcement of the lifecycle**: `restricted` (outgoing calls, campaigns, buying numbers blocked)
+  and `suspended` ("service suspended" on the lines) are NOT enforced in the dialplan / socket-api / numbers
+  and campaign routes - those live outside default-api. Today: Licensing blocks its own actions; suspended
+  signs users out through `companies.plan_status`.
+* **Notice delivery**: notices are recorded (`licensing_notices`) and passed to `notifier.lifecycleNotice`;
+  no e-mail sender is wired in default-api yet (the in-app banner reads the snapshot).
+* **Port-out**: 695 keeps no port-out record, so `portOutInProgress` is always false; the release stays
+  behind `LICENSING_RELEASE_NUMBERS` (off).
+* **Users switched off by the old planInactive before SAFE_EXPIRY**: not recorded as touches, so not
+  restored automatically; the expiry report counts them for a decision.
+* **Trial number return / trial data deletion**: marked only.
+* **Plan allowances at renewal - NOT included (owner decision 28 Oct 2026, keep today's behaviour):** the
+  licensing renewal does not refill `companies.credits`, `call_duration`, free SMS/MMS or AI free minutes.
 * **Suspended seat access**: `seat_status = 'suspended'` is recorded; sign-in/call access is not yet
   enforced from it (the People module's `users.status SUSPENDED` is separate and untouched).
 * **Real Stripe driver**, **promo codes**, quarterly / half-yearly cycles.

@@ -10,18 +10,18 @@
    ============================================================ */
 
 /* ---- the rail itself ---- */
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail {
   background: var(--surface);
   border-color: var(--line);
 }
 
 /* header: a brand tile beside the section name */
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) .min-h-\[65px\] {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail .min-h-\[65px\] {
   min-height: 64px;
   padding: 14px 16px 12px;
   border-bottom-color: var(--line-2);
 }
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) h4.text-lg {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail h4.text-lg {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -31,7 +31,7 @@
   text-transform: none;
   color: var(--ink);
 }
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) h4.text-lg::before {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail h4.text-lg::before {
   content: '';
   flex: none;
   width: 32px;
@@ -44,19 +44,19 @@
   box-shadow: 0 8px 18px -10px rgba(37, 99, 235, 0.75);
 }
 /* the empty icon slot before the title only adds a gap */
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) .min-h-\[65px\] span:empty {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail .min-h-\[65px\] span:empty {
   display: none;
 }
 
 /* body under the header: the shared admin rule pads it like a page */
-.mcm-campaign-area.mcm-admin section div:has(> .mcm-cmpnav) {
+.mcm-campaign-area.mcm-admin .mcm-cmpnav-rail .mcm-cmpnav-body {
   padding: 10px 10px 16px;
 }
 /* the list has a fixed viewport height at lg inside an overflow-hidden body;
    take the 26px of padding above back out of it so its foot is not clipped */
 @media (min-width: 1024px) {
   .mcm-campaign-area .mcm-cmpnav {
-    height: calc(100vh - 8.5rem - 26px);
+    height: 100%;
   }
 }
 
@@ -168,7 +168,7 @@
 
 /* below lg the rail is a horizontal strip across the top */
 @media (max-width: 1023.98px) {
-  .mcm-campaign-area.mcm-admin section div:has(> .mcm-cmpnav) {
+  .mcm-campaign-area.mcm-admin .mcm-cmpnav-rail .mcm-cmpnav-body {
     padding: 8px 10px;
   }
   .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item {
@@ -282,4 +282,135 @@
   .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item p {
     white-space: nowrap;
   }
+}
+
+/* ---- round 3: the Video sidebar's look ----
+   Each icon sits in a 36px tile; the page you are on is a light-blue pill
+   with a hairline and a solid blue tile; the "Setup" heading is a ruled
+   section label. Same values as .vmx-sidebar-item (video hub.css). */
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-list {
+  gap: 3px;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item {
+  flex: none;
+  padding: 7px 10px;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #0f172a;
+}
+/* Every state lists the size: the round-2 `:hover > svg` rule outranks a
+   plain `> svg` and shrank the hovered tile to 18px, so the rows jumped. */
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item > svg,
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item:hover > svg,
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-locked:hover > svg {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 10px;
+  background: #f8fafc;
+  box-shadow: inset 0 0 0 1px #e5e9f0;
+  color: #64748b;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item p {
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-n {
+  padding: 0 6px;
+}
+/* as wide as the Video sidebar (17.5rem), so "Campaign workspace" fits */
+@media (min-width: 1024px) {
+  .mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail {
+    min-width: 17.5rem;
+    max-width: 17.5rem;
+  }
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item:hover:not(.is-active):not(.is-locked) {
+  background: #f5f9ff;
+  color: #0f172a;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item:hover:not(.is-active):not(.is-locked) > svg {
+  background: #dbeafe;
+  box-shadow: inset 0 0 0 1px #bfdbfe;
+  color: #2563eb;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active,
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active p {
+  font-weight: 600;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active > svg,
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active:hover > svg {
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 10px;
+  background: #2563eb;
+  box-shadow: none;
+  color: #fff;
+}
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-grp {
+  margin: 12px 10px 6px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e9f0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+.dark .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item {
+  color: var(--ink);
+}
+.dark .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item > svg {
+  background: #1c2333;
+  box-shadow: inset 0 0 0 1px #2a3245;
+}
+.dark .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item:hover:not(.is-active):not(.is-locked) {
+  background: #141d33;
+  color: var(--ink);
+}
+.dark .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active,
+.dark .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-active:hover {
+  background: rgba(37, 99, 235, 0.14);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #93c5fd;
+}
+.dark .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-grp {
+  border-top-color: #2a3245;
+}
+@media (max-width: 1023.98px) {
+  .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-grp {
+    margin: 0 4px 0 10px;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+/* ---- smooth rail ----
+   One scroll area the height of the column (a fixed 100vh calc left a short
+   inner scroller whose bar came and went, shifting the rows), a reserved
+   scrollbar gutter, and no transition-all on the rail: hovering it only
+   changes the border colour. */
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail {
+  transition: border-color 0.15s ease;
+}
+.mcm-campaign-area.mcm-admin .mcm-cmpnav-rail .mcm-cmpnav-body {
+  transition: none;
+}
+.mcm-campaign-area .mcm-cmpnav {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }

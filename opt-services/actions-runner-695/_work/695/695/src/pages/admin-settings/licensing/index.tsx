@@ -30,6 +30,8 @@ interface SubTab {
 interface TabModule {
   default: ComponentType<TabProps>;
   subTabs?: SubTab[];
+  /* Sub-tabs that depend on the signed-in role; used instead of `subTabs` when present. */
+  subTabsFor?: (role: string) => SubTab[];
   /* A tab that draws its own sub-tab row says so, and the shell draws none. */
   rendersOwnSubTabs?: boolean;
 }
@@ -155,7 +157,7 @@ export default function LicensingPage() {
   const label = LICENSING_TABS.find((t) => t.id === tabId)?.label ?? tabId;
   const mod = loaded?.id === tabId ? loaded.mod : null;
   const ready = loaded?.id === tabId;
-  const subTabs = mod?.subTabs ?? [];
+  const subTabs = (snap && mod?.subTabsFor ? mod.subTabsFor(snap.me.role) : mod?.subTabs) ?? [];
   const showSubRow = !!mod && subTabs.length > 0 && !mod.rendersOwnSubTabs && !DRAWS_OWN_SUBTABS.has(tabId);
   const activeSub = sub && subTabs.some((t) => t.id === sub) ? sub : (subTabs[0]?.id ?? '');
 

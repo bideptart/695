@@ -174,45 +174,42 @@ function People({ s, api, apply, openDialog }: TabProps) {
   );
 }
 
-function Inventory({ s, openDialog }: TabProps) {
+export function Inventory({ s, openDialog }: TabProps) {
   const seats = scopedSeats(s);
-  const rows = inventoryByPlan(s, seats);
-  const t = seatCounts(seats);
+  const order = (uuid: string) => s.plans.findIndex((x) => x.uuid === uuid);
+  const rows = inventoryByPlan(s, seats).sort((x, y) => order(x.plan.uuid) - order(y.plan.uuid));
   const owner = scopeOf(s).role === 'owner';
+  const mainUuid = s.subscription?.mainPlanUuid;
+  const monthly = (r: (typeof rows)[number]) => (r.periodCents === null ? null : r.periodCents);
   return (
-    <Card title="Licence inventory" right={owner ? <Button variant="primary" onClick={() => openDialog({ type: 'buy-seats' })}><Plus className="size-4" /> Buy seats</Button> : undefined}>
+    <Card title="Seats by plan" right={owner ? <Button variant="primary" onClick={() => openDialog({ type: 'buy-seats' })}>Buy seats</Button> : undefined}>
       <Tbl>
         <thead>
           <tr>
             <th className={th}>Plan</th>
-            {s.showPrices && <th className={thr}>Price per seat</th>}
-            <th className={thr}>Purchased</th><th className={thr}>Assigned</th><th className={thr}>Pending</th><th className={thr}>Available</th>
-            {s.showPrices && <th className={thr}>Per period</th>}
-            <th className={th} />
+            <th className={thr}>Purchased</th><th className={thr}>Assigned</th><th className={thr}>Pending invitations</th><th className={thr}>Available</th><th className={thr}>Utilization</th><th className={th}>Can be assigned</th>
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 && <tr><td colSpan={8}><Empty title="No licences yet" /></td></tr>}
-          {rows.map((r) => (
-            <tr key={r.plan.uuid}>
-              <td className={`${td} font-semibold`}>{r.plan.plan_name}</td>
-              {s.showPrices && <td className={tdr}>{r.periodCents === null ? 'Contact Sales' : money(r.periodCents)}</td>}
-              <td className={tdr}>{r.purchased}</td><td className={tdr}>{r.assigned}</td><td className={tdr}>{r.pending}</td><td className={tdr}>{r.available}</td>
-              {s.showPrices && <td className={tdr}>{r.periodCents === null ? '—' : money(r.periodCents * r.purchased)}</td>}
-              <td className={td}>{owner && <Button size="sm" variant="secondary" onClick={() => openDialog({ type: 'buy-seats', planUuid: r.plan.uuid })}>Buy more</Button>}</td>
-            </tr>
-          ))}
-          {rows.length > 0 && (
-            <tr className="bg-gray-50 font-semibold">
-              <td className={td}>Total</td>
-              {s.showPrices && <td className={td} />}
-              <td className={tdr}>{t.purchased}</td><td className={tdr}>{t.assigned}</td><td className={tdr}>{t.pending}</td><td className={tdr}>{t.available}</td>
-              {s.showPrices && <td className={tdr}>{money(rows.reduce((n, r) => n + (r.periodCents ?? 0) * r.purchased, 0))}</td>}
-              <td className={td} />
-            </tr>
-          )}
+          {rows.length === 0 && <tr><td colSpan={7}><Empty title="No licences yet" /></td></tr>}
+          {rows.map((r) => {
+            const pct = r.purchased ? Math.round(((r.assigned + r.pending) / r.purchased) * 100) : 0;
+            return (
+              <tr key={r.plan.uuid}>
+                <td className={td}>
+                  <div className="font-semibold">{r.plan.plan_name}</div>
+                  {s.showPrices && monthly(r) !== null ? <div className="text-xs text-gray-500">{money(monthly(r)!)}/user/{s.subscription?.cycle === 'YEARLY' ? 'yr' : 'mo'}</div> : null}
+                </td>
+                <td className={tdr}>{r.purchased}{r.plan.uuid === mainUuid ? <div className="text-xs text-gray-500">incl. your seat</div> : null}</td>
+                <td className={tdr}>{r.assigned}</td><td className={tdr}>{r.pending}</td><td className={tdr}>{r.available}</td>
+                <td className={tdr}>{pct}%</td>
+                <td className={td}>{r.available > 0 ? <Chip tone="good">Yes, {r.available} free</Chip> : <Chip>No, all assigned</Chip>}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </Tbl>
+      <p className="flex gap-2 border-t border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-600">One seat per person, each with its own plan, in any product line. Inviting someone uses a free seat of the chosen plan, or buys one, paid the way set in Billing.</p>
     </Card>
   );
 }

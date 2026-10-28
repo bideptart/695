@@ -51,8 +51,16 @@ function planFor(company, existingSub) {
     }
   }
   out.writes.push({ what: "settings" });
+  /* Seats = max(companies.licenses, licence rows): a company keeps every seat
+     it paid for (missing ones are added as free seats of its plan), and
+     companies.licenses then equals the seat count Licensing bills - the number
+     the dialplan caps concurrent calls at. */
   const held = Number(company.licence_rows) || 0;
-  if (Number(company.licenses) !== held) out.report.push(`companies.licenses = ${company.licenses} but ${held} licence row(s) not revoked`);
+  const paid = Number(company.licenses) || 0;
+  if (paid > held) out.writes.push({ what: "add_seats", count: paid - held, plan: company.plan_uuid });
+  const seats = Math.max(paid, held);
+  if (seats !== paid) out.writes.push({ what: "licenses", from: paid, to: seats });
+  if (paid !== held) out.report.push(`companies.licenses = ${paid}, licence rows = ${held}: ${paid > held ? `${paid - held} free seat(s) added` : `licenses set to ${held}`}`);
   if (!Number(company.owner_has_licence)) out.report.push("the owner (role ADMIN) holds no licence row");
   return out;
 }
@@ -69,7 +77,12 @@ async function main(s = load(), doApply = APPLY) {
   let wrote = 0;
   for (const c of companies) {
     const p = planFor(c, subs.has(c.uuid));
-    const lines = p.writes.filter((w) => w.what !== "settings").map((w) => (w.what === "license_plan" ? `set plan on ${w.count} licence(s)` : `subscription ${w.cycle} renews ${w.renewal} (${w.state})`));
+    const lines = p.writes.filter((w) => w.what !== "settings").map((w) => ({
+      license_plan: () => `set plan on ${w.count} licence(s)`,
+      subscription: () => `subscription ${w.cycle} renews ${w.renewal} (${w.state})`,
+      add_seats: () => `add ${w.count} free seat(s)`,
+      licenses: () => `companies.licenses ${w.from} -> ${w.to}`,
+    }[w.what]()));
     console.log(`${c.uuid}: ${lines.join("; ") || "nothing to write"}${p.report.length ? `  | REPORT: ${p.report.join("; ")}` : ""}`);
     if (!doApply) continue;
     await s.transaction(async (transaction) => {
@@ -79,6 +92,13 @@ async function main(s = load(), doApply = APPLY) {
         } else if (w.what === "subscription") {
           await s.query(`INSERT IGNORE INTO licensing_subscriptions (company_uuid, cycle, renewal_date, state, main_plan_uuid, trial_start, trial_end, cancel_at_renewal, renewal_attempts, created_at, updated_at)
                          VALUES (:c, :cycle, :renewal, :state, :plan, NULL, :te, 0, 0, NOW(), NOW())`, { replacements: { c: c.uuid, cycle: w.cycle, renewal: w.renewal, state: w.state, plan: w.mainPlan, te: w.trialEnd }, transaction });
+        } else if (w.what === "add_seats") {
+          for (let n = 0; n < w.count; n++) {
+            await s.query(`INSERT INTO company_licenses (uuid, company_uuid, user_uuid, is_license_revoked, plan_uuid, seat_status, bought_on, history, created_at, updated_at)
+                           VALUES (UUID(), :c, NULL, 0, :plan, 'unassigned', CURDATE(), JSON_ARRAY(JSON_OBJECT('at', CURDATE(), 'event', 'Added by the licensing backfill (paid in companies.licenses)')), NOW(), NOW())`, { replacements: { c: c.uuid, plan: w.plan }, transaction });
+          }
+        } else if (w.what === "licenses") {
+          await s.query("UPDATE companies SET licenses = :n, updated_at = NOW() WHERE uuid = :c", { replacements: { n: w.to, c: c.uuid }, transaction });
         } else if (w.what === "settings") {
           await s.query("INSERT IGNORE INTO licensing_settings (company_uuid, created_at, updated_at) VALUES (:c, NOW(), NOW())", { replacements: { c: c.uuid }, transaction });
         }

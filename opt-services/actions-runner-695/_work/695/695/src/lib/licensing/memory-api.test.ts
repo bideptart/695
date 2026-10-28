@@ -228,7 +228,7 @@ test('role scoping: an Agent sees only themselves; a Group Admin only their grou
   assert.ok(g.people.length >= 3 && g.people.length < 10);
   const o = await use(api, SAMPLE_ORG_IDS.full, 'owner');
   assert.equal(o.showPrices, true);
-  assert.equal(o.people.length, 19);
+  assert.equal(o.people.length, 22);
 });
 
 test('simulateRenewal applies due changes first, then bills by the renewal setting, and a card failure puts the account on hold', async () => {

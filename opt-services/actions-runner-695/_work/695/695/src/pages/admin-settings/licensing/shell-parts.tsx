@@ -101,8 +101,12 @@ const stateChip = (s: LicensingSnapshot) => {
   switch (s.org.state) {
     case 'hold':
       return <Chip tone="warn">On hold</Chip>;
+    case 'restricted':
+      return <Chip tone="warn">Restricted</Chip>;
     case 'suspended':
       return <Chip tone="bad">Suspended</Chip>;
+    case 'closed':
+      return <Chip tone="bad">Closed</Chip>;
     case 'trial':
       return <Chip tone="acc">Trial</Chip>;
     default:
@@ -207,6 +211,38 @@ export function Banner({ s, go }: { s: LicensingSnapshot; go: (tab: string, sub?
               Open Billing &amp; Orders
             </Button>
           ) : null}
+        </div>
+      </Note>
+    );
+  }
+  if (s.org.state === 'restricted') {
+    const next = s.lifecycle?.next;
+    return (
+      <Note tone="warn" className="mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>{s.subscription?.trial ? 'The free trial has ended.' : 'The account is restricted.'}</b>{' '}
+            {s.subscription?.trial
+              ? 'Calling has stopped. Buy a plan to continue.'
+              : 'Incoming calls and voicemail keep working; outgoing calls, new users, buying numbers and campaigns are paused until the payment is made.'}
+            {next ? ` Next step: ${next.state} on ${fmtDay(next.on)}.` : ''}
+          </span>
+          {owner ? (
+            <Button size="sm" variant="outline" onClick={() => go('billing-orders')}>
+              Pay now
+            </Button>
+          ) : null}
+        </div>
+      </Note>
+    );
+  }
+  if (s.org.state === 'closed') {
+    return (
+      <Note tone="bad" className="mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>This account is closed.</b> Your numbers are held for you and your data can be exported. Contact support to reopen it.
+          </span>
         </div>
       </Note>
     );

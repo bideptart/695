@@ -5,7 +5,7 @@
    `SuperAdminApi.organizations()` returns. */
 
 import { productOf, PRODUCT_NAME, type ProductLine } from '../pricing-cards';
-import { daysBetween, type PricingPlan } from './rules';
+import { daysBetween, seatPrice, type PricingPlan } from './rules';
 import { seatCounts, type SeatCounts } from './scope';
 import type { ActivityEntry, Invoice, LicensingSnapshot, Order, Payment, Person, Seat } from './types';
 
@@ -41,12 +41,14 @@ export const inRange = (iso: string, from: string | null): boolean => from === n
 
 /* ---------------------------------------------------------------- statuses */
 
-export type SubStatus = 'Active' | 'Trial' | 'On hold' | 'Suspended' | 'Cancelling' | 'No subscription';
-export const SUB_STATUSES: SubStatus[] = ['Active', 'Trial', 'On hold', 'Suspended', 'Cancelling', 'No subscription'];
+export type SubStatus = 'Active' | 'Trial' | 'On hold' | 'Restricted' | 'Suspended' | 'Closed' | 'Cancelling' | 'No subscription';
+export const SUB_STATUSES: SubStatus[] = ['Active', 'Trial', 'On hold', 'Restricted', 'Suspended', 'Closed', 'Cancelling', 'No subscription'];
 
 export const subStatus = (o: Org): SubStatus => {
   if (!o.org.subscribed || !o.subscription) return 'No subscription';
+  if (o.org.state === 'closed') return 'Closed';
   if (o.org.state === 'suspended') return 'Suspended';
+  if (o.org.state === 'restricted') return 'Restricted';
   if (o.org.state === 'hold') return 'On hold';
   if (o.org.state === 'trial' || o.subscription.trial) return 'Trial';
   if (o.subscription.cancelAtRenewal) return 'Cancelling';
@@ -550,3 +552,85 @@ export const subscriptionStatusReport = (orgs: Org[]): { status: SubStatus; orgs
   }).filter((r) => r.orgs > 0);
 };
 
+
+/* ---------------------------------------------------- dashboard: activity */
+
+export interface ActivityTotals {
+  invoices: number;
+  payments: number;
+  failedPayments: number;
+  newOrgs: number;
+  seatsBought: number;
+  invitations: number;
+  planChanges: number;
+  walletTopups: number;
+}
+
+/* What happened on the platform in the range, counted from each organization's own records. */
+export const activityTotals = (orgs: Org[], range: Range): ActivityTotals => {
+  const from = rangeStart(todayOf(orgs), range);
+  const all = <T extends { at: string }>(pick: (o: Org) => T[]): T[] => orgs.flatMap(pick).filter((x) => inRange(x.at, from));
+  return {
+    invoices: all((o) => o.invoices).length,
+    payments: all((o) => o.payments).length,
+    failedPayments: all((o) => o.payments).filter((p) => p.status === 'failed').length,
+    newOrgs: orgs.filter((o) => inRange(o.org.createdAt, from)).length,
+    seatsBought: orgs.flatMap((o) => o.seats.filter((x) => inRange(x.boughtAt, from))).length,
+    invitations: orgs.flatMap((o) => o.seats.filter((x) => x.status === 'invited' && inRange(x.boughtAt, from))).length,
+    planChanges: all((o) => o.orders).filter((x) => x.kind === 'plan_change').length,
+    walletTopups: all((o) => o.walletEntries).filter((w) => w.kind === 'topup').length,
+  };
+};
+
+/* Invoices issued per month, oldest first (for the small area chart). */
+export const invoicesByMonth = (orgs: Org[]): { month: string; count: number }[] => {
+  const by = countBy(orgs.flatMap((o) => o.invoices), (i) => i.at.slice(0, 7));
+  return Object.keys(by).sort().map((month) => ({ month, count: by[month] }));
+};
+
+/* ------------------------------------------------------ subscriptions: plan cards */
+
+export interface PlanCardRow extends PlanRow {
+  /* What the seats on this plan cost per month at list price, from the plan record. */
+  monthlyCents: number | null;
+  mainOrgs: number;
+  inUse: number;
+  utilisation: number;
+  holders: { orgId: string; orgName: string; main: boolean; inUse: number; purchased: number }[];
+}
+
+/* One card per plan that has seats: counts, list-price cost, who holds it and whether it is their main plan. */
+export const planCards = (orgs: Org[]): PlanCardRow[] =>
+  planRows(orgs)
+    .filter((r) => r.purchased > 0)
+    .map((r) => {
+      const unit = seatPrice(r.plan, 'MONTHLY');
+      const holders = orgs
+        .map((o) => {
+          const mine = o.seats.filter((x) => x.planUuid === r.plan.uuid && live(x));
+          return {
+            orgId: o.org.id,
+            orgName: o.org.name,
+            main: o.subscription?.mainPlanUuid === r.plan.uuid,
+            inUse: mine.filter((x) => x.status !== 'unassigned').length,
+            purchased: mine.length,
+          };
+        })
+        .filter((h) => h.purchased > 0);
+      const inUse = r.assigned + r.pending;
+      return {
+        ...r,
+        monthlyCents: unit ? unit.perMonthCents * r.purchased : null,
+        mainOrgs: holders.filter((h) => h.main).length,
+        inUse,
+        utilisation: r.purchased ? Math.round((inUse / r.purchased) * 100) : 0,
+        holders,
+      };
+    });
+
+/* People holding more than one live seat. The per-seat model says one person, one seat, one plan. */
+export const peopleOnMoreThanOnePlan = (orgs: Org[]): number =>
+  orgs.reduce((n, o) => {
+    const per = countBy(o.seats.filter((x) => live(x) && x.personId), (x) => x.personId as string);
+    return n + Object.values(per).filter((c) => c > 1).length;
+  }, 0);

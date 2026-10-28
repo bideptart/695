@@ -18,6 +18,59 @@
 --   company_audit_logs    = activity log       (unchanged; entity_type 'licensing')
 --   billings              = a mirror row per paid licensing payment (unchanged)
 
+-- ------------------------------------------- plan-expiry lifecycle
+-- per company: super-admin grace extension and exempt (invoice-billed)
+CREATE TABLE IF NOT EXISTS licensing_lifecycle (
+  company_uuid         VARCHAR(36) NOT NULL PRIMARY KEY,
+  exempt               TINYINT(1)  NOT NULL DEFAULT 0,
+  grace_extension_days INT         NOT NULL DEFAULT 0,
+  updated_by           VARCHAR(36) NULL,
+  updated_at           DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- every state move (undoable by a super admin)
+CREATE TABLE IF NOT EXISTS licensing_lifecycle_moves (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  uuid         VARCHAR(36)  NOT NULL,
+  company_uuid VARCHAR(36)  NOT NULL,
+  from_state   VARCHAR(16)  NOT NULL,
+  to_state     VARCHAR(16)  NOT NULL,
+  reason       VARCHAR(255) NULL,
+  actor        VARCHAR(120) NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  undone_at    DATETIME     NULL,
+  UNIQUE KEY uq_llm_uuid (uuid),
+  KEY idx_llm_company (company_uuid, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- everything a lifecycle job touched (users, numbers, marks), with the value
+-- before, so a payment restores exactly those and nothing else
+CREATE TABLE IF NOT EXISTS licensing_lifecycle_touches (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  uuid         VARCHAR(36)  NOT NULL,
+  company_uuid VARCHAR(36)  NOT NULL,
+  kind         VARCHAR(10)  NOT NULL,
+  ref_uuid     VARCHAR(36)  NOT NULL,
+  action       VARCHAR(30)  NOT NULL,
+  prev_value   VARCHAR(40)  NULL,
+  reason       VARCHAR(255) NULL,
+  restorable   TINYINT(1)   NOT NULL DEFAULT 1,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  restored_at  DATETIME     NULL,
+  UNIQUE KEY uq_llt_uuid (uuid),
+  KEY idx_llt_company (company_uuid, restored_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- notices sent (once per kind per day)
+CREATE TABLE IF NOT EXISTS licensing_notices (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  company_uuid VARCHAR(36) NOT NULL,
+  kind         VARCHAR(30) NOT NULL,
+  for_date     DATE        NOT NULL,
+  created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ln (company_uuid, kind, for_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 DROP PROCEDURE IF EXISTS mcm_lic_add_column;
 DROP PROCEDURE IF EXISTS mcm_lic_add_index;
 DELIMITER //
@@ -91,6 +144,7 @@ CREATE TABLE IF NOT EXISTS licensing_settings (
   pay_addon              VARCHAR(20)  NOT NULL DEFAULT 'credits',
   trial_days             INT          NOT NULL DEFAULT 14,
   tax_rate               DECIMAL(7,5) NOT NULL DEFAULT 0,
+  hold_grace_days        INT          NOT NULL DEFAULT 7,
   auto_topup_on          TINYINT(1)   NOT NULL DEFAULT 0,
   auto_topup_below_cents INT          NOT NULL DEFAULT 0,
   auto_topup_add_cents   INT          NOT NULL DEFAULT 10000,
@@ -98,6 +152,18 @@ CREATE TABLE IF NOT EXISTS licensing_settings (
   created_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- for a table created by an earlier cut of this file
+CALL mcm_lic_add_column('licensing_settings', 'hold_grace_days', 'INT NOT NULL DEFAULT 7');
+-- plan-expiry lifecycle day counts (hold_grace_days = the past-due grace = restricted day)
+CALL mcm_lic_add_column('licensing_settings', 'suspend_day',          'INT NOT NULL DEFAULT 30');
+CALL mcm_lic_add_column('licensing_settings', 'close_day',            'INT NOT NULL DEFAULT 60');
+CALL mcm_lic_add_column('licensing_settings', 'release_day',          'INT NOT NULL DEFAULT 90');
+CALL mcm_lic_add_column('licensing_settings', 'final_notice_days',    'INT NOT NULL DEFAULT 7');
+CALL mcm_lic_add_column('licensing_settings', 'trial_numbers_day',    'INT NOT NULL DEFAULT 14');
+CALL mcm_lic_add_column('licensing_settings', 'trial_data_day',       'INT NOT NULL DEFAULT 30');
+CALL mcm_lic_add_column('licensing_settings', 'notice_days',          'JSON NULL');
+CALL mcm_lic_add_column('licensing_settings', 'past_due_notice_days', 'JSON NULL');
 
 -- ------------------------------------------------ scheduled plan changes
 -- One live ('scheduled') change per seat: active_license is the seat only
@@ -219,6 +285,59 @@ CREATE TABLE IF NOT EXISTS licensing_addon_assignments (
   user_uuid    VARCHAR(36) NOT NULL,
   created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (company_uuid, addon_key, user_uuid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ------------------------------------------- plan-expiry lifecycle
+-- per company: super-admin grace extension and exempt (invoice-billed)
+CREATE TABLE IF NOT EXISTS licensing_lifecycle (
+  company_uuid         VARCHAR(36) NOT NULL PRIMARY KEY,
+  exempt               TINYINT(1)  NOT NULL DEFAULT 0,
+  grace_extension_days INT         NOT NULL DEFAULT 0,
+  updated_by           VARCHAR(36) NULL,
+  updated_at           DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- every state move (undoable by a super admin)
+CREATE TABLE IF NOT EXISTS licensing_lifecycle_moves (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  uuid         VARCHAR(36)  NOT NULL,
+  company_uuid VARCHAR(36)  NOT NULL,
+  from_state   VARCHAR(16)  NOT NULL,
+  to_state     VARCHAR(16)  NOT NULL,
+  reason       VARCHAR(255) NULL,
+  actor        VARCHAR(120) NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  undone_at    DATETIME     NULL,
+  UNIQUE KEY uq_llm_uuid (uuid),
+  KEY idx_llm_company (company_uuid, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- everything a lifecycle job touched (users, numbers, marks), with the value
+-- before, so a payment restores exactly those and nothing else
+CREATE TABLE IF NOT EXISTS licensing_lifecycle_touches (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  uuid         VARCHAR(36)  NOT NULL,
+  company_uuid VARCHAR(36)  NOT NULL,
+  kind         VARCHAR(10)  NOT NULL,
+  ref_uuid     VARCHAR(36)  NOT NULL,
+  action       VARCHAR(30)  NOT NULL,
+  prev_value   VARCHAR(40)  NULL,
+  reason       VARCHAR(255) NULL,
+  restorable   TINYINT(1)   NOT NULL DEFAULT 1,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  restored_at  DATETIME     NULL,
+  UNIQUE KEY uq_llt_uuid (uuid),
+  KEY idx_llt_company (company_uuid, restored_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- notices sent (once per kind per day)
+CREATE TABLE IF NOT EXISTS licensing_notices (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  company_uuid VARCHAR(36) NOT NULL,
+  kind         VARCHAR(30) NOT NULL,
+  for_date     DATE        NOT NULL,
+  created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ln (company_uuid, kind, for_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 DROP PROCEDURE IF EXISTS mcm_lic_add_column;

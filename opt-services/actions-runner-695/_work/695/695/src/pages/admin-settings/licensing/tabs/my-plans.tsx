@@ -2,7 +2,7 @@
    the pricing page), Status and mode (renewal, cancellation) and History. */
 
 import { useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Check, Lock, Plus } from 'lucide-react';
 
 import { formatCents } from '@/lib/licensing/rules';
 import {
@@ -13,15 +13,18 @@ import {
   cycleOf,
   featuresOf,
   fmtDay,
-  historyRows,
   liveSeats,
   mainPlan,
+  nextStepUp,
   ownPlanCta,
   planName,
   planOf,
   plansIn,
+  plansSubTabsFor,
   plansInUse,
+  personOf,
   seatSummary,
+  subscriptionHistory,
   trialLine,
 } from '@/lib/licensing/view';
 import { cardColumns, maxSavingPct, priceView, showsBillingSwitch, type ProductLine, PRODUCT_BLURB, money } from '@/lib/pricing-cards';
@@ -33,18 +36,17 @@ import { PlanCard } from '../parts/plan-card';
 import { Card, Chip, Kpi, Note, PillTabs, Table, Td } from '../parts/ui';
 import { useAction } from '../parts/use-action';
 
-export const subTabs = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'change-plan', label: 'Change plan' },
-  { id: 'status', label: 'Status and mode' },
-  { id: 'history', label: 'History' },
-];
+/* Which sub-tabs show depends on the role (see plansSubTabsFor); the shell asks for them. */
+export const subTabs = plansSubTabsFor('owner');
+export const subTabsFor = plansSubTabsFor;
 
 const statusChip = (p: TabProps) => {
   const st = p.s.org.state;
   if (p.s.subscription?.trial) return <Chip tone="acc">Free trial</Chip>;
   if (st === 'hold') return <Chip tone="warn">On hold</Chip>;
+  if (st === 'restricted') return <Chip tone="warn">Restricted</Chip>;
   if (st === 'suspended') return <Chip tone="bad">Suspended</Chip>;
+  if (st === 'closed') return <Chip tone="bad">Closed</Chip>;
   if (p.s.subscription?.cancelAtRenewal) return <Chip tone="warn">Ends {fmtDay(p.s.subscription.renewal)}</Chip>;
   return <Chip tone="ok">Active</Chip>;
 };
@@ -62,7 +64,6 @@ const Overview = (p: TabProps) => {
   const bill = billOf(s);
   const view = plan ? priceView(plan, cycle) : null;
   const owner = s.me.role === 'owner';
-  const mayInvite = s.me.role !== 'agent';
   const tip = (full: boolean) => (full ? 'Every seat is in use.' : undefined);
 
   if (!sub || !plan) {
@@ -73,9 +74,15 @@ const Overview = (p: TabProps) => {
     );
   }
 
+  const scoped = s.me.role === 'location_admin' || s.me.role === 'group_admin';
+  const me = personOf(s, s.me.personId);
+  const myLoc = s.locations.find((l) => l.id === me?.locationId)?.name;
+  const myGroup = s.groups.find((g) => g.id === me?.groupId)?.name;
+  const inUse = plansInUse(s);
+
   return (
     <div className="space-y-4">
-      {!isAgent ? (
+      {owner ? (
         <Card title={`${plan.plan_name} plan · seats`} right={statusChip(p)}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
             <Kpi label="Your seat" value={sm.yours} sub="came with the plan" />
@@ -104,13 +111,11 @@ const Overview = (p: TabProps) => {
             </Note>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
-            {mayInvite ? (
-              <Button type="button" variant="primary" onClick={() => p.openDialog({ type: 'invite' })}>
-                <Plus className="size-4" aria-hidden /> Invite people
-              </Button>
-            ) : null}
             {owner ? (
               <>
+                <Button type="button" variant="primary" onClick={() => p.openDialog({ type: 'invite' })}>
+                  <Plus className="size-4" aria-hidden /> Invite people
+                </Button>
                 <Button type="button" variant="outline" onClick={() => p.openDialog({ type: 'buy-seats' })}>
                   Buy seats
                 </Button>
@@ -126,11 +131,11 @@ const Overview = (p: TabProps) => {
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{isAgent ? 'My plan' : 'My current plan'}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{isAgent ? 'My plan' : scoped ? 'Main plan (the Account Owner\u2019s)' : 'My current plan'}</div>
             <h3 className="mt-1 text-2xl font-bold text-gray-900">{plan.plan_name}</h3>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {statusChip(p)}
-              <Chip>{cycle === 'YEARLY' ? 'Annual subscription' : 'Monthly subscription'}</Chip>
+              {!scoped && !isAgent ? <Chip>{cycle === 'YEARLY' ? 'Annual subscription' : 'Monthly subscription'}</Chip> : null}
             </div>
           </div>
           {s.showPrices && view?.kind === 'priced' ? (
@@ -140,41 +145,133 @@ const Overview = (p: TabProps) => {
             </div>
           ) : null}
         </div>
-        {!isAgent ? (
+        {scoped ? <p className="mt-3 text-sm text-gray-700">The highest plan anyone in {s.org.name} can have. Prices are visible to the Account Owner only.</p> : null}
+        {isAgent ? <p className="mt-3 text-sm text-gray-700">{[me?.name, myLoc, myGroup].filter(Boolean).join(' · ')}</p> : null}
+        {isAgent ? (
           <div className="mt-4 grid gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Organization subscription</div>
-              <b>{s.org.name}</b>
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Seats</div>
-              <b>
-                {sm.total} seats · {plansInUse(s).length} plan{plansInUse(s).length === 1 ? '' : 's'}
-              </b>
-            </div>
-            {s.showPrices ? (
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Estimated {cycle === 'YEARLY' ? 'yearly' : 'monthly'}</div>
-                <b>{formatCents(bill.totalCents)}</b>
-              </div>
-            ) : null}
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Renews</div>
-              <b>{fmtDay(sub.renewal)}</b>
-            </div>
+            <Fact label="Assigned product" value="695" />
+            <Fact label="Plan tier" value={plan.tier || plan.plan_name.split(' ').slice(-1)[0]} />
+            <Fact label="Assigned on" value={fmtDay(mine?.assignedAt)} />
+            <Fact label="Renews" value={fmtDay(sub.renewal)} />
           </div>
-        ) : null}
-        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Included capabilities</div>
-        <ul className="mt-2 grid gap-x-8 gap-y-1.5 text-sm text-gray-700 md:grid-cols-2">
-          {featuresOf(plan).map((f) => (
-            <li key={f} className="flex gap-2">
+        ) : (
+          <div className="mt-4 grid gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            {scoped ? (
+              <>
+                <Fact label="Plans in use" value={inUse.map((x) => x.plan.plan_name).join(', ')} />
+                <Fact label="Seats in use" value={`${sm.used} of ${sm.total} seats`} />
+              </>
+            ) : (
+              <>
+                <Fact label="Organization subscription" value={s.org.name} />
+                <Fact label="Seats" value={`${sm.total} seats \u00b7 ${inUse.length} plan${inUse.length === 1 ? '' : 's'}`} />
+                {s.showPrices ? <Fact label={`Estimated ${cycle === 'YEARLY' ? 'yearly' : 'monthly'}`} value={formatCents(bill.totalCents)} /> : null}
+              </>
+            )}
+            <Fact label="Renews" value={fmtDay(sub.renewal)} />
+          </div>
+        )}
+        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{isAgent ? 'Enabled features' : 'Included capabilities'}</div>
+        <FeatureList plan={plan} />
+      </Card>
+    </div>
+  );
+};
+
+const Fact = ({ label, value }: { label: string; value: string }) => (
+  <div>
+    <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</div>
+    <b>{value}</b>
+  </div>
+);
+
+const FeatureList = ({ plan, lock }: { plan: NonNullable<ReturnType<typeof mainPlan>>; lock?: boolean }) => (
+  <ul className="mt-2 grid gap-x-8 gap-y-1.5 text-sm text-gray-700 md:grid-cols-2">
+    {featuresOf(plan).map((f) => (
+      <li key={f} className="flex gap-2">
+        {lock ? <Lock className="mt-0.5 size-4 shrink-0 text-gray-400" aria-hidden /> : <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />}
+        <span>{f}</span>
+      </li>
+    ))}
+  </ul>
+);
+
+/* ---------------------------------------------------------- what's included */
+
+const Includes = (p: TabProps) => {
+  const { s } = p;
+  const isAgent = s.me.role === 'agent';
+  const mine = liveSeats(s).find((x) => x.personId === s.me.personId);
+  const plan = isAgent ? planOf(s, mine?.planUuid) : mainPlan(s);
+  const me = personOf(s, s.me.personId);
+  const place = s.me.role === 'group_admin' ? s.groups.find((g) => g.id === me?.groupId)?.name : s.locations.find((l) => l.id === me?.locationId)?.name;
+  const up = nextStepUp(s, plan);
+  const missing = plan && up ? featuresOf(up).filter((f) => !featuresOf(plan).includes(f)) : [];
+  if (!plan) {
+    return (
+      <Card title="What the plan includes">
+        <p className="text-sm text-gray-600">{isAgent ? 'You have no seat yet. Ask the Account Owner to give you one.' : 'There is no subscription yet.'}</p>
+      </Card>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <Card title={isAgent ? 'What my plan includes' : 'What the plan includes'}>
+        <FeatureList plan={plan} />
+        <Note className="mt-4">
+          {isAgent
+            ? 'Your features come from the licence assigned to you, not from your role. Changing a role never raises a plan.'
+            : `Only the Account Owner can change the plan or buy licences. ${s.me.role === 'group_admin' ? `You work inside the seats delegated to ${place ?? 'your group'}.` : `You manage licences inside ${place ?? 'your location'} within the seats allocated to it.`}`}
+        </Note>
+      </Card>
+      {isAgent && up ? (
+        <Card title="Not in your plan" right={<span className="text-xs text-gray-500">Next step up: {up.plan_name}</span>}>
+          {missing.length ? (
+            <ul className="grid gap-x-8 gap-y-1.5 text-sm text-gray-700 md:grid-cols-2">
+              {missing.map((f) => (
+                <li key={f} className="flex gap-2">
+                  <Lock className="mt-0.5 size-4 shrink-0 text-gray-400" aria-hidden />
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-600">Nothing extra.</p>
+          )}
+        </Card>
+      ) : null}
+      {isAgent ? (
+        <Card title="My access" right={<span className="text-xs text-gray-500">Set by your Group Admin</span>}>
+          <ul className="space-y-1.5 text-sm text-gray-700">
+            <li className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />See my plan, features, add-ons and renewal</li>
+            <li className="flex gap-2"><Lock className="mt-0.5 size-4 shrink-0 text-gray-400" aria-hidden />Assign, revoke or change a licence <span className="text-xs text-gray-500">Agents never administer licences.</span></li>
+          </ul>
+        </Card>
+      ) : null}
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------- my add-ons */
+
+const MyAddons = ({ s }: TabProps) => {
+  const mine = s.heldAddons.filter((h) => h.assignedPersonIds.includes(s.me.personId));
+  const name = (id: string) => s.addonCatalogue.find((a) => a.id === id)?.name ?? id;
+  return (
+    <Card title="My add-ons">
+      {mine.length ? (
+        <ul className="grid gap-x-8 gap-y-1.5 text-sm text-gray-700 md:grid-cols-2">
+          {mine.map((h) => (
+            <li key={h.addonId} className="flex gap-2">
               <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />
-              <span>{f}</span>
+              <span>{name(h.addonId)}</span>
             </li>
           ))}
         </ul>
-      </Card>
-    </div>
+      ) : (
+        <p className="text-sm text-gray-600">No add-ons assigned to you.</p>
+      )}
+    </Card>
   );
 };
 
@@ -371,18 +468,24 @@ const Status = (p: TabProps) => {
 
 /* ---------------------------------------------------------------- history */
 
+const HISTORY_TONE = { Applied: 'ok', Scheduled: 'acc', Requested: 'warn', Cancelled: 'mute' } as const;
+
 const History = ({ s }: TabProps) => {
-  const rows = historyRows(s);
+  const rows = subscriptionHistory(s);
   return (
-    <Card title="History" right={<span className="text-xs text-gray-500">Every plan change, who made it and when it took effect</span>}>
+    <Card title="Subscription history" right={<span className="text-xs text-gray-500">Who asked, who confirmed, when it takes effect</span>}>
       {rows.length ? (
-        <Table head={['When', 'Who', 'What', 'Details']}>
+        <Table head={['Previous', 'New', 'Type', 'Requested by', 'Requested', 'Effective', ...(s.showPrices ? ['Billing impact'] : []), 'Status']}>
           {rows.map((r) => (
             <tr key={r.id}>
-              <Td className="whitespace-nowrap">{fmtDay(r.at)}</Td>
-              <Td>{r.who}</Td>
-              <Td className="font-medium">{r.what}</Td>
-              <Td className="text-gray-600">{r.detail}</Td>
+              <Td className="text-gray-600">{r.previous}</Td>
+              <Td className="font-semibold">{r.next}</Td>
+              <Td>{r.type}</Td>
+              <Td>{r.by}</Td>
+              <Td className="whitespace-nowrap">{fmtDay(r.requested)}</Td>
+              <Td className="whitespace-nowrap">{fmtDay(r.effective)}</Td>
+              {s.showPrices ? <Td className="whitespace-nowrap text-right">{r.impactCents === null ? '\u2014' : `+${formatCents(r.impactCents)}`}</Td> : null}
+              <Td><Chip tone={HISTORY_TONE[r.status]}>{r.status}</Chip></Td>
             </tr>
           ))}
         </Table>
@@ -396,7 +499,10 @@ const History = ({ s }: TabProps) => {
 /* -------------------------------------------------------------------- tab */
 
 const MyPlans = (p: TabProps) => {
-  const sub = p.sub && subTabs.some((t) => t.id === p.sub) ? p.sub : 'overview';
+  const allowed = plansSubTabsFor(p.s.me.role);
+  const sub = p.sub && allowed.some((t) => t.id === p.sub) ? p.sub : 'overview';
+  if (sub === 'includes') return <Includes {...p} />;
+  if (sub === 'my-addons') return <MyAddons {...p} />;
   if (sub === 'change-plan') return <ChangePlan {...p} />;
   if (sub === 'status') return <Status {...p} />;
   if (sub === 'history') return <History {...p} />;

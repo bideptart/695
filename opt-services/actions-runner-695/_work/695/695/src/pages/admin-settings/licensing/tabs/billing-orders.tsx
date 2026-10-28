@@ -2,13 +2,12 @@
    and payments, wallet, licence records, orders, billing history and activity.
    A role without `showPrices` (a Location Admin) gets no money screens at all. */
 
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { toCents, type ChargeKind, type PaySource } from '@/lib/licensing/rules';
+import { seatPrice, toCents, type ChargeKind, type PaySource } from '@/lib/licensing/rules';
 import {
-  billingHistory,
   billingSubTabIds,
   inventoryByPlan,
   nextBill,
@@ -19,6 +18,7 @@ import {
 } from '@/lib/licensing/scope';
 import type { Invoice, Payment } from '@/lib/licensing/types';
 import type { TabProps } from '../tab-props';
+import { Inventory } from './license-assignment';
 import { Card, Chip, Empty, Kpi, KpiRow, Note, Select, SubTabs, Tbl, fmtDay, fmtMoment, inputCls, money, pickSub, td, tdr, th, thr, useRun } from '../parts-b/kit';
 
 const ALL_SUBS = [
@@ -73,7 +73,7 @@ function Dashboard({ s, api, apply }: TabProps) {
   const { busy, run } = useRun((r) => apply(r));
   const seatCharges = bill?.lines.filter((l) => l.kind === 'plan').reduce((n, l) => n + l.amountCents, 0) ?? 0;
   const addonCharges = bill?.lines.filter((l) => l.kind === 'addon').reduce((n, l) => n + l.amountCents, 0) ?? 0;
-  const status = s.org.state === 'trial' || sub?.trial ? 'Trial' : s.org.state === 'hold' ? 'On hold' : s.org.state === 'suspended' ? 'Suspended' : 'Active';
+  const status = s.org.state === 'trial' || sub?.trial ? 'Trial' : s.org.state === 'hold' ? 'On hold' : s.org.state === 'restricted' ? 'Restricted' : s.org.state === 'suspended' ? 'Suspended' : s.org.state === 'closed' ? 'Closed' : 'Active';
 
   if (!sub) return <Card><Empty title="No subscription yet">Subscribe from My Plans to see billing here.</Empty></Card>;
   return (
@@ -135,28 +135,60 @@ function Dashboard({ s, api, apply }: TabProps) {
 
 /* -------------------------------------------------------------- estimate */
 
-function Estimate({ s }: TabProps) {
+function Estimate({ s, go, openDialog }: TabProps) {
   const sub = s.subscription;
   const bill = nextBill(s);
   if (!sub || !bill) return <Card><Empty title="No estimate yet">There is no subscription to estimate.</Empty></Card>;
   const payer = s.settings.pay.renewal;
+  const owner = scopeOf(s).role === 'owner';
+  const period = sub.cycle === 'YEARLY' ? 'year' : 'month';
+  const rate = `${(s.org.taxRate * 100).toFixed(2).replace(/\.?0+$/, '') || '0'}%`;
+  const Row = ({ a, b, bold }: { a: ReactNode; b: ReactNode; bold?: boolean }) => (
+    <div className={`flex items-baseline justify-between gap-4 border-t border-gray-100 px-3.5 py-2.5 text-sm first:border-t-0 ${bold ? 'font-bold text-gray-900' : 'text-gray-700'}`}>
+      <span>{a}</span>
+      <span className="font-mono text-[13px] font-semibold text-gray-900 tabular-nums">{b}</span>
+    </div>
+  );
+  /* The owner's own seat is one of the seats of the main plan. */
+  let ownSeatDone = false;
   return (
-    <Card title="Estimate: next bill" right={<span className="text-xs text-gray-500">{sub.cycle === 'YEARLY' ? 'Annual' : 'Monthly'} · due {fmtDay(sub.renewal)}</span>}>
-      <Tbl>
-        <thead><tr><th className={th}>Item</th><th className={thr}>Qty</th><th className={thr}>Unit price</th><th className={thr}>Amount</th></tr></thead>
-        <tbody>
-          {bill.lines.length === 0 && <tr><td colSpan={4}><Empty title="Nothing to bill yet" /></td></tr>}
-          {bill.lines.map((l) => (
-            <tr key={`${l.kind}-${l.label}`}><td className={td}>{l.label}{l.kind === 'addon' && <span className="ml-2 text-xs text-gray-500">add-on</span>}</td><td className={tdr}>{l.qty}</td><td className={tdr}>{money(l.unitCents)}</td><td className={tdr}>{money(l.amountCents)}</td></tr>
-          ))}
-          <tr className="border-t-2"><td className={td} colSpan={3}>Subtotal</td><td className={tdr}>{money(bill.subtotalCents)}</td></tr>
-          <tr><td className={td} colSpan={3}>Tax ({(s.org.taxRate * 100).toFixed(2).replace(/\.?0+$/, '') || '0'}%)</td><td className={tdr}>{money(bill.taxCents)}</td></tr>
-          <tr className="font-semibold"><td className={td} colSpan={3}>Total</td><td className={tdr}>{money(bill.totalCents)}</td></tr>
-        </tbody>
-      </Tbl>
-      <div className="grid gap-2 p-4">
+    <Card
+      title="Billing estimate"
+      right={owner ? (
+        <>
+          <Button variant="outline" onClick={() => go('my-plans', 'change-plan')}>Change plan</Button>
+          <Button variant="primary" onClick={() => openDialog({ type: 'buy-seats' })}>Buy seats</Button>
+        </>
+      ) : undefined}
+    >
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="rounded-xl border border-gray-200 bg-slate-50/60">
+          {bill.lines.length === 0 && <Empty title="Nothing to bill yet" />}
+          {bill.lines.map((l) => {
+            if (l.kind === 'addon') return <Row key={`a-${l.label}`} a={`Add-on: ${l.label} \u00b7 ${l.qty} \u00d7 ${money(l.unitCents)}`} b={money(l.amountCents)} />;
+            const isMain = !ownSeatDone && planName(s, sub.mainPlanUuid) === l.label;
+            if (isMain) ownSeatDone = true;
+            return (
+              <Fragment key={`p-${l.label}`}>
+                {isMain ? <Row a={`Your seat (${l.label})`} b={money(l.unitCents)} /> : null}
+                {(isMain ? l.qty - 1 : l.qty) > 0 ? <Row a={`Extra seats: ${l.label} \u00b7 ${isMain ? l.qty - 1 : l.qty} \u00d7 ${money(l.unitCents)} (list)`} b={money(isMain ? l.amountCents - l.unitCents : l.amountCents)} /> : null}
+              </Fragment>
+            );
+          })}
+          <Row a={`Subtotal, ${sub.cycle === 'YEARLY' ? 'yearly' : 'monthly'}`} b={money(bill.subtotalCents)} />
+          <Row a={`Tax at ${rate}`} b={money(bill.taxCents)} />
+          <Row bold a={`Estimated total per ${period}`} b={money(bill.totalCents)} />
+        </div>
+        <aside className="rounded-xl bg-gray-50 p-4 text-sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Billing period</div>
+          <div className="font-bold">{sub.cycle === 'YEARLY' ? 'Annual' : 'Monthly'}</div>
+          <div className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Next renewal</div>
+          <div className="font-bold">{fmtDay(sub.renewal)}</div>
+        </aside>
+      </div>
+      <div className="mt-4 grid gap-2">
         {bill.unpriced.length > 0 && <Note tone="warn">{bill.unpriced.length} seat(s) have a plan with no price here and are not in this estimate. Contact Sales.</Note>}
-        <p className="text-xs text-gray-500">Paid by {PAY_LABEL[payer].toLowerCase()} on the renewal day. Plan changes scheduled for the renewal are already priced in; downgrades only ever start at the next billing.</p>
+        <Note>This is an estimate. Paid by {PAY_LABEL[payer].toLowerCase()} on the renewal day. Plan changes scheduled for the renewal are already priced in; downgrades only ever start at the next billing.</Note>
       </div>
     </Card>
   );
@@ -168,48 +200,59 @@ const INV_TONE: Record<Invoice['status'], 'good' | 'warn' | 'bad' | 'mute'> = { 
 const PAY_TONE: Record<Payment['status'], 'good' | 'warn' | 'bad' | 'mute'> = { paid: 'good', pending: 'warn', failed: 'bad', refunded: 'mute' };
 
 function InvoicesPayments({ s }: TabProps) {
-  const [open, setOpen] = useState<string | null>(null);
+  /* What an invoice or payment was for: the order it belongs to. */
+  const orderFor = (invoiceId: string | null, orderId: string | null) => {
+    const pay = s.payments.find((x) => (invoiceId && x.invoiceId === invoiceId) || (orderId && x.orderId === orderId));
+    return s.orders.find((o) => o.id === (orderId ?? pay?.orderId))?.summary ?? '';
+  };
+  const invFor = (i: Invoice) => orderFor(i.id, null);
   return (
-    <div className="grid gap-4">
-      <Card title="Invoices">
-        <Tbl>
-          <thead><tr><th className={th}>Invoice</th><th className={th}>Date</th><th className={th}>Period</th><th className={thr}>Total</th><th className={th}>Status</th><th className={th} /></tr></thead>
-          <tbody>
-            {s.invoices.length === 0 && <tr><td colSpan={6}><Empty title="No invoices yet" /></td></tr>}
-            {s.invoices.map((i) => (
-              <Fragment key={i.id}>
-                <tr>
-                  <td className={`${td} font-mono text-xs`}>{i.id}</td><td className={td}>{fmtDay(i.at)}</td><td className={td}>{i.period}</td><td className={tdr}>{money(i.totalCents)}</td>
-                  <td className={td}><Chip tone={INV_TONE[i.status]}>{i.status[0].toUpperCase() + i.status.slice(1)}</Chip></td>
-                  <td className={td}><Button size="sm" variant="secondary" onClick={() => setOpen(open === i.id ? null : i.id)}>{open === i.id ? 'Hide' : 'Lines'}</Button></td>
-                </tr>
-                {open === i.id && (
-                  <tr><td colSpan={6} className="bg-gray-50 px-6 py-3">
-                    {i.lines.map((l) => <div key={l.label} className="flex justify-between text-sm"><span>{l.label} × {l.qty}</span><span className="tabular-nums">{money(l.amountCents)}</span></div>)}
-                    <div className="mt-1 flex justify-between border-t pt-1 text-sm"><span>Tax</span><span className="tabular-nums">{money(i.taxCents)}</span></div>
-                  </td></tr>
-                )}
-              </Fragment>
-            ))}
-          </tbody>
-        </Tbl>
-      </Card>
-      <Card title="Payments">
-        <Tbl>
-          <thead><tr><th className={th}>Payment</th><th className={th}>Date</th><th className={th}>Method</th><th className={thr}>Amount</th><th className={th}>Status</th><th className={th}>Note</th></tr></thead>
-          <tbody>
-            {s.payments.length === 0 && <tr><td colSpan={6}><Empty title="No payments yet" /></td></tr>}
-            {s.payments.map((p) => (
-              <tr key={p.id}>
-                <td className={`${td} font-mono text-xs`}>{p.id}</td><td className={td}>{fmtMoment(p.at)}</td>
-                <td className={td}>{METHOD_LABEL[p.method]}{p.cardLast4 ? ` ····${p.cardLast4}` : ''}</td>
-                <td className={tdr}>{money(p.amountCents)}</td><td className={td}><Chip tone={PAY_TONE[p.status]}>{p.status[0].toUpperCase() + p.status.slice(1)}</Chip></td><td className={td}>{p.note}</td>
+    <Card title="Invoices and payments" right={<span className="text-xs text-gray-500">Simulated</span>}>
+      {sectionLabel('Invoices')}
+      <Tbl>
+        <thead><tr><th className={th}>Invoice</th><th className={th}>Date</th><th className={th}>For</th><th className={thr}>Subtotal</th><th className={thr}>Discount</th><th className={thr}>Tax</th><th className={thr}>Total</th><th className={th}>Status</th></tr></thead>
+        <tbody>
+          {s.invoices.length === 0 && <tr><td colSpan={8}><Empty title="No invoices yet" /></td></tr>}
+          {s.invoices.map((i) => {
+            const discount = i.lines.filter((l) => l.amountCents < 0).reduce((t, l) => t - l.amountCents, 0);
+            return (
+              <tr key={i.id}>
+                <td className={td}>
+                  <div className="font-semibold">{i.id}</div>
+                  <div className="max-w-[280px] text-xs text-gray-500">{i.lines.map((l) => `${l.qty} \u00d7 ${l.label}`).join(' \u00b7 ')}</div>
+                </td>
+                <td className={`${td} whitespace-nowrap`}>{fmtDay(i.at)}</td>
+                <td className={td}>{invFor(i)}</td>
+                <td className={tdr}>{money(i.subtotalCents + discount)}</td>
+                <td className={tdr}>{money(discount)}</td>
+                <td className={tdr}>{money(i.taxCents)}</td>
+                <td className={`${tdr} font-bold`}>{money(i.totalCents)}</td>
+                <td className={td}><Chip tone={INV_TONE[i.status]}>{i.status[0].toUpperCase() + i.status.slice(1)}</Chip></td>
               </tr>
-            ))}
-          </tbody>
-        </Tbl>
-      </Card>
-    </div>
+            );
+          })}
+        </tbody>
+      </Tbl>
+      {sectionLabel('Payments (simulated)')}
+      <Tbl>
+        <thead><tr><th className={th}>Payment</th><th className={th}>Date</th><th className={th}>For</th><th className={thr}>Amount</th><th className={th}>Result</th></tr></thead>
+        <tbody>
+          {s.payments.length === 0 && <tr><td colSpan={5}><Empty title="No payments yet" /></td></tr>}
+          {s.payments.map((p) => (
+            <tr key={p.id}>
+              <td className={td}>
+                <div className="font-semibold">{p.id}</div>
+                {p.invoiceId ? <div className="text-xs text-gray-500">{p.invoiceId}</div> : null}
+              </td>
+              <td className={`${td} whitespace-nowrap`}>{fmtDay(p.at)}</td>
+              <td className={td}>{orderFor(p.invoiceId, p.orderId) || p.note}<div className="text-xs text-gray-500">{METHOD_LABEL[p.method]}{p.cardLast4 ? ` \u00b7\u00b7\u00b7\u00b7${p.cardLast4}` : ''}</div></td>
+              <td className={tdr}>{money(p.amountCents)}</td>
+              <td className={td}><Chip tone={PAY_TONE[p.status]}>{p.status[0].toUpperCase() + p.status.slice(1)}</Chip></td>
+            </tr>
+          ))}
+        </tbody>
+      </Tbl>
+    </Card>
   );
 }
 
@@ -228,14 +271,38 @@ function WalletTab({ s, api, apply, openDialog }: TabProps) {
   const addC = toCents(Number(auto.add));
   const autoOk = !auto.on || (belowC > 0 && addC > 0);
   const card = s.cards.find((c) => c.primary) ?? s.cards[0];
+  const seatCharges = s.walletEntries.filter((e) => e.kind === 'charge' && /seat/i.test(e.note));
+  const seatSpend = -seatCharges.reduce((n, e) => n + e.amountCents, 0);
   return (
     <div className="grid gap-4">
-      <Card title="Credits" right={owner ? <Button variant="primary" onClick={() => openDialog({ type: 'top-up' })}>Top up</Button> : undefined}>
+      <Card title="Wallet" right={<Chip tone="good">Balance {money(w.balanceCents)}</Chip>}>
         <KpiRow>
-          <Kpi label="Balance" value={money(w.balanceCents)} sub="available credits" />
-          <Kpi label="Card on file" value={card ? `${card.brand} ····${card.last4}` : 'None'} sub={card ? `Expires ${card.expires}` : 'Add one in Subscription'} />
-          <Kpi label="Top-up amounts" value={w.topUpSteps.map((x) => money(x).replace('.00', '')).join(' · ')} />
+          <Kpi label="Balance" value={money(w.balanceCents)} sub="prepaid credit" />
+          <Kpi label="Paid for seats" value={money(seatSpend)} sub={`${seatCharges.length} charge${seatCharges.length === 1 ? '' : 's'}`} />
+          <Kpi label="Auto top-up" value={w.autoTopUp.on ? 'On' : 'Off'} sub={w.autoTopUp.on ? `${money(w.autoTopUp.addCents)} when a charge is not covered` : 'Credits are not added automatically'} />
         </KpiRow>
+        <p className="mt-1 text-sm text-gray-600">When you add or invite people and a seat has to be bought, the prorated seat price is taken from the wallet when the wallet is set to pay for seats. Renewals are paid the way set below.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {owner ? w.topUpSteps.map((st) => <Button key={st} variant="outline" onClick={() => openDialog({ type: 'top-up', amountCents: st })}>Top up {money(st).replace('.00', '')}</Button>) : null}
+          <span className="ml-1 text-sm text-gray-600">Card on file: {card ? `${card.brand} \u00b7\u00b7\u00b7\u00b7${card.last4}` : 'none, add one in Subscription'}</span>
+        </div>
+        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Wallet activity</div>
+        <Tbl>
+          <thead><tr><th className={th}>Date</th><th className={th}>Entry</th><th className={th}>Details</th><th className={th}>Reference</th><th className={thr}>Amount</th><th className={thr}>Balance</th></tr></thead>
+          <tbody>
+            {s.walletEntries.length === 0 && <tr><td colSpan={6}><Empty title="No credit movements yet" /></td></tr>}
+            {s.walletEntries.map((e) => (
+              <tr key={e.id}>
+                <td className={`${td} whitespace-nowrap`}>{fmtDay(e.at)}</td>
+                <td className={td}><Chip tone={e.kind === 'topup' ? 'good' : e.kind === 'refund' ? 'info' : 'mute'}>{e.kind === 'topup' ? 'Top-up' : e.kind === 'refund' ? 'Refund' : /seat/i.test(e.note) ? 'Seat purchase' : 'Charge'}</Chip></td>
+                <td className={td}>{e.note}</td>
+                <td className={`${td} font-mono text-xs`}>{e.id}</td>
+                <td className={tdr}>{e.amountCents >= 0 ? '+' : ''}{money(e.amountCents)}</td>
+                <td className={tdr}>{money(e.balanceAfterCents)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Tbl>
       </Card>
 
       <Card title="Auto top-up" bodyClass="grid gap-3 p-4">
@@ -260,54 +327,48 @@ function WalletTab({ s, api, apply, openDialog }: TabProps) {
         {payRun.error && <p role="alert" className="text-sm text-red-700">{payRun.error}</p>}
         <div><Button variant="primary" disabled={!owner || payRun.busy || JSON.stringify(pay) === JSON.stringify(s.settings.pay)} onClick={() => payRun.run(() => api.setPaySettings(pay))}>Save settings</Button></div>
       </Card>
-
-      <Card title="Credit history">
-        <Tbl>
-          <thead><tr><th className={th}>Date</th><th className={th}>Type</th><th className={th}>Note</th><th className={thr}>Amount</th><th className={thr}>Balance</th></tr></thead>
-          <tbody>
-            {s.walletEntries.length === 0 && <tr><td colSpan={5}><Empty title="No credit movements yet" /></td></tr>}
-            {s.walletEntries.map((e) => (
-              <tr key={e.id}><td className={td}>{fmtMoment(e.at)}</td><td className={td}><Chip tone={e.kind === 'topup' ? 'good' : e.kind === 'refund' ? 'info' : 'mute'}>{e.kind === 'topup' ? 'Top-up' : e.kind === 'refund' ? 'Refund' : 'Charge'}</Chip></td><td className={td}>{e.note}</td><td className={tdr}>{money(e.amountCents)}</td><td className={tdr}>{money(e.balanceAfterCents)}</td></tr>
-            ))}
-          </tbody>
-        </Tbl>
-      </Card>
     </div>
   );
 }
 
 /* --------------------------------------------------------------- licences */
 
-function Licences({ s }: TabProps) {
-  const [open, setOpen] = useState<string | null>(null);
+function Licences(p: TabProps) {
+  const { s } = p;
   const seats = scopedSeats(s);
+  const cycle = s.subscription?.cycle ?? 'MONTHLY';
+  const unit = (planUuid: string) => {
+    const pl = s.plans.find((x) => x.uuid === planUuid);
+    const sp = pl ? seatPrice(pl, cycle) : null;
+    return sp ? `${money(sp.perMonthCents)}/user/${cycle === 'YEARLY' ? 'yr' : 'mo'}` : '\u2014';
+  };
   return (
-    <Card title="Licence records">
-      <Tbl>
-        <thead><tr><th className={th}>Seat</th><th className={th}>Plan</th><th className={th}>Held by</th><th className={th}>Status</th><th className={th}>Bought</th><th className={th} /></tr></thead>
-        <tbody>
-          {seats.length === 0 && <tr><td colSpan={6}><Empty title="No licences yet" /></td></tr>}
-          {seats.map((x) => {
-            const who = s.people.find((p) => p.id === x.personId);
-            return (
-              <Fragment key={x.id}>
-                <tr>
-                  <td className={`${td} font-mono text-xs`}>{x.id}</td><td className={td}>{planName(s, x.planUuid)}{x.scheduled && <div className="text-xs text-amber-700">To {planName(s, x.scheduled.toPlanUuid)} on {fmtDay(x.scheduled.effective)}</div>}</td>
-                  <td className={td}>{who?.name ?? x.invitedEmail ?? '—'}</td><td className={td}><Chip tone={x.status === 'assigned' ? 'good' : x.status === 'invited' ? 'warn' : x.status === 'unassigned' ? 'mute' : 'bad'}>{x.status[0].toUpperCase() + x.status.slice(1)}</Chip></td>
-                  <td className={td}>{fmtDay(x.boughtAt)}</td>
-                  <td className={td}><Button size="sm" variant="secondary" onClick={() => setOpen(open === x.id ? null : x.id)}>{open === x.id ? 'Hide' : 'History'}</Button></td>
+    <div className="grid gap-4">
+      <Inventory {...p} />
+      <Card title="Licence records" right={<span className="text-xs text-gray-500">{seats.length} active</span>}>
+        <Tbl>
+          <thead><tr><th className={th}>Licence</th><th className={th}>Plan</th>{s.showPrices && <th className={th}>Billing</th>}<th className={th}>Status</th><th className={th}>Holder</th><th className={th}>Since</th><th className={th}>Last event</th></tr></thead>
+          <tbody>
+            {seats.length === 0 && <tr><td colSpan={7}><Empty title="No licences yet" /></td></tr>}
+            {seats.map((x, i) => {
+              const who = s.people.find((q) => q.id === x.personId);
+              const isOwnerSeat = x.personId === s.org.ownerPersonId;
+              return (
+                <tr key={x.id}>
+                  <td className={`${td} whitespace-nowrap font-bold`}>LIC-{String(i + 1).padStart(4, '0')}</td>
+                  <td className={td}>{planName(s, x.planUuid)}{x.scheduled && <div className="text-xs text-amber-700">To {planName(s, x.scheduled.toPlanUuid)} on {fmtDay(x.scheduled.effective)}</div>}</td>
+                  {s.showPrices && <td className={td}>{isOwnerSeat ? 'Owner seat, in the subscription' : unit(x.planUuid)}</td>}
+                  <td className={td}><Chip tone={x.status === 'assigned' ? 'good' : x.status === 'invited' ? 'warn' : x.status === 'unassigned' ? 'mute' : 'bad'}>{x.status === 'unassigned' ? 'Available' : x.status[0].toUpperCase() + x.status.slice(1)}</Chip></td>
+                  <td className={td}>{who?.name ?? x.invitedEmail ?? '\u2014'}</td>
+                  <td className={`${td} whitespace-nowrap`}>{fmtDay(x.boughtAt)}</td>
+                  <td className={td}>{x.history[0]?.event ?? '\u2014'}</td>
                 </tr>
-                {open === x.id && (
-                  <tr><td colSpan={6} className="bg-gray-50 px-6 py-3">
-                    {x.history.length === 0 ? <span className="text-sm text-gray-500">No history recorded.</span> : x.history.map((h, i) => <div key={i} className="flex gap-4 text-sm"><span className="w-40 shrink-0 text-gray-500">{fmtMoment(h.at)}</span><span>{h.event}</span></div>)}
-                  </td></tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </Tbl>
-    </Card>
+              );
+            })}
+          </tbody>
+        </Tbl>
+      </Card>
+    </div>
   );
 }
 
@@ -333,14 +394,42 @@ function Orders({ s }: TabProps) {
 }
 
 function History({ s }: TabProps) {
-  const items = billingHistory(s);
+  /* One row per monthly bill: the invoices that belong to a renewal order. */
+  const planNames = new Set(s.plans.map((x) => x.plan_name));
+  const rows = s.invoices
+    .filter((i) => {
+      const pay = s.payments.find((x) => x.invoiceId === i.id);
+      return s.orders.find((o) => o.id === pay?.orderId)?.kind === 'renewal';
+    })
+    .map((i) => {
+      const planLines = i.lines.filter((l) => [...planNames].some((n) => l.label.startsWith(n)));
+      const planCents = planLines.reduce((n, l) => n + l.amountCents, 0);
+      return {
+        id: i.id,
+        at: i.at,
+        plans: Array.from(new Set(planLines.map((l) => [...planNames].filter((n) => l.label.startsWith(n)).sort((x, y) => y.length - x.length)[0]))).join(' + '),
+        seats: planLines.reduce((n, l) => n + l.qty, 0),
+        planCents,
+        addonCents: i.subtotalCents - planCents,
+        totalCents: i.totalCents,
+      };
+    });
   return (
-    <Card title="Billing history" right={<span className="text-xs text-gray-500">Orders, invoices, payments and credits, newest first</span>}>
+    <Card title="Billing history" right={<span className="text-xs text-gray-500">Monthly bills, simulated</span>}>
       <Tbl>
-        <thead><tr><th className={th}>Date</th><th className={th}>Type</th><th className={th}>Ref</th><th className={th}>What</th><th className={thr}>Amount</th></tr></thead>
+        <thead><tr><th className={th}>Month</th><th className={th}>Plan</th><th className={thr}>Seats</th><th className={thr}>Plan charge</th><th className={thr}>Add-ons</th><th className={thr}>Estimated total</th></tr></thead>
         <tbody>
-          {items.length === 0 && <tr><td colSpan={5}><Empty title="Nothing billed yet" /></td></tr>}
-          {items.map((h) => <tr key={`${h.kind}-${h.id}`}><td className={td}>{fmtMoment(h.at)}</td><td className={td}><Chip>{h.kind}</Chip></td><td className={`${td} font-mono text-xs`}>{h.id}</td><td className={td}>{h.text}</td><td className={tdr}>{money(h.amountCents)}</td></tr>)}
+          {rows.length === 0 && <tr><td colSpan={6}><Empty title="Nothing billed yet" /></td></tr>}
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className={`${td} whitespace-nowrap`}>{fmtDay(r.at).replace(/^\d+ /, '')}</td>
+              <td className={td}>{r.plans}</td>
+              <td className={tdr}>{r.seats}</td>
+              <td className={tdr}>{money(r.planCents)}</td>
+              <td className={tdr}>{money(r.addonCents)}</td>
+              <td className={`${tdr} font-bold`}>{money(r.totalCents)}</td>
+            </tr>
+          ))}
         </tbody>
       </Tbl>
     </Card>

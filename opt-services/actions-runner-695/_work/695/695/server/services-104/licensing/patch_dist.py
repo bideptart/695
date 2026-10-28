@@ -17,6 +17,16 @@ What it does:
               (AdminMiddleware); schedules the licensing renewal at 00:15 UTC ONLY
               when LICENSING_RENEWAL_CRON=on (default off - automatic renewal was
               switched off on the owner's instruction, 6 Oct 2026)
+  routers/paymentRoute.js, routers/userRoute.js, routers/companyAddonRoute.js
+              plan-renew, charge (plan change), upgrade-trial-plan, buy-license,
+              revoke-license, add-member, company-addon buy and cancel answer 409 "Billing for this
+              company is managed in Licensing." for a company with a licensing
+              subscription (helpers/licensing/billingGuard.js); unchanged for others
+  controllers/CronController.js  planInactive / releaseInactiveDID: SAFE_EXPIRY
+              (LICENSING_SAFE_EXPIRY, default on) - no user switched off, no number
+              released, for ANY company; logs "SAFE_EXPIRY would ..."; =off is the
+              old behaviour for non-licensing companies. Licensing companies never.
+  middlewares/AuthMiddleware.js  the plan-renewal session may read Licensing and pay
   controllers/CronController.js
               the old renewPlanCron (itself commented out in app.js) skips every
               company that has a licensing subscription, so the two renewals can
@@ -30,6 +40,7 @@ the marker is left alone, so a second run changes nothing.
 Backups: <file>.bak-licensing-<PATCH_STAMP> beside each patched file; a helper
 that already existed is backed up the same way.
 """
+import difflib
 import os
 import shutil
 import sys
@@ -48,6 +59,11 @@ HELPERS = {
     "helpers/licensing/licensingRoutes.js": "lib/licensingRoutes.js",
     "helpers/licensing/renewalJob.js": "lib/renewalJob.js",
     "helpers/licensing/backfill.js": "scripts/backfill.js",
+    "helpers/licensing/billingGuard.js": "lib/billingGuard.js",
+    "helpers/licensing/tax.stripe.js": "lib/tax.stripe.js",
+    "helpers/licensing/lifecycle.js": "lib/lifecycle.js",
+    "helpers/licensing/safeExpiry.js": "lib/safeExpiry.js",
+    "helpers/licensing/expiryReport.js": "scripts/expiry-report.js",
 }
 
 
@@ -85,6 +101,17 @@ CRON = '''        /*MCM_LICENSING_V1 licensing renewal at 00:15 UTC - registered
                 }
             }), cronOptions);
         }
+        /*MCM_LICENSING_V1 plan-expiry lifecycle at 00:20 UTC - ONLY when LICENSING_LIFECYCLE_CRON=on. */
+        if (require("./helpers/licensing/renewalJob").lifecycleCronEnabled()) {
+            node_cron_1.default.schedule("20 0 * * *", () => __awaiter(void 0, void 0, void 0, function* () {
+                try {
+                    yield require("./helpers/licensing/renewalJob").runLicensingLifecycle();
+                }
+                catch (licensingLifecycleError) {
+                    console.error("licensing lifecycle failed:", (licensingLifecycleError === null || licensingLifecycleError === void 0 ? void 0 : licensingLifecycleError.message) || licensingLifecycleError);
+                }
+            }), cronOptions);
+        }
 ''' + CRON_AT
 
 # --- controllers/CronController.js ----------------------------------------------
@@ -98,17 +125,85 @@ OLD_RENEW = OLD_RENEW_AT + '''                        /*MCM_LICENSING_V1 a compa
                         uuid: { [sequelize_1.Op.notIn]: (0, sequelize_1.literal)("(SELECT company_uuid FROM licensing_subscriptions)") },
 '''
 
+# --- the old billing routes: refused for a company billed by Licensing ----------
+# (helpers/licensing/billingGuard.js, 409 "Billing for this company is managed in
+# Licensing."). Every other company is untouched.
+
+GUARD = 'require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, '
+
+
+def guarded(prefix):
+    return (prefix, prefix + GUARD, "guard " + prefix.split(",")[0])
+
+
+GUARDS = {
+    "routers/paymentRoute.js": [
+        guarded('PaymentRoute.post(`/plan-renew`, AuthMiddleware_1.default, '),
+        guarded('PaymentRoute.post("/charge", AuthMiddleware_1.default, '),
+        guarded('PaymentRoute.post("/upgrade-trial-plan", AuthMiddleware_1.default, '),
+    ],
+    "routers/userRoute.js": [
+        guarded('userRoute.post("/revoke-license", AuthMiddleware_1.default, '),
+        guarded('userRoute.post("/buy-license", AuthMiddleware_1.default, '),
+        # add-member charges for seats beyond companies.licenses (owner decision 28 Oct 2026:
+        # guarded; a licensing company adds people through Licensing > Invite)
+        guarded('userRoute.post("/add-member", AuthMiddleware_1.default, '),
+    ],
+    "routers/companyAddonRoute.js": [
+        guarded('companyAddonRoute.post("/buy", AuthMiddleware_1.default, '),
+        guarded('companyAddonRoute.post("/cancel", AuthMiddleware_1.default, '),
+    ],
+}
+
+# --- SAFE_EXPIRY: the old hourly jobs stop switching users off / releasing numbers
+SAFE_PREAMBLE = """                /*MCM_SAFE_EXPIRY_V1*/
+                /* A licensing company is never touched here (its lifecycle is).
+                   LICENSING_SAFE_EXPIRY=on (the default) touches nobody and logs
+                   what it would have done; =off is the old behaviour, exactly. */
+                const safeExpiry = require("../helpers/licensing/safeExpiry");
+                const licensingCompanyUuids = yield safeExpiry.licensingCompanies();
+                const oldJobCompanies = expiredCompanies.filter((company) => !licensingCompanyUuids.has(company.uuid));
+                if (safeExpiry.on()) {
+                    yield safeExpiry.%s(%s, oldJobCompanies);
+                    return expiredCompanies.length > 0 ? "Success" : "No records found";
+                }
+                expiredCompanies.splice(0, expiredCompanies.length, ...oldJobCompanies);
+"""
+PLAN_INACTIVE_AT = """                let processedCount = 0;
+                let failedCount = 0;
+                for (const company of expiredCompanies) {
+                    try {
+                        yield User_1.default.update({ status: 'INACTIVE' }, { where: { company_uuid: company.uuid } });
+"""
+PLAN_INACTIVE = (SAFE_PREAMBLE % ("wouldDeactivate", "User_1.default")) + PLAN_INACTIVE_AT
+RELEASE_AT = """                if (expiredCompanies.length > 0) {
+                    for (const company of expiredCompanies) {
+                        const getCompanyDid = yield DIDNumber_1.default.findAll"""
+RELEASE = (SAFE_PREAMBLE % ("wouldRelease", "DIDNumber_1.default")) + RELEASE_AT
+
+# --- an admin of a suspended (EXPIRED) licensing company signs in with the
+# plan-renewal session; let it read Licensing and pay (Renew now, top up)
+RENEW_ROUTES_AT = """    "POST:/api/payment/upgrade-trial-plan",
+]);"""
+RENEW_ROUTES = """    "POST:/api/payment/upgrade-trial-plan",
+    /*MCM_LICENSING_V1 a suspended licensing company's admin may see Licensing and pay */
+    "GET:/api/licensing/snapshot",
+    "POST:/api/licensing/renewal/simulate",
+    "POST:/api/licensing/wallet/top-up",
+]);"""
+
 PATCHES = [
     ("app.js", [(MOUNT_AT, MOUNT, "app.js mount after /api/company-addon"), (CRON_AT, CRON, "app.js cron 01:20 comment")]),
-    ("controllers/CronController.js", [(OLD_RENEW_AT, OLD_RENEW, "renewPlanCron where")]),
-]
+    ("controllers/CronController.js", [(OLD_RENEW_AT, OLD_RENEW, "renewPlanCron where"), (PLAN_INACTIVE_AT, PLAN_INACTIVE, "planInactive loop"), (RELEASE_AT, RELEASE, "releaseInactiveDID loop")]),
+    ("middlewares/AuthMiddleware.js", [(RENEW_ROUTES_AT, RENEW_ROUTES, "PLAN_RENEW_ALLOWED_ROUTES end")]),
+] + [(f, edits) for f, edits in GUARDS.items()]
 
 
 def plan(dist):
     """Work out every write before doing any. Returns [(path, new_text, kind)]."""
     if not os.path.isfile(os.path.join(dist, "app.js")):
         raise Stop("%s does not look like default-api dist/ (no app.js)" % dist)
-    for need in ("middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js",
+    for need in ("models/DIDNumber.js", "middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js",
                  "services/AdminScopeService.js", "config/database.js"):
         if not os.path.isfile(os.path.join(dist, need)):
             raise Stop("missing %s - this patch was cut for a tree that has it" % need)
@@ -121,7 +216,8 @@ def plan(dist):
         out = src
         for anchor, repl, label in edits:
             out = edit(out, anchor, repl, label)
-        writes.append((path, out, "patch"))
+        guards = sum(1 for _a, r, _l in edits if GUARD in r)
+        writes.append((path, out, "patch (%d billing route guard%s)" % (guards, "" if guards == 1 else "s") if guards else "patch"))
     for rel, mine in HELPERS.items():
         path = os.path.join(dist, rel)
         new = open(os.path.join(HERE, mine), encoding="utf-8").read()
@@ -146,8 +242,13 @@ def main():
     if not writes:
         print("   nothing to do - %s already carries %s" % (dist, MARKER))
         return 0
-    for path, _, kind in writes:
-        print("   would %s %s" % (kind, os.path.relpath(path, dist)) if check else "   %s %s" % (kind, os.path.relpath(path, dist)))
+    for path, text, kind in writes:
+        rel = os.path.relpath(path, dist)
+        print("   would %s %s" % (kind, rel) if check else "   %s %s" % (kind, rel))
+        if "--diff" in sys.argv and kind.startswith("patch"):
+            old = open(path, encoding="utf-8").read().splitlines()
+            for line in difflib.unified_diff(old, text.splitlines(), "live/" + rel, "patched/" + rel, n=1, lineterm=""):
+                print("      | " + line[:200])
     if check:
         return 0
     for path, text, kind in writes:
