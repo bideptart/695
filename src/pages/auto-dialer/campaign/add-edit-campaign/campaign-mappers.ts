@@ -11,6 +11,7 @@ import { readRouting } from '@/hooks/use-queue-skills';
 import { legacyFromRows, normaliseRows } from '@/lib/queue-requirements';
 import { savedDialMethodForUpsert } from '@/lib/campaign-dial-mode';
 import { CUSTOMER_WAIT_RANGE, clampCustomerWait, readCustomerWait } from '@/lib/campaign-customer-wait';
+import { pacingV2Fields } from '@/lib/campaign-pacing-v2';
 
 type Option = { label: string; value: string };
 type CampaignMember = {
@@ -310,6 +311,10 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
     max_calls_per_agent: Number(dialerSetting?.max_calls_per_agent ?? 3) || 3,
     target_abandon_rate: Number(dialerSetting?.target_abandon_rate ?? 3) || 3,
     compliance_abandon_seconds: Number(dialerSetting?.compliance_abandon_seconds ?? 2) || 0,
+    /* Lead order, fixed / adaptive ratio, hold an agent: only the keys the form
+       holds (src/lib/campaign-pacing-v2.ts), so a campaign that never set them
+       saves none and dials exactly as before. */
+    ...pacingV2Fields(dialerSetting),
     answering_detection_machine: {
       /* The switch was never sent. The UI writes to `enabled`, the read-back at
          line ~321 looks for `enabled ?? enable`, and this builder omitted both —
@@ -538,6 +543,9 @@ export const mapCampaignToFormDefaults = ({
       compliance_abandon_seconds: selectedCampaign?.dialerSetting?.compliance_abandon_seconds ?? 2,
       min_agents_for_predictive: selectedCampaign?.dialerSetting?.min_agents_for_predictive ?? 5,
       dial_ahead: selectedCampaign?.dialerSetting?.dial_ahead === undefined ? true : Boolean(selectedCampaign?.dialerSetting?.dial_ahead),
+      /* Read back only when stored: absent stays absent, and the screen shows
+         what the dialer does without them. */
+      ...pacingV2Fields(selectedCampaign?.dialerSetting),
       answering_detection_machine: {
         enabled: toBoolean(answeringMachine?.enabled ?? answeringMachine?.enable, false),
         type: answeringMachine?.type,

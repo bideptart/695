@@ -11,6 +11,7 @@ import countriesData from '@/assets/json/countries.json';
 import { getCallingRules } from '@/services/api';
 import { CONSENT_SETTING_NAME } from '@/lib/campaign-window';
 import { campaignModeSetting, inboundSessionSummary } from '@/lib/campaign-inbound-mode';
+import { pacingFeatures, pacingModeOf, pacingV2Summary } from '@/lib/campaign-pacing-v2';
 
 /**
  * Everything the person chose, in plain words, before the campaign is saved.
@@ -207,15 +208,22 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
           ...(dialMethod === DIALER_TYPE.PREDICTIVE
             ? [
                 ds?.dial_ahead === false
-                  ? `Dials only for agents free right now, up to ${ds?.max_calls_per_agent ?? 3} calls each.`
-                  : `Dials ahead of agents becoming free once ${ds?.min_agents_for_predictive ?? 5} or more are active; below that, one call per free agent.`,
+                  ? `Dials only for agents free right now, ${pacingModeOf(ds) === 'fixed' ? 'exactly' : 'up to'} ${ds?.max_calls_per_agent ?? 3} calls each.`
+                  : pacingModeOf(ds) === 'fixed'
+                    ? 'Dials ahead of agents becoming free.'
+                    : `Dials ahead of agents becoming free once ${ds?.min_agents_for_predictive ?? 5} or more are active; below that, one call per free agent.`,
                 /* The pacing numbers and Automatic Answer were set on the
                    Settings step and never read back here (row #19, 9 Sep). */
-                `Pacing: up to ${ds?.max_calls_per_agent ?? 3} calls per free agent, abandon cap ${ds?.target_abandon_rate ?? 3}% (a customer counts as abandoned after ${ds?.compliance_abandon_seconds ?? 2} s waiting), ${
-                  Number(ds?.max_lines) > 0 ? `at most ${Number(ds.max_lines)} lines at once` : 'held to the company line ceiling'
+                `Pacing: ${pacingModeOf(ds) === 'fixed' ? 'exactly' : 'up to'} ${ds?.max_calls_per_agent ?? 3} calls per free agent, abandon cap ${ds?.target_abandon_rate ?? 3}% (a customer counts as abandoned after ${ds?.compliance_abandon_seconds ?? 2} s waiting), ${
+                  /* The dialer applies a ceiling only above 0; there is no
+                     company ceiling behind a 0 (campaign-api pacing.ts). */
+                  Number(ds?.max_lines) > 0 ? `at most ${Number(ds.max_lines)} lines at once` : 'no line limit'
                 }.`,
               ]
             : []),
+          /* Lead order, fixed / adaptive ratio, hold an agent - for the modes
+             each applies to (src/lib/campaign-pacing-v2.ts). */
+          ...pacingV2Summary(dialMethod, ds, pacingFeatures(callingRules).ready),
           /* Automatic Answer applies to Progressive as well as Predictive. */
           ...(dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL
             ? [
