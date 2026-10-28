@@ -37,8 +37,8 @@ async function report(opts = {}) {
       (SELECT COUNT(*) FROM users u WHERE u.company_uuid = c.uuid AND u.deleted_at IS NULL AND u.status = 'ACTIVE') AS active_users,
       (SELECT COUNT(*) FROM users u WHERE u.company_uuid = c.uuid AND u.deleted_at IS NULL AND u.status = 'INACTIVE') AS inactive_users,
       (SELECT COUNT(*) FROM did_numbers d WHERE d.company_uuid = c.uuid AND d.deleted_at IS NULL) AS numbers
-      ${licensing ? `, (SELECT state FROM licensing_subscriptions ls WHERE ls.company_uuid = c.uuid) AS lic_state,
-        (SELECT DATE_FORMAT(MAX(p.created_at), '%Y-%m-%d') FROM licensing_payments p WHERE p.company_uuid = c.uuid AND p.status = 'paid') AS last_licensing_paid` : ""}
+      ${licensing ? `, (SELECT state FROM licensing_subscriptions ls WHERE ls.company_uuid COLLATE utf8mb4_unicode_ci = c.uuid COLLATE utf8mb4_unicode_ci) AS lic_state,
+        (SELECT DATE_FORMAT(MAX(p.created_at), '%Y-%m-%d') FROM licensing_payments p WHERE p.company_uuid COLLATE utf8mb4_unicode_ci = c.uuid COLLATE utf8mb4_unicode_ci AND p.status = 'paid') AS last_licensing_paid` : ""}
     FROM companies c WHERE c.deleted_at IS NULL ORDER BY c.plan_expiration_date`, { type: T });
 
   let preview = new Map();

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS licensing_lifecycle (
   grace_extension_days INT         NOT NULL DEFAULT 0,
   updated_by           VARCHAR(36) NULL,
   updated_at           DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- every state move (undoable by a super admin)
 CREATE TABLE IF NOT EXISTS licensing_lifecycle_moves (
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS licensing_lifecycle_moves (
   undone_at    DATETIME     NULL,
   UNIQUE KEY uq_llm_uuid (uuid),
   KEY idx_llm_company (company_uuid, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- everything a lifecycle job touched (users, numbers, marks), with the value
 -- before, so a payment restores exactly those and nothing else
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS licensing_lifecycle_touches (
   restored_at  DATETIME     NULL,
   UNIQUE KEY uq_llt_uuid (uuid),
   KEY idx_llt_company (company_uuid, restored_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- notices sent (once per kind per day)
 CREATE TABLE IF NOT EXISTS licensing_notices (
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS licensing_notices (
   for_date     DATE        NOT NULL,
   created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_ln (company_uuid, kind, for_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP PROCEDURE IF EXISTS mcm_lic_add_column;
 DROP PROCEDURE IF EXISTS mcm_lic_add_index;
@@ -95,23 +95,23 @@ DELIMITER ;
 -- ---------------------------------------------------------------- seats
 -- seat_status NULL = a row written by the existing code; read as revoked /
 -- assigned / unassigned from is_license_revoked and user_uuid.
-CALL mcm_lic_add_column('company_licenses', 'plan_uuid',             'VARCHAR(36) NULL');
-CALL mcm_lic_add_column('company_licenses', 'seat_status',           'VARCHAR(12) NULL');
+CALL mcm_lic_add_column('company_licenses', 'plan_uuid',             'VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
+CALL mcm_lic_add_column('company_licenses', 'seat_status',           'VARCHAR(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
 CALL mcm_lic_add_column('company_licenses', 'bought_on',             'DATE NULL');
 CALL mcm_lic_add_column('company_licenses', 'assigned_at',           'DATETIME NULL');
-CALL mcm_lic_add_column('company_licenses', 'invited_email',         'VARCHAR(120) NULL');
-CALL mcm_lic_add_column('company_licenses', 'invited_name',          'VARCHAR(120) NULL');
-CALL mcm_lic_add_column('company_licenses', 'invited_role',          'VARCHAR(20) NULL');
-CALL mcm_lic_add_column('company_licenses', 'invited_location_uuid', 'VARCHAR(36) NULL');
-CALL mcm_lic_add_column('company_licenses', 'invited_group_uuid',    'VARCHAR(36) NULL');
+CALL mcm_lic_add_column('company_licenses', 'invited_email',         'VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
+CALL mcm_lic_add_column('company_licenses', 'invited_name',          'VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
+CALL mcm_lic_add_column('company_licenses', 'invited_role',          'VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
+CALL mcm_lic_add_column('company_licenses', 'invited_location_uuid', 'VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
+CALL mcm_lic_add_column('company_licenses', 'invited_group_uuid',    'VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
 CALL mcm_lic_add_column('company_licenses', 'invited_at',            'DATETIME NULL');
-CALL mcm_lic_add_column('company_licenses', 'order_uuid',            'VARCHAR(36) NULL');
+CALL mcm_lic_add_column('company_licenses', 'order_uuid',            'VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
 CALL mcm_lic_add_column('company_licenses', 'history',               'JSON NULL');
 CALL mcm_lic_add_index('company_licenses', 'idx_cl_company_plan',    'INDEX `idx_cl_company_plan` (`company_uuid`, `plan_uuid`)');
 
 -- ------------------------------------------------------------ locations
 CALL mcm_lic_add_column('sites', 'is_active',       'TINYINT(1) NOT NULL DEFAULT 1');
-CALL mcm_lic_add_column('sites', 'admin_user_uuid', 'VARCHAR(36) NULL');
+CALL mcm_lic_add_column('sites', 'admin_user_uuid', 'VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
 
 -- ----------------------------------------- one subscription per organization
 -- renewal_date is THE renewal day of every seat (co-termed).
@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS licensing_subscriptions (
   created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_ls_due (renewal_date, state)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------- organization settings
 -- The defaults ARE the owner decisions (renewal by card, the rest from credits,
@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS licensing_settings (
   topup_steps            JSON         NULL,
   created_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- for a table created by an earlier cut of this file
 CALL mcm_lic_add_column('licensing_settings', 'hold_grace_days', 'INT NOT NULL DEFAULT 7');
@@ -187,7 +187,7 @@ CREATE TABLE IF NOT EXISTS license_plan_changes (
   UNIQUE KEY uq_lpc_uuid (uuid),
   UNIQUE KEY uq_lpc_one_live (active_license),
   KEY idx_lpc_due (company_uuid, status, effective_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------- credits ledger
 -- companies.amount stays the balance of record (usage billing draws on it);
@@ -205,7 +205,7 @@ CREATE TABLE IF NOT EXISTS wallet_entries (
   UNIQUE KEY uq_we_uuid (uuid),
   UNIQUE KEY uq_we_key (company_uuid, idempotency_key),
   KEY idx_we_company (company_uuid, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------- orders, payments, invoices
 CREATE TABLE IF NOT EXISTS licensing_orders (
@@ -221,7 +221,7 @@ CREATE TABLE IF NOT EXISTS licensing_orders (
   created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_lo_uuid (uuid),
   UNIQUE KEY uq_lo_key (company_uuid, idempotency_key)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS licensing_payments (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -244,7 +244,7 @@ CREATE TABLE IF NOT EXISTS licensing_payments (
   created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_lp_uuid (uuid),
   UNIQUE KEY uq_lp_key (company_uuid, idempotency_key)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS licensing_invoices (
   id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -261,7 +261,7 @@ CREATE TABLE IF NOT EXISTS licensing_invoices (
   UNIQUE KEY uq_li_uuid (uuid),
   UNIQUE KEY uq_li_number (number),
   KEY idx_li_company (company_uuid, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------- talk to sales
 CREATE TABLE IF NOT EXISTS licensing_sales_requests (
@@ -276,7 +276,7 @@ CREATE TABLE IF NOT EXISTS licensing_sales_requests (
   created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_lsr_uuid (uuid),
   KEY idx_lsr_company (company_uuid, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------ who holds which add-on
 CREATE TABLE IF NOT EXISTS licensing_addon_assignments (
@@ -285,7 +285,7 @@ CREATE TABLE IF NOT EXISTS licensing_addon_assignments (
   user_uuid    VARCHAR(36) NOT NULL,
   created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (company_uuid, addon_key, user_uuid)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------- plan-expiry lifecycle
 -- per company: super-admin grace extension and exempt (invoice-billed)
@@ -295,7 +295,7 @@ CREATE TABLE IF NOT EXISTS licensing_lifecycle (
   grace_extension_days INT         NOT NULL DEFAULT 0,
   updated_by           VARCHAR(36) NULL,
   updated_at           DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- every state move (undoable by a super admin)
 CREATE TABLE IF NOT EXISTS licensing_lifecycle_moves (
@@ -310,7 +310,7 @@ CREATE TABLE IF NOT EXISTS licensing_lifecycle_moves (
   undone_at    DATETIME     NULL,
   UNIQUE KEY uq_llm_uuid (uuid),
   KEY idx_llm_company (company_uuid, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- everything a lifecycle job touched (users, numbers, marks), with the value
 -- before, so a payment restores exactly those and nothing else
@@ -328,7 +328,7 @@ CREATE TABLE IF NOT EXISTS licensing_lifecycle_touches (
   restored_at  DATETIME     NULL,
   UNIQUE KEY uq_llt_uuid (uuid),
   KEY idx_llt_company (company_uuid, restored_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- notices sent (once per kind per day)
 CREATE TABLE IF NOT EXISTS licensing_notices (
@@ -338,11 +338,43 @@ CREATE TABLE IF NOT EXISTS licensing_notices (
   for_date     DATE        NOT NULL,
   created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_ln (company_uuid, kind, for_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 -- e-mail delivery of the notices (LICENSING_NOTICES_EMAIL)
 CALL mcm_lic_add_column('licensing_notices', 'sent_at',    'DATETIME NULL');
 CALL mcm_lic_add_column('licensing_notices', 'attempts',   'INT NOT NULL DEFAULT 0');
-CALL mcm_lic_add_column('licensing_notices', 'last_error', 'VARCHAR(120) NULL');
+CALL mcm_lic_add_column('licensing_notices', 'last_error', 'VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
+
+-- ------------------------------------------------ collation (28 Oct 2026)
+-- The existing tables (companies, users, company_licenses, billings ...) are
+-- utf8mb4_unicode_ci; MySQL 8's default is utf8mb4_0900_ai_ci, which an earlier
+-- run of this file gave the new tables, so any comparison between the two
+-- failed ("Illegal mix of collations"). Every licensing table is converted;
+-- one already in utf8mb4_unicode_ci is left alone. Small, new tables only.
+DROP PROCEDURE IF EXISTS mcm_lic_collate;
+DELIMITER //
+CREATE PROCEDURE mcm_lic_collate(IN t VARCHAR(64))
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = t
+             AND TABLE_COLLATION <> 'utf8mb4_unicode_ci') THEN
+    SET @mcm_sql = CONCAT('ALTER TABLE `', t, '` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    PREPARE mcm_stmt FROM @mcm_sql; EXECUTE mcm_stmt; DEALLOCATE PREPARE mcm_stmt;
+  END IF;
+END //
+DELIMITER ;
+CALL mcm_lic_collate('licensing_subscriptions');
+CALL mcm_lic_collate('licensing_settings');
+CALL mcm_lic_collate('license_plan_changes');
+CALL mcm_lic_collate('wallet_entries');
+CALL mcm_lic_collate('licensing_orders');
+CALL mcm_lic_collate('licensing_payments');
+CALL mcm_lic_collate('licensing_invoices');
+CALL mcm_lic_collate('licensing_sales_requests');
+CALL mcm_lic_collate('licensing_addon_assignments');
+CALL mcm_lic_collate('licensing_lifecycle');
+CALL mcm_lic_collate('licensing_lifecycle_moves');
+CALL mcm_lic_collate('licensing_lifecycle_touches');
+CALL mcm_lic_collate('licensing_notices');
+DROP PROCEDURE IF EXISTS mcm_lic_collate;
 
 DROP PROCEDURE IF EXISTS mcm_lic_add_column;
 DROP PROCEDURE IF EXISTS mcm_lic_add_index;

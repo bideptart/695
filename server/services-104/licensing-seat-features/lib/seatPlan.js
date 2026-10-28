@@ -77,7 +77,7 @@ function defaultStore() {
     },
     async addonKeys(company_uuid, user_uuid) {
       const person = await q(
-        "SELECT ac.entitlement_key AS k FROM licensing_addon_assignments a JOIN addon_catalogue ac ON ac.addon_key = a.addon_key " +
+        "SELECT ac.entitlement_key AS k FROM licensing_addon_assignments a JOIN addon_catalogue ac ON ac.addon_key COLLATE utf8mb4_unicode_ci = a.addon_key COLLATE utf8mb4_unicode_ci " +
           "WHERE a.company_uuid = :c AND a.user_uuid = :u AND ac.entitlement_key IS NOT NULL AND ac.entitlement_key <> ''",
         { c: company_uuid, u: user_uuid });
       const account = await q(
