@@ -34,12 +34,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlarmClock,
-  AlertTriangle,
   ArrowRightLeft,
   CalendarClock,
   Check,
-  CheckCircle2,
   Megaphone,
   Phone,
   Redo2,
@@ -402,31 +399,27 @@ const CallbacksPage = () => {
           /* A colour only when there is something to see: a red 0 alarms. */
           {
             label: 'Due soon',
-            icon: AlarmClock,
             value: counts.due,
             tone: counts.due ? 'acc' : undefined,
             sub: 'in the next hour',
           },
           {
             label: 'Overdue',
-            icon: AlertTriangle,
             value: counts.over,
             tone: counts.over ? 'bad' : undefined,
             sub: 'past their time, not done',
           },
-          { label: 'Upcoming', icon: CalendarClock, value: counts.up, sub: 'later than the next hour' },
+          { label: 'Upcoming', value: counts.up, sub: 'later than the next hour' },
           team
             ? {
                 label: 'With the team',
-                icon: Users,
-                value: counts.pool,
+                    value: counts.pool,
                 tone: counts.pool ? 'acc' : undefined,
-                sub: 'no owner — first one free takes it',
+                sub: 'first one free takes it',
               }
             : {
                 label: 'Done this week',
-                icon: CheckCircle2,
-                value: counts.doneWeek,
+                    value: counts.doneWeek,
                 tone: counts.doneWeek ? 'ok' : undefined,
                 sub: 'since Monday',
               },

@@ -1522,3 +1522,61 @@ textarea.cx-inp {
   padding: 12px 14px;
   border-bottom: 1px solid var(--cx-line);
 }
+
+/* ---- stat strip (replaces the separate stat cards) ----
+   One card; the figures sit in equal cells split by hairlines, label then
+   figure then a one-line note. Each cell draws its own right and bottom
+   line and the card clips the outer ones, so the rule holds however many
+   columns the screen allows. No icons: the label says what it is. */
+.cx .cx-kpis {
+  gap: 0;
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-line);
+  border-radius: 14px;
+  box-shadow: var(--cx-shadow);
+  overflow: hidden;
+}
+.cx .cx-kpis .cx-kpi {
+  padding: 16px 14px 16px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow:
+    1px 0 0 var(--cx-line),
+    0 1px 0 var(--cx-line);
+}
+.cx .cx-kpis .cx-kpi > b,
+.cx .cx-kpis .cx-kpi-top b {
+  display: block;
+  margin-bottom: 8px;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .cx-kpis .cx-kpi-top {
+  margin-bottom: 0;
+}
+.cx .cx-kpis .cx-kpi-ic {
+  display: none;
+}
+.cx .cx-kpis .cx-kpi .v {
+  margin: 0 0 6px;
+  font-size: 26px;
+  line-height: 1.1;
+}
+.cx .cx-kpis .cx-kpi .v small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cx-ink-3);
+}
+.cx .cx-kpis .cx-kpi .v.sm {
+  font-size: 16px;
+  line-height: 29px;
+}
+.cx .cx-kpis .cx-kpi .s {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cx-ink-3);
+}

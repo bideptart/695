@@ -11,16 +11,11 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity,
-  AlertTriangle,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
   Copy,
   Eye,
-  Headphones,
-  PhoneOutgoing,
-  Target,
   Volume2,
   Pause,
   Pencil,
@@ -1045,49 +1040,41 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const KPIS: KpiItem[] = [
     {
       label: 'Running now',
-      icon: Activity,
       value: kpis.running,
       small: `/ ${kpis.total}`,
       sub: `${kpis.scheduled} scheduled · ${kpis.paused} paused`,
     },
     {
       label: 'Need attention',
-      icon: AlertTriangle,
       value: attention,
       tone: attention ? 'warn' : undefined,
-      sub: notReceiving
-        ? 'waiting for agents, not ready, or not receiving calls'
-        : 'waiting for agents or not ready',
+      sub: notReceiving ? 'waiting, not ready or not receiving' : 'waiting or not ready',
     },
     kpis.boards
       ? {
           label: 'Agents on duty',
-          icon: Headphones,
-          value: kpis.onDuty,
+              value: kpis.onDuty,
           small: kpis.people ? `/ ${kpis.people}` : undefined,
-          sub: 'signed in, across running campaigns',
+          sub: 'signed in now',
         }
       : {
           label: 'Agents on duty',
-          icon: Headphones,
-          value: 'Not reported',
+              value: 'Not reported',
           compact: true,
-          sub: 'shows while a campaign is running',
+          sub: 'while a campaign runs',
         },
     {
       /* Not "Calls today": the stored figures count contacts called since
          each campaign began, and nothing on this page counts by day. */
       label: 'Contacts called',
-      icon: PhoneOutgoing,
       value: fmt(kpis.dialed),
-      sub: `${fmt(kpis.answered)} reached a person`,
+      sub: `${fmt(kpis.answered)} reached`,
     },
     {
       label: 'Reach rate',
-      icon: Target,
       value: kpis.dialed ? `${Math.round((kpis.answered / kpis.dialed) * 100)}%` : 'No calls yet',
       compact: !kpis.dialed,
-      sub: 'people reached ÷ contacts called',
+      sub: 'reached ÷ called',
     },
   ];
 
