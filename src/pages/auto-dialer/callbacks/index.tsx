@@ -34,9 +34,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlarmClock,
+  AlertTriangle,
   ArrowRightLeft,
   CalendarClock,
   Check,
+  CheckCircle2,
   Megaphone,
   Phone,
   Redo2,
@@ -338,9 +341,7 @@ const CallbacksPage = () => {
   return (
     <CxPage className="cx-cb">
       <PageHead
-        eyebrow={team ? 'Campaign · your teams' : 'Campaign · your work'}
         title={team ? 'Team callbacks' : 'My callbacks'}
-        desc="People who asked to be called back, booked at wrap-up. At its time a campaign callback comes due in the dialler again — in Preview only its owner is offered it, and one left with the team goes to whoever is free first."
         actions={
           !access.isAgent ? (
             <div className="cx-seg" role="group" aria-label="Whose callbacks">
@@ -398,30 +399,55 @@ const CallbacksPage = () => {
       <Kpis
         cols={4}
         items={[
-          { label: 'Due soon', value: counts.due, tone: 'acc', sub: 'in the next hour' },
-          { label: 'Overdue', value: counts.over, tone: 'bad', sub: 'past their time, not done' },
-          { label: 'Upcoming', value: counts.up, sub: 'later than the next hour' },
+          /* A colour only when there is something to see: a red 0 alarms. */
+          {
+            label: 'Due soon',
+            icon: AlarmClock,
+            value: counts.due,
+            tone: counts.due ? 'acc' : undefined,
+            sub: 'in the next hour',
+          },
+          {
+            label: 'Overdue',
+            icon: AlertTriangle,
+            value: counts.over,
+            tone: counts.over ? 'bad' : undefined,
+            sub: 'past their time, not done',
+          },
+          { label: 'Upcoming', icon: CalendarClock, value: counts.up, sub: 'later than the next hour' },
           team
-            ? { label: 'With the team', value: counts.pool, tone: 'acc', sub: 'no owner — first one free takes it' }
-            : { label: 'Done this week', value: counts.doneWeek, tone: 'ok', sub: 'since Monday' },
+            ? {
+                label: 'With the team',
+                icon: Users,
+                value: counts.pool,
+                tone: counts.pool ? 'acc' : undefined,
+                sub: 'no owner — first one free takes it',
+              }
+            : {
+                label: 'Done this week',
+                icon: CheckCircle2,
+                value: counts.doneWeek,
+                tone: counts.doneWeek ? 'ok' : undefined,
+                sub: 'since Monday',
+              },
         ]}
       />
 
-      <div className="cx-toolbar">
-        <Seg<Filter>
-          label="Show"
-          value={activeFilter}
-          onChange={setFilter}
-          options={[
-            { value: 'due', label: 'Due now', count: counts.due + counts.over },
-            { value: 'up', label: 'Upcoming', count: counts.up },
-            ...(team ? [] : [{ value: 'done' as Filter, label: 'Done', count: counts.done }]),
-            { value: 'all', label: 'All', count: rows.length },
-          ]}
-        />
-      </div>
-
       <Card>
+        {/* The filter heads the list it filters. */}
+        <div className="cx-toolbar cx-cardbar">
+          <Seg<Filter>
+            label="Show"
+            value={activeFilter}
+            onChange={setFilter}
+            options={[
+              { value: 'due', label: 'Due now', count: counts.due + counts.over },
+              { value: 'up', label: 'Upcoming', count: counts.up },
+              ...(team ? [] : [{ value: 'done' as Filter, label: 'Done', count: counts.done }]),
+              { value: 'all', label: 'All', count: rows.length },
+            ]}
+          />
+        </div>
         {isLoading ? (
           <Empty title={team ? "Reading the team's callbacks…" : 'Reading your callbacks…'} />
         ) : isError ? (

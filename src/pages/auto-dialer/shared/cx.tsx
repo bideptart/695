@@ -154,7 +154,10 @@ export type KpiItem = {
 };
 
 export const Kpis = ({ items, cols }: { items: KpiItem[]; cols?: number }) => (
-  <div className="cx-kpis" style={{ '--cx-kpi-cols': cols ?? items.length } as CSSProperties}>
+  <div
+    className={cls('cx-kpis', items.some((k) => k.icon) && 'with-ic')}
+    style={{ '--cx-kpi-cols': cols ?? items.length } as CSSProperties}
+  >
     {items.map((k, i) => (
       <div className={cls('cx-kpi', k.icon && 'has-ic', k.tone && `is-${k.tone}`)} key={i}>
         {k.icon ? (
