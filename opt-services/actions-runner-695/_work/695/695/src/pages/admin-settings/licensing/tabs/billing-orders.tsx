@@ -19,7 +19,7 @@ import {
 import type { Invoice, Payment } from '@/lib/licensing/types';
 import type { TabProps } from '../tab-props';
 import { Inventory } from './license-assignment';
-import { Card, Chip, Empty, Kpi, KpiRow, Note, Select, SubTabs, Tbl, fmtDay, fmtMoment, inputCls, money, pickSub, td, tdr, th, thr, useRun } from '../parts-b/kit';
+import { Card, Chip, Empty, Kpi, KpiRow, Note, Select, SubTabs, Tbl, fmtDay, inputCls, money, pickSub, td, tdr, th, thr, useRun } from '../parts-b/kit';
 
 const ALL_SUBS = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -374,18 +374,19 @@ function Licences(p: TabProps) {
 
 /* ----------------------------------------------------------------- orders */
 
+const ROLE_NAME: Record<string, string> = { owner: 'Account Owner', location_admin: 'Location Admin', group_admin: 'Group Admin', agent: 'Agent' };
 const ORDER_TONE = { completed: 'good', scheduled: 'info', requested: 'warn', cancelled: 'mute' } as const;
 const KIND_LABEL = { subscription: 'Subscription', seats: 'Seats', plan_change: 'Plan change', addon: 'Add-on', topup: 'Top-up', renewal: 'Renewal' } as const;
 
 function Orders({ s }: TabProps) {
   return (
-    <Card title="Orders">
+    <Card title="Orders" right={<span className="text-xs text-gray-500">Simulated</span>}>
       <Tbl>
-        <thead><tr><th className={th}>Order</th><th className={th}>Date</th><th className={th}>Type</th><th className={th}>What</th><th className={thr}>Amount</th><th className={th}>Status</th></tr></thead>
+        <thead><tr><th className={th}>Order</th><th className={th}>Date</th><th className={th}>Type</th><th className={th}>What</th><th className={thr}>Monthly effect</th><th className={th}>Status</th></tr></thead>
         <tbody>
           {s.orders.length === 0 && <tr><td colSpan={6}><Empty title="No orders yet" /></td></tr>}
           {s.orders.map((o) => (
-            <tr key={o.id}><td className={`${td} font-mono text-xs`}>{o.id}</td><td className={td}>{fmtMoment(o.at)}</td><td className={td}>{KIND_LABEL[o.kind]}</td><td className={td}>{o.summary}</td><td className={tdr}>{money(o.amountCents)}</td><td className={td}><Chip tone={ORDER_TONE[o.status]}>{o.status[0].toUpperCase() + o.status.slice(1)}</Chip></td></tr>
+            <tr key={o.id}><td className={`${td} font-mono text-xs`}>{o.id}</td><td className={td}>{fmtDay(o.at)}</td><td className={td}>{KIND_LABEL[o.kind]}</td><td className={td}>{o.summary}</td><td className={tdr}>{o.monthlyEffectCents == null ? '—' : o.monthlyEffectCents < 0 ? `−${money(-o.monthlyEffectCents)}` : money(o.monthlyEffectCents)}</td><td className={td}><Chip tone={ORDER_TONE[o.status]}>{o.status[0].toUpperCase() + o.status.slice(1)}</Chip></td></tr>
           ))}
         </tbody>
       </Tbl>
@@ -438,12 +439,15 @@ function History({ s }: TabProps) {
 
 function Activity({ s }: TabProps) {
   return (
-    <Card title="Activity" right={<span className="text-xs text-gray-500">Who changed what</span>}>
+    <Card title="Recent activity">
       <Tbl>
-        <thead><tr><th className={th}>When</th><th className={th}>By</th><th className={th}>Action</th><th className={th}>Detail</th><th className={th}>Result</th></tr></thead>
+        <thead><tr><th className={th}>When</th><th className={th}>Who</th><th className={th}>Action</th><th className={th}>Detail</th><th className={th}>Result</th></tr></thead>
         <tbody>
           {s.activity.length === 0 && <tr><td colSpan={5}><Empty title="No activity yet" /></td></tr>}
-          {s.activity.map((a) => <tr key={a.id}><td className={td}>{fmtMoment(a.at)}</td><td className={td}>{a.actor}</td><td className={td}>{a.action}</td><td className={td}>{a.detail}</td><td className={td}><Chip tone={a.result === 'done' ? 'good' : a.result === 'blocked' ? 'warn' : 'bad'}>{a.result[0].toUpperCase() + a.result.slice(1)}</Chip></td></tr>)}
+          {s.activity.map((a) => {
+            const who = s.people.find((q) => q.name === a.actor);
+            return <tr key={a.id}><td className={td}>{fmtDay(a.at)}</td><td className={td}>{who ? <><div>{ROLE_NAME[who.role] ?? who.role}</div><div className="text-xs text-gray-500">{a.actor}</div></> : a.actor}</td><td className={td}>{a.action}</td><td className={td}>{a.detail}</td><td className={td}><Chip tone={a.result === 'done' ? 'good' : a.result === 'blocked' ? 'warn' : 'bad'}>{a.result[0].toUpperCase() + a.result.slice(1)}</Chip></td></tr>;
+          })}
         </tbody>
       </Tbl>
     </Card>

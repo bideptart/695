@@ -1,6 +1,6 @@
 /* Super Admin Licensing: shared pieces. Everything here only reads. */
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { cn } from '@/lib/utils';
@@ -168,3 +168,34 @@ export const PageTitle = ({ title, sub }: { title: string; sub: string }) => (
 );
 
 export { planNameIn };
+
+/* A one-row strip of figures, as on the guide. */
+export const Strip = ({ items }: { items: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'good' | 'bad' }[] }) => (
+  <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+    {items.map((k) => (
+      <div key={k.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{k.label}</div>
+        <div className={cn('mt-1 text-2xl font-bold', k.tone === 'good' ? 'text-emerald-700' : k.tone === 'bad' ? 'text-red-700' : 'text-gray-900')}>{k.value}</div>
+        {k.sub ? <div className="text-xs text-gray-500">{k.sub}</div> : null}
+      </div>
+    ))}
+  </div>
+);
+
+/* Ten rows a page, with Previous / Page n of m / Next. Goes back to page 1 when the rows change. */
+export const PAGE_SIZE = 10;
+export function usePaged<T>(rows: T[], key: string) {
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [key]);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const p = Math.min(page, pages);
+  return { rows: rows.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE), page: p, pages, setPage };
+}
+export const Pager = ({ page, pages, setPage }: { page: number; pages: number; setPage: (n: number) => void }) =>
+  pages <= 1 ? null : (
+    <div className="flex items-center justify-end gap-3 border-t border-gray-100 p-3 text-sm text-gray-600">
+      <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-lg border border-gray-300 px-3 py-1.5 font-semibold disabled:opacity-40">Previous</button>
+      <span>Page {page} of {pages}</span>
+      <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className="rounded-lg border border-gray-300 px-3 py-1.5 font-semibold disabled:opacity-40">Next</button>
+    </div>
+  );

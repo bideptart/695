@@ -194,7 +194,7 @@ test('idempotency: the same key never charges twice', async () => {
 
 test('role scoping: a Location Admin sees one location and no prices', async () => {
   const api = make();
-  const s = await use(api, SAMPLE_ORG_IDS.full, 'location_admin', 'Elena Rossi');
+  const s = await use(api, SAMPLE_ORG_IDS.full, 'location_admin', 'Sofia Rossi');
   assert.equal(s.showPrices, false);
   assert.equal(s.me.role, 'location_admin');
   assert.deepEqual(s.locations.map((l) => l.name), ['Austin']);
@@ -318,12 +318,12 @@ test('add-ons: availability follows the main plan; qty is the new total; assignm
   assert.equal(before - s.wallet.balanceCents, 5 * 1500);
   const lower = await api.buyAddon({ idempotencyKey: key(), addonId: 'ai-copilot', qty: 1 });
   assert.equal(lower.ok, false);
-  const bot = personId(s, 'Ivy Chen');
+  const bot = personId(s, 'Owen Price');
   const bad = await api.assignAddon({ addonId: 'intl-pool', personIds: [bot] });
   assert.equal(bad.ok, false);
   s = ok(await api.assignAddon({ addonId: 'ai-copilot', personIds: [personId(s, 'Maya Patel'), bot] }));
   assert.equal(s.heldAddons.find((h) => h.addonId === 'ai-copilot')!.assignedPersonIds.length, 2);
-  assert.ok(seatOf(s, 'Ivy Chen').addonIds.includes('ai-copilot'));
+  assert.ok(seatOf(s, 'Owen Price').addonIds.includes('ai-copilot'));
 });
 
 test('an immediate move drops the add-ons the new plan does not offer', async () => {

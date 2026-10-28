@@ -18,7 +18,17 @@ export interface Driver {
 
 let memory: Promise<MemoryApi> | null = null;
 
+/* The public preview page (licensing-preview.html) is its own entry and says so
+   before anything renders. It always uses the in-memory sample organizations,
+   in any build, and never the server: nothing on it is real or charged. The
+   product's own routes never call this, so they always use the server. */
+let forcedPreview = false;
+export const forcePreviewDriver = (): void => {
+  forcedPreview = true;
+};
+
 const wantsDemo = (): boolean => {
+  if (forcedPreview) return true;
   if (import.meta.env.MODE === 'production') return false;
   let flag: string | null = null;
   try {
@@ -31,10 +41,10 @@ const wantsDemo = (): boolean => {
 };
 
 /* True when this build will use the in-memory driver (so a page can skip a live call). */
-export const usesDemoDriver = (): boolean => import.meta.env.MODE !== 'production' && wantsDemo();
+export const usesDemoDriver = (): boolean => forcedPreview || (import.meta.env.MODE !== 'production' && wantsDemo());
 
 export const loadDriver = async (): Promise<Driver> => {
-  if (import.meta.env.MODE !== 'production' && wantsDemo()) {
+  if (forcedPreview || (import.meta.env.MODE !== 'production' && wantsDemo())) {
     memory ??= Promise.all([import('@/lib/licensing/memory-api'), import('@/lib/licensing/seed')]).then(([m, seed]) =>
       m.createMemoryApi({ plans: seed.GUIDE_PLANS, addonCatalogue: seed.GUIDE_ADDONS }),
     );

@@ -59,7 +59,7 @@ const LeadsLists = ({
     const q = search.trim().toLowerCase();
     return q ? lists.filter((l) => String(l?.groupName || l?.name || '').toLowerCase().includes(q)) : lists;
   }, [lists, search]);
-  const cols = 8;
+  const cols = 7;
 
   return (
     <>
@@ -79,7 +79,6 @@ const LeadsLists = ({
                 <th>List</th>
                 <th>Type</th>
                 <th>People</th>
-                <th title="Kept per campaign, not on the list yet">Still callable</th>
                 <th>Do-not-call</th>
                 <th>Used by</th>
                 <th>Updated</th>
@@ -132,28 +131,27 @@ const LeadsLists = ({
                       <td>
                         <Tag>{String(l?.groupMode || '').toUpperCase() === 'SMART' ? 'Smart · rule' : 'Static'}</Tag>
                       </td>
-                      <td className="cx-num">{fmtNum(count)}</td>
-                      <td>
-                        {count ? (
-                          <span className="cx-lead-quiet cx-lead-small" title="How many are still callable is kept per campaign, not on the list yet.">
-                            Not recorded
-                          </span>
-                        ) : (
-                          <Tag tone="bad">Empty</Tag>
-                        )}
+                      {/* "Still callable" had its own column that only ever read
+                          "Not recorded" (it is kept per campaign); an empty list
+                          now says so beside its count. */}
+                      <td className="cx-num">
+                        <span className="cx-lead-count">
+                          {fmtNum(count)}
+                          {count ? null : <Tag tone="bad">Empty</Tag>}
+                        </span>
                       </td>
                       <td className="cx-num">{count ? <ListDnc id={id} on={idx < 40} /> : 0}</td>
                       <td>
                         {uses ? (
                           used.length ? (
                             <div className="cx-lead-used">
-                              {used.slice(0, 3).map((u) => (
+                              {used.slice(0, 2).map((u) => (
                                 <Tag key={u.id} tone={u.state === 'done' ? undefined : 'acc'} title={u.stateLabel}>
                                   {u.name}
                                 </Tag>
                               ))}
-                              {used.length > 3 ? (
-                                <Tag title={used.slice(3).map((u) => u.name).join('\n')}>+{used.length - 3}</Tag>
+                              {used.length > 2 ? (
+                                <Tag title={used.slice(2).map((u) => u.name).join('\n')}>+{used.length - 2}</Tag>
                               ) : null}
                             </div>
                           ) : (

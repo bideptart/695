@@ -804,3 +804,93 @@
     justify-content: flex-start;
   }
 }
+
+/* ---- calmer workspace (28 Oct 2026) ----
+   The tab row is the site's segmented toggle (light-blue track, the open tab
+   white with dark text, counts as small grey figures); the join card's icon
+   is the Video sidebar's blue tile and its title is no longer heavy. */
+.cx .cx-ws-tabs .cx-ws-seg {
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  margin: 14px 14px 0;
+  padding: 4px;
+  gap: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: #eff4ff;
+}
+.dark .cx .cx-ws-tabs .cx-ws-seg {
+  background: #142039;
+}
+.cx .cx-ws-tabs .cx-ws-seg button {
+  height: 30px;
+  padding: 0 12px;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #6b7891;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.cx .cx-ws-tabs .cx-ws-seg button:hover {
+  color: #0d1526;
+}
+.cx .cx-ws-tabs .cx-ws-seg button[aria-pressed='true'] {
+  background: #fff;
+  color: #0d1526;
+  box-shadow: 0 1px 3px rgba(37, 76, 150, 0.06);
+}
+.dark .cx .cx-ws-tabs .cx-ws-seg button[aria-pressed='true'] {
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+}
+.cx .cx-ws-tabs .cx-ws-segtxt b {
+  font-weight: 600;
+}
+.cx .cx-ws-tabs .cx-ws-segtxt i {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.cx .cx-ws-tabs .cx-ws-seg button[aria-pressed='true'] .cx-ws-segtxt i {
+  color: #2563eb;
+}
+
+.cx .cx-ws-jic {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #2563eb;
+  box-shadow: inset 0 0 0 1px #dbeafe;
+}
+.cx .cx-ws-jic svg {
+  width: 18px;
+  height: 18px;
+}
+.cx .cx-ws-join.on .cx-ws-jic {
+  background: #2563eb;
+  color: #fff;
+  box-shadow: none;
+}
+.dark .cx .cx-ws-join:not(.on) .cx-ws-jic {
+  background: rgba(37, 99, 235, 0.14);
+  color: #93c5fd;
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.3);
+}
+.cx .cx-ws-eb {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cx .cx-ws-jtx > b {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.cx .cx-ws-jtx > span {
+  margin-top: 3px;
+}

@@ -17,6 +17,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 
 import DemoBar from './demo-bar';
+import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
 import { Banner, GetStarted, Header, SideMenu, SummaryCard } from './shell-parts';
 import { LICENSING_TABS, type DialogProps, type LicensingDialog, type TabProps } from './tab-props';
@@ -106,7 +107,16 @@ export default function LicensingPage() {
     driver.api
       .load()
       .then((s) => !cancel && setSnap(s))
-      .catch(() => !cancel && setError('Licensing could not be loaded. Check your connection and try again.'));
+      .catch(async () => {
+        const installed = await licensingServerAnswers();
+        if (!cancel) {
+          setError(
+            installed
+              ? 'Licensing could not be loaded. Check your connection and try again.'
+              : 'Licensing is not switched on for this server yet. Your plan, invoices and payments are still available under Billing.',
+          );
+        }
+      });
     return () => {
       cancel = true;
     };

@@ -102,13 +102,11 @@ import {
   Inbox,
   Info,
   LayoutGrid,
-  ListOrdered,
   Loader2,
   Lock,
   Mic,
   Pause,
   Phone,
-  Play,
   Power,
   RefreshCcw,
   Users,
@@ -121,10 +119,10 @@ import { errorText } from '@/lib/request-error-redaction';
    outbound), the running ones, and the queues. */
 type TabKey = 'all-campaigns' | 'inbound-campaigns' | 'outbound-campaigns' | 'running-campaign' | 'assigned-queues';
 const CAMPAIGN_TABS: { key: TabKey; label: string }[] = [
-  { key: 'all-campaigns', label: 'All Campaigns' },
-  { key: 'inbound-campaigns', label: 'Inbound Campaigns' },
-  { key: 'outbound-campaigns', label: 'Outbound Campaigns' },
-  { key: 'running-campaign', label: 'Running Campaign' },
+  { key: 'all-campaigns', label: 'All' },
+  { key: 'inbound-campaigns', label: 'Inbound' },
+  { key: 'outbound-campaigns', label: 'Outbound' },
+  { key: 'running-campaign', label: 'Running' },
 ];
 /** Whether a campaign belongs on a tab. Running and All show every kind. */
 const fitsTab = (tab: TabKey, campaign: any): boolean => {
@@ -2051,7 +2049,6 @@ const MyCampaignListStandalone = () => {
             <LayoutGrid aria-hidden="true" />
           </span>
           <div className="cx-ws-jtx">
-            <p className="cx-ws-eb">Not on a campaign</p>
             <b>Pick a campaign to start</b>
             <span>
               {dutyRefusal
@@ -2087,8 +2084,6 @@ const MyCampaignListStandalone = () => {
     if (tab === 'running-campaign') return running;
     return running + assignedNotRunning.filter((campaign: any) => fitsTab(tab, campaign)).length;
   };
-  const tabIcon = (tab: TabKey) =>
-    tab === 'inbound-campaigns' ? Inbox : tab === 'outbound-campaigns' ? Phone : tab === 'running-campaign' ? Play : LayoutGrid;
   const emptyKind =
     activeTab === 'inbound-campaigns' ? 'inbound ' : activeTab === 'outbound-campaigns' ? 'outbound ' : '';
 
@@ -2201,9 +2196,9 @@ const MyCampaignListStandalone = () => {
     <>
       <CxPage className="cx-ws">
         <PageHead
-          eyebrow={isAgent ? 'Campaign · my work' : 'Campaign · your own calls'}
           title={isAgent ? 'My campaigns' : 'Campaign workspace'}
-          desc={
+          desc={isAgent ? 'Your campaigns and what each needs from you.' : 'The campaigns you take calls on yourself.'}
+          info={
             isAgent
               ? "The campaigns you're on, and what each one means for you right now."
               : "The campaigns you take calls on yourself. To run or watch a team's campaigns, use Campaigns."
@@ -2226,7 +2221,6 @@ const MyCampaignListStandalone = () => {
         <div className="cx-card cx-ws-tabs">
           <div className="cx-ws-seg" role="tablist" aria-label="Your work">
             {CAMPAIGN_TABS.map(({ key, label }) => {
-              const Icon = tabIcon(key);
               const count = tabCount(key);
               return (
                 <button
@@ -2237,10 +2231,9 @@ const MyCampaignListStandalone = () => {
                   aria-pressed={activeTab === key}
                   onClick={() => setActiveTab(key)}
                 >
-                  <Icon aria-hidden="true" />
                   <span className="cx-ws-segtxt">
                     <b>{label}</b>
-                    {count == null || isCampaignListLoading ? null : <i>({count})</i>}
+                    {count == null || isCampaignListLoading ? null : <i>{count}</i>}
                   </span>
                 </button>
               );
@@ -2252,9 +2245,8 @@ const MyCampaignListStandalone = () => {
               aria-pressed={activeTab === 'assigned-queues'}
               onClick={() => setActiveTab('assigned-queues')}
             >
-              <ListOrdered aria-hidden="true" />
               <span className="cx-ws-segtxt">
-                <b>Assigned Queues</b>
+                <b>Queues</b>
               </span>
             </button>
           </div>

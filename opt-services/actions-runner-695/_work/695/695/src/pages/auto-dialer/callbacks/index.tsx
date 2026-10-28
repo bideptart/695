@@ -50,7 +50,7 @@ import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import { DUTY_LABEL, type AgentDuty } from '@/lib/agent-duty';
 import { handleAlert } from '@/lib/utils';
-import { Btn, Card, CxPage, Empty, KV, Kpis, Modal, Notice, PageHead, Seg, Tag, initials } from '../shared/cx';
+import { Btn, Card, CxPage, Empty, KV, Modal, Notice, PageHead, Seg, Tag, initials } from '../shared/cx';
 import {
   MAX_AHEAD_MS,
   SOURCE_WORDS,
@@ -338,9 +338,9 @@ const CallbacksPage = () => {
   return (
     <CxPage className="cx-cb">
       <PageHead
-        eyebrow={team ? 'Campaign · your teams' : 'Campaign · your work'}
         title={team ? 'Team callbacks' : 'My callbacks'}
-        desc="People who asked to be called back, booked at wrap-up. At its time a campaign callback comes due in the dialler again — in Preview only its owner is offered it, and one left with the team goes to whoever is free first."
+        desc={team ? "Your teams' callbacks, who has them and when." : 'People who asked to be called back, and when.'}
+        info="People who asked to be called back, booked at wrap-up. At its time a campaign callback comes due in the dialler again — in Preview only its owner is offered it, and one left with the team goes to whoever is free first."
         actions={
           !access.isAgent ? (
             <div className="cx-seg" role="group" aria-label="Whose callbacks">
@@ -395,33 +395,34 @@ const CallbacksPage = () => {
         </Notice>
       ) : null}
 
-      <Kpis
-        cols={4}
-        items={[
-          { label: 'Due soon', value: counts.due, tone: 'acc', sub: 'in the next hour' },
-          { label: 'Overdue', value: counts.over, tone: 'bad', sub: 'past their time, not done' },
-          { label: 'Upcoming', value: counts.up, sub: 'later than the next hour' },
-          team
-            ? { label: 'With the team', value: counts.pool, tone: 'acc', sub: 'no owner — first one free takes it' }
-            : { label: 'Done this week', value: counts.doneWeek, tone: 'ok', sub: 'since Monday' },
-        ]}
-      />
-
-      <div className="cx-toolbar">
-        <Seg<Filter>
-          label="Show"
-          value={activeFilter}
-          onChange={setFilter}
-          options={[
-            { value: 'due', label: 'Due now', count: counts.due + counts.over },
-            { value: 'up', label: 'Upcoming', count: counts.up },
-            ...(team ? [] : [{ value: 'done' as Filter, label: 'Done', count: counts.done }]),
-            { value: 'all', label: 'All', count: rows.length },
-          ]}
-        />
-      </div>
-
       <Card>
+        {/* The filter heads the list it filters. */}
+        <div className="cx-toolbar cx-cardbar">
+          <Seg<Filter>
+            label="Show"
+            value={activeFilter}
+            onChange={setFilter}
+            options={[
+              { value: 'due', label: 'Due now', count: counts.due + counts.over },
+              { value: 'up', label: 'Upcoming', count: counts.up },
+              ...(team ? [] : [{ value: 'done' as Filter, label: 'Done', count: counts.done }]),
+              { value: 'all', label: 'All', count: rows.length },
+            ]}
+          />
+          {/* The figures the filter does not already carry, in one line:
+              overdue (red only when there are some), and what is done or
+              waiting with the team. No separate stat block - it repeated
+              the filter's counts and left a hole. */}
+          <span className="cx-cb-sum">
+            <span className={counts.over ? 'is-bad' : undefined}>{counts.over} overdue</span>
+            <i aria-hidden="true">·</i>
+            {team ? (
+              <span>{counts.pool} with the team</span>
+            ) : (
+              <span>{counts.doneWeek} done this week</span>
+            )}
+          </span>
+        </div>
         {isLoading ? (
           <Empty title={team ? "Reading the team's callbacks…" : 'Reading your callbacks…'} />
         ) : isError ? (

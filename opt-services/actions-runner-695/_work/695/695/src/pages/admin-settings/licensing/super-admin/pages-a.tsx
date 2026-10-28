@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { formatCents, isSalesLed, seatPrice, type Cycle } from '@/lib/licensing/rules';
-import { PRODUCT_ORDER, minSeatsLine, productOf, type ProductLine } from '@/lib/pricing-cards';
+import { PRODUCT_ORDER, minSeatsLine, type ProductLine } from '@/lib/pricing-cards';
 import {
   ALERT_LABEL, SUB_STATUSES, activityTotals, allPlans, invoicesByMonth, peopleOnMoreThanOnePlan, planCards, planRows, totalSeats, dashboard, filterOrgRows, onMorePlans, orgRows, planRowsByLine, subRows, RANGES,
   type Range,
@@ -244,8 +244,8 @@ const Stack3 = ({ parts }: { parts: { v: number; c: string }[] }) => (
 export function Organizations() {
   const { orgs } = useSa();
   const all = orgRows(orgs);
-  const f = useFilter(['q', 'status', 'plan', 'org']);
-  const rows = filterOrgRows(all, f.values);
+  const f = useFilter(['q', 'status', 'plan', 'org', 'sub']);
+  const rows = filterOrgRows(all, f.values).filter((r) => f.values.sub === 'all' || (f.values.sub === 'none') === (r.status === 'No subscription'));
   return (
     <div>
       <PageTitle title="Organizations" sub="Every account on the platform. Open a number to see its people, seats or locations." />
@@ -254,7 +254,7 @@ export function Organizations() {
           <SearchBox value={f.values.q} onChange={(v) => f.set('q', v)} />
           <FilterSelect label="Status" id="f-status" value={f.values.status} onChange={(v) => f.set('status', v)} options={[['all', 'All statuses'], ...SUB_STATUSES.map((s) => [s, s] as [string, string])]} />
           <PlanSelect value={f.values.plan} onChange={(v) => f.set('plan', v)} />
-          <OrgSelect value={f.values.org} onChange={(v) => f.set('org', v)} />
+          <FilterSelect label="Subscription status" id="f-sub" value={f.values.sub} onChange={(v) => f.set('sub', v)} options={[['all', 'All'], ['subscribed', 'Subscribed'], ['none', 'Not subscribed']]} />
         </FilterBar>
         {rows.length === 0 ? (
           <NoRows what="organizations" />
@@ -308,11 +308,11 @@ export function Subscriptions({ sub, setSub }: { sub: string | null; setSub: (s:
   const multi = peopleOnMoreThanOnePlan(orgs);
   return (
     <div>
-      <PageTitle title="Subscriptions" sub="One subscription per organization, with a plan per seat." />
+      <PageTitle title="Subscriptions" sub="Plan by plan across every organization. One person holds one seat, so one plan; an organization can mix plans across its people." />
       <SubTabs tabs={SUB_TABS} value={tab} onChange={setSub} />
       {tab === 'by-plan' ? (
         <>
-          <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <div className={TILE}><div className={LABEL}>Plans in use</div><div className="mt-1 text-xl font-bold">{cards.length} <span className="text-sm font-medium text-gray-500">of {allPlans(orgs).filter((pl) => !isSalesLed(pl)).length}</span></div></div>
             <div className={TILE}><div className={LABEL}>Subscribed organizations</div><div className="mt-1 text-xl font-bold">{rows.length}</div></div>
             <div className={TILE}><div className={LABEL}>Seats in use</div><div className="mt-1 text-xl font-bold">{totals.assigned + totals.pending} <span className="text-sm font-medium text-gray-500">of {totals.purchased}</span></div></div>
@@ -411,7 +411,7 @@ export function Subscriptions({ sub, setSub }: { sub: string | null; setSub: (s:
   );
 }
 
-/* Base Plans: view only. Prices are read from each plan record. */
+/* Base Plans: view only. Prices and bullets are read from each plan record. */
 export function BasePlans() {
   const { orgs } = useSa();
   const lines = planRowsByLine(orgs, PRODUCT_ORDER);
@@ -421,53 +421,71 @@ export function BasePlans() {
   if (!open) return <Empty title="No plans" />;
   const price = (uuid: string) => {
     const plan = allPlans(orgs).find((p) => p.uuid === uuid)!;
-    if (isSalesLed(plan)) return 'Talk to sales';
+    if (isSalesLed(plan)) return 'Let\u2019s talk';
     const sp = seatPrice(plan, cycle);
-    return sp ? `${formatCents(sp.periodCents)} / seat / ${cycle === 'YEARLY' ? 'year' : 'month'}` : 'Quote';
+    return sp ? formatCents(sp.periodCents) : 'Quote';
   };
+  const bullets = (r: (typeof open.plans)[number]) => r.plan.pricing_bullets ?? [];
+  /* A plan lists everything below it; the card shows only what it adds. */
+  const added = (i: number) => {
+    const below = new Set(i > 0 ? bullets(open.plans[i - 1]) : []);
+    return bullets(open.plans[i]).filter((b) => !below.has(b));
+  };
+  const features = Array.from(new Set(open.plans.flatMap(bullets)));
+  const mut = (r: (typeof open.plans)[number]) => (isSalesLed(r.plan) ? 'on a quote \u00b7 sold through sales' : cycle === 'YEARLY' ? 'per seat / year' : 'per seat / month');
   return (
     <div className="space-y-4">
-      <PageTitle title="Base Plans" sub="View only. Prices come from the plan records; change them where plans are managed." />
+      <PageTitle title="Base Plans" sub="The 695 plan catalogue: four product lines, priced as on the live pricing page. Prices and plans cannot be changed from this view." />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PillTabs label="Category" items={lines.map((l) => ({ id: l.line, label: l.name }))} value={open.line} onChange={setLine} />
         <PillTabs label="Billing" items={[{ id: 'MONTHLY' as Cycle, label: 'Monthly' }, { id: 'YEARLY' as Cycle, label: 'Annual' }]} value={cycle} onChange={setCycle} />
       </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {open.plans.map((r) => (
-          <Card key={r.plan.uuid} title={r.plan.plan_name}>
-            <div className="space-y-3 p-4 text-sm">
-              <div className="text-base font-semibold text-gray-900">{price(r.plan.uuid)}</div>
-              {r.plan.description ? <p className="text-xs text-gray-500">{r.plan.description}</p> : null}
-              <div className="flex gap-6">
-                <div><div className="text-[11px] font-semibold uppercase text-gray-500">Organizations</div><Num to={saLink('subscriptions', 'by-plan')}>{r.orgs}</Num></div>
-                <div><div className="text-[11px] font-semibold uppercase text-gray-500">Seats</div><Num to={saLink('license-assignment', null, { plan: r.plan.uuid })}>{r.purchased}</Num></div>
-                <div><div className="text-[11px] font-semibold uppercase text-gray-500">In use</div>{r.utilisation}%</div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {open.plans.map((r, i) => {
+          const col = PLAN_COLOURS[i % PLAN_COLOURS.length];
+          const sales = isSalesLed(r.plan);
+          const yearly = seatPrice(r.plan, 'YEARLY');
+          const monthly = seatPrice(r.plan, 'MONTHLY');
+          const mins = minSeatsLine(r.plan);
+          return (
+            <section key={r.plan.uuid} className="flex flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-xs" style={{ borderTop: `4px solid ${col}` }}>
+              <h3 className="flex items-center gap-2 text-[15px] font-bold"><i className="inline-block size-2.5 rounded-sm" style={{ background: col }} />{r.plan.plan_name}</h3>
+              <div className="mt-2 text-3xl font-bold">{price(r.plan.uuid)}</div>
+              <div className="text-xs text-gray-500">
+                {mut(r)}{!sales && cycle === 'MONTHLY' && yearly ? ` \u00b7 ${formatCents(yearly.periodCents)} a seat yearly` : !sales && cycle === 'YEARLY' && monthly ? ` \u00b7 ${formatCents(monthly.periodCents)} a seat monthly` : ''}{mins ? ` \u00b7 ${mins.toLowerCase()}` : ''}
               </div>
-              {minSeatsLine(r.plan) ? <div className="text-xs text-gray-500">{minSeatsLine(r.plan)}</div> : null}
-            </div>
-          </Card>
-        ))}
+              {sales ? (
+                <div className="mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-700">Sold through sales. {r.orgs === 0 ? 'No organization holds it yet.' : `${plural(r.orgs, 'organization')} hold it.`}</div>
+              ) : (
+                <>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-gray-50 p-2"><div className={LABEL}>Organizations</div><div className="text-lg font-bold"><Num to={saLink('subscriptions', 'by-plan')}>{r.orgs}</Num></div></div>
+                    <div className="rounded-lg bg-gray-50 p-2"><div className={LABEL}>Seats in use</div><div className="text-lg font-bold">{r.assigned + r.pending} / {r.purchased}</div><div className="text-[11px] text-gray-500">{r.utilisation}% used</div></div>
+                  </div>
+                  <div className="mt-2"><Bar value={r.assigned + r.pending} max={r.purchased} tone="bg-emerald-600" /></div>
+                </>
+              )}
+              <div className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{i === 0 ? 'Includes' : `Everything in ${open.plans[i - 1].plan.plan_name}, plus`}</div>
+              <ul className="mt-2 space-y-1.5 text-sm text-gray-800">
+                {added(i).map((b) => <li key={b} className="flex gap-2"><span className="text-emerald-600" aria-hidden>{'\u2713'}</span>{b}</li>)}
+              </ul>
+            </section>
+          );
+        })}
       </div>
-      <Card title={`Compare ${open.name} plans`}>
+      <Card title={`Compare ${open.name} plans`} right={<span className="text-xs text-gray-500">from the plan records</span>}>
         <Tbl>
-          <thead><tr><th className={th}>Plan</th><th className={th}>Price</th><th className={thr}>Organizations</th><th className={thr}>Seats</th><th className={thr}>Assigned</th><th className={thr}>Available</th><th className={thr}>Trial days</th><th className={th}>Sold</th></tr></thead>
+          <thead><tr><th className={th}>Feature</th>{open.plans.map((r) => <th key={r.plan.uuid} className={`${th} text-center`}>{r.plan.plan_name}</th>)}</tr></thead>
           <tbody>
-            {open.plans.map((r) => (
-              <tr key={r.plan.uuid}>
-                <td className={`${td} font-medium`}>{r.plan.plan_name}</td>
-                <td className={td}>{price(r.plan.uuid)}</td>
-                <td className={tdr}>{r.orgs}</td>
-                <td className={tdr}>{r.purchased}</td>
-                <td className={tdr}>{r.assigned + r.pending}</td>
-                <td className={tdr}>{r.available}</td>
-                <td className={tdr}>{Number(r.plan.trial_period) || '—'}</td>
-                <td className={td}>{isSalesLed(r.plan) ? 'By sales' : 'Self-serve'}</td>
-              </tr>
+            <tr><td className={`${td} font-semibold`}>Price per seat / {cycle === 'YEARLY' ? 'year' : 'month'}</td>{open.plans.map((r) => <td key={r.plan.uuid} className={`${td} text-center font-semibold`}>{price(r.plan.uuid)}</td>)}</tr>
+            <tr><td className={`${td} font-semibold`}>Sold</td>{open.plans.map((r) => <td key={r.plan.uuid} className={`${td} text-center`}>{isSalesLed(r.plan) ? 'By sales' : 'Self-serve'}</td>)}</tr>
+            <tr><td className={`${td} font-semibold`}>Trial days</td>{open.plans.map((r) => <td key={r.plan.uuid} className={`${td} text-center`}>{Number(r.plan.trial_period) || '\u2014'}</td>)}</tr>
+            {features.map((f) => (
+              <tr key={f}><td className={td}>{f}</td>{open.plans.map((r) => <td key={r.plan.uuid} className={`${td} text-center`}>{bullets(r).includes(f) ? <span className="text-emerald-600" aria-label="included">{'\u2713'}</span> : <span className="text-gray-300" aria-label="not included">{'\u2014'}</span>}</td>)}</tr>
             ))}
           </tbody>
         </Tbl>
       </Card>
-      <p className="text-xs text-gray-500">{productOf(open.plans[0].plan) ? `${plural(open.plans.length, 'plan')} in ${open.name}.` : ''}</p>
     </div>
   );
 }
