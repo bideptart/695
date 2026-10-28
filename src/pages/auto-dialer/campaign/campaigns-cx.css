@@ -487,7 +487,7 @@
   }
   .cx.cx-cl .cx-cl-tbl .cx-cname b,
   .cx.cx-cl .cx-cl-meta {
-    max-width: 250px;
+    max-width: 226px;
   }
   .cx.cx-cl .cx-cl-team > svg {
     display: none;
@@ -496,7 +496,7 @@
     max-width: 130px;
   }
   .cx.cx-cl .cx-cl-tbl .cx-prog {
-    min-width: 84px;
+    min-width: 76px;
   }
   .cx.cx-cl .cx-cl-tbl .cx-health {
     max-width: 130px;
