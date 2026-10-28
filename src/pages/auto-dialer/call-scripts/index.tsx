@@ -618,6 +618,7 @@ const CallScripts = () => {
     <CxPage className="cx-scr-page">
       <PageHead
         title="Call scripts"
+        info="What the agent says and asks. Answers are saved to the person's record, so the next call — and the reports — can use them."
         actions={
           <>
             <Btn icon={Eye} reason={selected ? '' : 'Pick a script first.'} onClick={() => setPreviewOpen(true)}>

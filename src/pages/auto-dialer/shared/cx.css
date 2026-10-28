@@ -1638,3 +1638,30 @@ textarea.cx-inp {
 .cx .cx-tbl td:first-child:not(.empty) {
   padding-left: 20px;
 }
+
+/* ⓘ beside a page title: the page's description on hover (as on Video) */
+.cx .cx-ph h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx .cx-ph-info {
+  display: inline-flex;
+  color: var(--cx-ink-4);
+  cursor: help;
+  border-radius: 50%;
+  transition: color 0.15s ease;
+}
+.cx .cx-ph-info:hover,
+.cx .cx-ph-info:focus-visible {
+  color: var(--cx-accent);
+}
+.cx .cx-ph-info svg {
+  width: 16px;
+  height: 16px;
+}
+.cx-ph-tip {
+  display: block;
+  max-width: 300px;
+  line-height: 1.45;
+}

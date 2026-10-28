@@ -2197,6 +2197,11 @@ const MyCampaignListStandalone = () => {
       <CxPage className="cx-ws">
         <PageHead
           title={isAgent ? 'My campaigns' : 'Campaign workspace'}
+          info={
+            isAgent
+              ? "The campaigns you're on, and what each one means for you right now."
+              : "The campaigns you take calls on yourself. To run or watch a team's campaigns, use Campaigns."
+          }
           /* No duty control here: the same On duty control sits in the top
              bar on every page, and the owner asked for one, not two
              (12 Oct 2026). */

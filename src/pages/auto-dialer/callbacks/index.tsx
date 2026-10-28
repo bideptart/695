@@ -339,6 +339,7 @@ const CallbacksPage = () => {
     <CxPage className="cx-cb">
       <PageHead
         title={team ? 'Team callbacks' : 'My callbacks'}
+        info="People who asked to be called back, booked at wrap-up. At its time a campaign callback comes due in the dialler again — in Preview only its owner is offered it, and one left with the team goes to whoever is free first."
         actions={
           !access.isAgent ? (
             <div className="cx-seg" role="group" aria-label="Whose callbacks">

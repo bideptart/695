@@ -18,6 +18,7 @@ import { calendarMeetingList, campaignList, getGroupList, getWorkableCampaigns }
 import { mergeCallbacks } from '../callbacks/callback-model';
 import { isMissingRoute, listCampaignCallbacks } from '../callbacks/callbacks-api';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
+import CustomTooltip from '@/components/custom/custom-tooltip';
 import './sidebar-polish.css';
 
 /* The Campaign rail, laid out as in the owner's campaigns-role prototype:
@@ -36,6 +37,8 @@ interface MenuItem {
   /** Other paths that light this row (old addresses, child pages). */
   extraPaths?: string[];
   count?: number | null;
+  /** One line on what the page is for, shown on hover. */
+  tip?: string;
 }
 
 const LEAD_LISTS: any = { type: 'LEAD', generatedBy: null };
@@ -119,46 +122,69 @@ const CampaignSidebar: FC = () => {
         icon: ic(Volume2),
         path: '/campaign/all-campaigns',
         count: campaignTotal ?? null,
+        tip: 'Every campaign: start, pause, edit and watch them',
       });
     main.push({
       label: access.isAgent ? 'My campaigns' : 'Campaign workspace',
       icon: ic(Headphones),
       path: '/campaign/my-campaigns',
       count: Array.isArray(running) ? running.length : null,
+      tip: access.isAgent
+        ? "The campaigns you're on and what each needs from you"
+        : 'The campaigns you take calls on yourself',
     });
     main.push({
       label: 'My callbacks',
       icon: ic(CalendarClock),
       path: '/campaign/callbacks',
       count: openCallbacks,
+      tip: 'People who asked to be called back, and when',
     });
     if (access.can('leadsView'))
       main.push({
         label: 'Leads',
         icon: ic(Users),
         path: '/campaign/leads',
+        tip: 'The lists of people your campaigns call',
         count: leadListsFetched && Array.isArray(leadLists) ? leadLists.length : null,
       });
 
     const setup: MenuItem[] = [];
     if (access.can('scriptsView'))
-      setup.push({ label: 'Call scripts', icon: ic(BookOpenText), path: '/campaign/call-scripts' });
+      setup.push({
+        label: 'Call scripts',
+        icon: ic(BookOpenText),
+        path: '/campaign/call-scripts',
+        tip: 'What agents say and ask on a call',
+      });
     if (access.can('outView'))
       setup.push({
         label: 'Outcomes',
         icon: ic(Tag),
         path: '/campaign/dispositions',
         extraPaths: ['/campaign/disposition-logs'],
+        tip: 'The results an agent picks when a call ends',
       });
     if (access.can('dncView'))
-      setup.push({ label: 'Do-not-call', icon: ic(Ban), path: '/campaign/dnc' });
+      setup.push({
+        label: 'Do-not-call',
+        icon: ic(Ban),
+        path: '/campaign/dnc',
+        tip: 'Numbers that are never dialled',
+      });
     if (access.can('compView'))
-      setup.push({ label: 'Compliance', icon: ic(ShieldCheck), path: '/campaign/compliance' });
+      setup.push({
+        label: 'Compliance',
+        icon: ic(ShieldCheck),
+        path: '/campaign/compliance',
+        tip: 'Calling hours and rules every campaign follows',
+      });
     setup.push({
       label: access.isAgent ? 'My results' : 'Reports',
       icon: ic(BarChart3),
       path: '/campaign/reports',
       extraPaths: ['/campaign/logs'],
+      tip: access.isAgent ? 'Your own campaign results' : 'Campaign results and call logs',
     });
     return { main, setup };
   }, [access, running, campaignTotal, openCallbacks, leadLists, leadListsFetched]);
@@ -189,6 +215,7 @@ const Tile = ({
   extraPaths = [],
   enabled,
   count,
+  tip,
   pathname,
 }: MenuItem & { enabled: boolean; pathname: string }) => {
   const navigate = useNavigate();
@@ -197,7 +224,7 @@ const Tile = ({
     pathname.startsWith(path + '/') ||
     extraPaths.some((p) => pathname === p || pathname.startsWith(p + '/'));
 
-  return (
+  const row = (
     <div
       role="link"
       tabIndex={enabled ? 0 : -1}
@@ -223,4 +250,6 @@ const Tile = ({
       {!enabled && <span className="text-xs" title="Not in your plan">🔒</span>}
     </div>
   );
+  /* A locked row keeps its "Not in your plan" title instead. */
+  return tip && enabled ? <CustomTooltip text={tip}>{row}</CustomTooltip> : row;
 };

@@ -1114,6 +1114,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       {!embedded ? (
         <PageHead
           title="Campaigns"
+          info={`${access.isOwner ? 'Every campaign in the company.' : 'Campaigns run by the teams you supervise.'} Open one to watch it live.`}
           desc={statLine}
           actions={
             <>

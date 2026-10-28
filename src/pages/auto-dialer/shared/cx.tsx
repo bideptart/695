@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Eye,
   Inbox,
+  Info,
   Lock,
   Phone,
   RotateCcw,
@@ -21,6 +22,7 @@ import {
   type CampaignState,
   type DialMode,
 } from '@/lib/campaign-role';
+import CustomTooltip from '@/components/custom/custom-tooltip';
 import './cx.css';
 
 const cls = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ');
@@ -40,18 +42,30 @@ export const CxPage = ({
 export const PageHead = ({
   eyebrow,
   title,
+  info,
   desc,
   actions,
 }: {
   eyebrow?: ReactNode;
   title: ReactNode;
+  /** What the page is for, behind an ⓘ beside the title (as on Video). */
+  info?: ReactNode;
   desc?: ReactNode;
   actions?: ReactNode;
 }) => (
   <div className="cx-ph">
     <div style={{ minWidth: 0 }}>
       {eyebrow ? <p className="cx-eyebrow">{eyebrow}</p> : null}
-      <h1>{title}</h1>
+      <h1>
+        {title}
+        {info ? (
+          <CustomTooltip text={<span className="cx-ph-tip">{info}</span>} side="bottom">
+            <span className="cx-ph-info" tabIndex={0} aria-label="About this page">
+              <Info aria-hidden="true" />
+            </span>
+          </CustomTooltip>
+        ) : null}
+      </h1>
       {desc ? <p className="cx-desc">{desc}</p> : null}
     </div>
     {actions ? <div className="cx-act">{actions}</div> : null}
