@@ -10,18 +10,18 @@
    ============================================================ */
 
 /* ---- the rail itself ---- */
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail {
   background: var(--surface);
   border-color: var(--line);
 }
 
 /* header: a brand tile beside the section name */
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) .min-h-\[65px\] {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail .min-h-\[65px\] {
   min-height: 64px;
   padding: 14px 16px 12px;
   border-bottom-color: var(--line-2);
 }
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) h4.text-lg {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail h4.text-lg {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -31,7 +31,7 @@
   text-transform: none;
   color: var(--ink);
 }
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) h4.text-lg::before {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail h4.text-lg::before {
   content: '';
   flex: none;
   width: 32px;
@@ -44,19 +44,19 @@
   box-shadow: 0 8px 18px -10px rgba(37, 99, 235, 0.75);
 }
 /* the empty icon slot before the title only adds a gap */
-.mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) .min-h-\[65px\] span:empty {
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail .min-h-\[65px\] span:empty {
   display: none;
 }
 
 /* body under the header: the shared admin rule pads it like a page */
-.mcm-campaign-area.mcm-admin section div:has(> .mcm-cmpnav) {
+.mcm-campaign-area.mcm-admin .mcm-cmpnav-rail .mcm-cmpnav-body {
   padding: 10px 10px 16px;
 }
 /* the list has a fixed viewport height at lg inside an overflow-hidden body;
    take the 26px of padding above back out of it so its foot is not clipped */
 @media (min-width: 1024px) {
   .mcm-campaign-area .mcm-cmpnav {
-    height: calc(100vh - 8.5rem - 26px);
+    height: 100%;
   }
 }
 
@@ -168,7 +168,7 @@
 
 /* below lg the rail is a horizontal strip across the top */
 @media (max-width: 1023.98px) {
-  .mcm-campaign-area.mcm-admin section div:has(> .mcm-cmpnav) {
+  .mcm-campaign-area.mcm-admin .mcm-cmpnav-rail .mcm-cmpnav-body {
     padding: 8px 10px;
   }
   .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item {
@@ -326,7 +326,7 @@
 }
 /* as wide as the Video sidebar (17.5rem), so "Campaign workspace" fits */
 @media (min-width: 1024px) {
-  .mcm-campaign-area.mcm-admin section:has(.mcm-cmpnav) {
+  .mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail {
     min-width: 17.5rem;
     max-width: 17.5rem;
   }
@@ -394,4 +394,20 @@
     padding-top: 0;
     border-top: 0;
   }
+}
+
+/* ---- smooth rail ----
+   One scroll area the height of the column (a fixed 100vh calc left a short
+   inner scroller whose bar came and went, shifting the rows), a reserved
+   scrollbar gutter, and no transition-all on the rail: hovering it only
+   changes the border colour. */
+.mcm-campaign-area.mcm-admin section.mcm-cmpnav-rail {
+  transition: border-color 0.15s ease;
+}
+.mcm-campaign-area.mcm-admin .mcm-cmpnav-rail .mcm-cmpnav-body {
+  transition: none;
+}
+.mcm-campaign-area .mcm-cmpnav {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
