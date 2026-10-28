@@ -1,6 +1,6 @@
-/* No-login preview harness for the Licensing screens. Development only: it is
-   a separate Vite entry (licensing-preview.html) and nothing in the app imports
-   it. Mounts the shell, the Super Admin pages and the sign-up flow with the
+/* No-login preview harness for the Licensing screens. It is a separate Vite entry
+   (licensing-preview.html), published as a public sample-data preview; nothing
+   in the app imports it. Mounts the shell, the Super Admin pages and the sign-up flow with the
    in-memory driver (the dev server selects it). Routes use a hash so a single
    html file serves every screen:
      /licensing-preview.html#/admin-settings/licensing/subscription/people
@@ -16,7 +16,9 @@ import '@/index.css';
 import Licensing from '../index';
 import LicensingSuperAdmin from '../super-admin';
 import SignUpLicensing from '@/pages/signup-licensing';
-import { loadDriver } from '../driver';
+import { forcePreviewDriver, loadDriver } from '../driver';
+
+forcePreviewDriver();
 
 /* The live app sets --primary from the organisation's brand colour; use the 695 blue. */
 document.documentElement.style.setProperty('--primary', '#2563eb');

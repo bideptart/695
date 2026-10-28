@@ -24,7 +24,7 @@ interface Source {
 }
 
 const SignUpLicensing = () => {
-  const enabled = signupEnabled(import.meta.env);
+  const enabled = usesDemoDriver() || signupEnabled(import.meta.env);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [driver, setDriver] = useState<Driver | null>(null);
