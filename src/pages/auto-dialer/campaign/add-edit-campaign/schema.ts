@@ -122,8 +122,9 @@ export const CAMPAIGN_SCEHAM: any = {
         .max(500, 'Maximum is 500')
         .required('Set how many lines this campaign may hold at once')
         /* A NEW campaign must name a ceiling. An existing one may keep its
-           stored 0, which the engine reads as "the company ceiling" - so an
-           unrelated edit never changes how fast a running campaign dials. */
+           stored 0, which the engine reads as "no limit" (campaign-api
+           pacing.computeLinesToOpen caps only above 0) - so an unrelated edit
+           never changes how fast a running campaign dials. */
         .when('$schemaContext', {
           is: (schema: any) => Boolean(schema?.__isEditMode),
           then: (s) => s.min(0, 'Cannot be negative'),

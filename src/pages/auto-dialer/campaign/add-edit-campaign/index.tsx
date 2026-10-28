@@ -512,6 +512,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign, copyFrom =
           dialMethod={dialMethod}
           setModalState={setModalState}
           campaignStatus={campaignStatus}
+          isEditMode={isEditMode}
         />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.AGENTS]: (
@@ -532,6 +533,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign, copyFrom =
       dialMethod,
       scriptList,
       setModalState,
+      isEditMode,
     ],
   );
 
