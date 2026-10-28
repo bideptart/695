@@ -1665,3 +1665,10 @@ textarea.cx-inp {
   max-width: 300px;
   line-height: 1.45;
 }
+
+/* the short line under a page title */
+.cx .cx-ph p.cx-desc {
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: var(--cx-ink-3);
+}

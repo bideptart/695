@@ -183,6 +183,7 @@ const DispositionsList = () => {
     <CxPage className="cx-out-page">
       <PageHead
         title="Outcomes"
+        desc="What agents pick when a call ends."
         info="What an agent picks at the end of a call — and what each one does to the person, the number and the reports. One choice, clear consequences."
         actions={
           <Btn
