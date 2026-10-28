@@ -242,3 +242,72 @@ test("DB: Add Fund / auto-recharge after a kit debit - live code erases the debi
     await s.close();
   }
 });
+
+
+/* The plan-expiry lifecycle on real SQL, and the read-only expiry report. */
+test("DB: lifecycle moves, quarantine touches, notices, payment-record restore; expiry report is read-only", { skip }, async () => {
+  const { Sequelize } = require(path.join(NM, "sequelize"));
+  const s = new Sequelize(URL_, { logging: false, dialectModule: require(path.join(NM, "mysql2")) });
+  const run = (sql, r) => s.query(sql, { replacements: r });
+  const one = async (sql, r) => (await s.query(sql, { replacements: r, type: s.QueryTypes.SELECT }))[0];
+  const C = "c0000000-0000-4000-8000-0000000000aa";
+  const O = "c0000000-0000-4000-8000-0000000000bb"; // an old-model (not licensing) expired company
+  try {
+    for (const t of ["licensing_notices", "licensing_lifecycle_touches", "licensing_lifecycle_moves", "licensing_lifecycle", "licensing_payments", "licensing_orders", "licensing_invoices", "wallet_entries", "licensing_settings", "licensing_subscriptions", "company_audit_logs", "billings", "did_numbers", "company_licenses", "cards", "users", "companies", "plans"]) await run(`DELETE FROM ${t}`);
+    await run("INSERT INTO plans (uuid, plan_name, cost, status) VALUES ('bp-std','Business phone Standard',:c,'A')", { c: JSON.stringify([{ type: "MONTHLY", original_price: 20 }]) });
+    await run("INSERT INTO companies (uuid, name, db_name, plan_uuid, plan_duration, plan_expiration_date, plan_status, amount, licenses, country) VALUES (:C,'Lic','mcm_lic','bp-std',1,'2026-11-14','ACTIVE',0,1,'US'), (:O,'Old','mcm_old','bp-std',1,'2026-08-01','EXPIRED',0,2,'US')", { C, O });
+    await run("INSERT INTO users (uuid, company_uuid, role, first_name, last_name, email, status) VALUES ('lu1',:C,'ADMIN','A','B','a@lic.test','ACTIVE'), ('ou1',:O,'ADMIN','O','B','o@old.test','ACTIVE'), ('ou2',:O,'AGENT','P','B','p@old.test','INACTIVE')", { C, O });
+    await run("INSERT INTO cards (company_uuid, payment_method_id, last4, brand, exp_month, exp_year, is_primary) VALUES (:C, 'pm_card_visa', 4242, 'visa', 12, 2028, 1)", { C });
+    await run("INSERT INTO company_licenses (uuid, user_uuid, company_uuid, plan_uuid) VALUES ('ll1','lu1',:C,'bp-std')", { C });
+    await run("INSERT INTO did_numbers (uuid, company_uuid, did_number) VALUES ('d1',:C,'+15550001'), ('d2',:C,'+15550002'), ('d3',:O,'+15550003')", { C, O });
+    await run("INSERT INTO licensing_subscriptions (company_uuid, cycle, renewal_date, state, main_plan_uuid) VALUES (:C,'MONTHLY','2026-11-14','active','bp-std')", { C });
+
+    const { createSequelizeStore } = require(path.join(LIB, "store.sequelize.js"));
+    const { createSimulatedGateway } = require(path.join(LIB, "gateway.simulated.js"));
+    const { createLicensingService } = require(path.join(LIB, "licensingService.js"));
+    let today = "2026-11-14";
+    const gw = createSimulatedGateway();
+    gw.declineOrg(C);
+    const svc = createLicensingService({ store: createSequelizeStore({ sequelize: s, groupsFor: async () => [] }), gateway: gw, clock: () => today, now: () => `${today}T12:00:00.000Z` });
+    const day = async (d) => { today = d; await svc.runRenewals(d); return svc.runLifecycle(d); };
+    await day("2026-11-14");
+    assert.equal((await one("SELECT state FROM licensing_subscriptions WHERE company_uuid = :C", { C })).state, "hold");
+    assert.equal((await one("SELECT plan_status FROM companies WHERE uuid = :C", { C })).plan_status, "ACTIVE");
+    await day("2026-11-21");
+    await day("2026-12-14");
+    await day("2027-01-13");
+    const st = await one("SELECT state FROM licensing_subscriptions WHERE company_uuid = :C", { C });
+    assert.equal(st.state, "closed");
+    assert.equal((await one("SELECT plan_status FROM companies WHERE uuid = :C", { C })).plan_status, "EXPIRED");
+    assert.equal((await one("SELECT COUNT(*) n FROM licensing_lifecycle_touches WHERE company_uuid = :C AND action = 'quarantined'", { C })).n, 2);
+    assert.equal((await one("SELECT COUNT(*) n FROM did_numbers WHERE company_uuid = :C AND deleted_at IS NULL", { C })).n, 2, "quarantined = still owned");
+    assert.ok((await one("SELECT COUNT(*) n FROM licensing_lifecycle_moves WHERE company_uuid = :C", { C })).n >= 4);
+    assert.ok((await one("SELECT COUNT(*) n FROM licensing_notices WHERE company_uuid = :C", { C })).n >= 3);
+    assert.equal((await one("SELECT status FROM users WHERE uuid = 'lu1'")).status, "ACTIVE", "no user switched off individually");
+
+    /* super-admin undo (closed -> suspended restores the quarantine), then the payment record restores */
+    const sa = { orgId: null, personId: "sa", role: "super_admin", actorName: "SA" };
+    assert.equal((await svc.lifecycleAdmin(sa, C, { undo: true })).ok, true);
+    assert.equal((await one("SELECT state FROM licensing_subscriptions WHERE company_uuid = :C", { C })).state, "suspended");
+    assert.equal((await one("SELECT COUNT(*) n FROM licensing_lifecycle_touches WHERE company_uuid = :C AND restored_at IS NULL AND restorable = 1", { C })).n, 0);
+    await run("INSERT INTO licensing_payments (uuid, company_uuid, idempotency_key, kind, method, amount_cents, status) VALUES ('pp1', :C, :k, 'renewal', 'card', 2000, 'paid')", { C, k: `renewal:${C}:2026-11-14:99` });
+    const r = await day("2027-01-14");
+    assert.equal(r.find((x) => x.orgId === C).to, "active");
+    const after = await one("SELECT state, DATE_FORMAT(renewal_date, '%Y-%m-%d') d FROM licensing_subscriptions WHERE company_uuid = :C", { C });
+    assert.deepEqual([after.state, after.d], ["active", "2026-12-14"]);
+
+    /* the report: counts only, nothing written */
+    const before = await one("SELECT (SELECT COUNT(*) FROM users WHERE status = 'ACTIVE') u, (SELECT COUNT(*) FROM did_numbers WHERE deleted_at IS NULL) d, (SELECT COUNT(*) FROM licensing_lifecycle_moves) m");
+    const { report } = require(process.env.LICENSING_LIB ? path.join(LIB, "expiryReport.js") : path.join(__dirname, "..", "scripts", "expiry-report.js"));
+    const rep = await report({ sequelize: s, today: "2026-10-28", service: svc, safeExpiry: "on" });
+    assert.match(rep.text, /SAFE_EXPIRY: ON/);
+    assert.equal(rep.totals.wouldDeactivate, 1, "the old planInactive would switch off Old's 1 active user");
+    assert.equal(rep.totals.wouldRelease, 1, "the old releaseInactiveDID would release Old's 1 number");
+    assert.equal(rep.totals.possiblyOff, 1, "1 INACTIVE user in an expired company");
+    assert.ok(rep.text.includes(O) && !/o@old\.test|p@old\.test/.test(rep.text), "counts only, no names or e-mails");
+    const after2 = await one("SELECT (SELECT COUNT(*) FROM users WHERE status = 'ACTIVE') u, (SELECT COUNT(*) FROM did_numbers WHERE deleted_at IS NULL) d, (SELECT COUNT(*) FROM licensing_lifecycle_moves) m");
+    assert.deepEqual(after2, before, "the report changed nothing");
+  } finally {
+    await s.close();
+  }
+});

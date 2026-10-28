@@ -22,6 +22,11 @@ What it does:
               revoke-license, add-member, company-addon buy and cancel answer 409 "Billing for this
               company is managed in Licensing." for a company with a licensing
               subscription (helpers/licensing/billingGuard.js); unchanged for others
+  controllers/CronController.js  planInactive / releaseInactiveDID: SAFE_EXPIRY
+              (LICENSING_SAFE_EXPIRY, default on) - no user switched off, no number
+              released, for ANY company; logs "SAFE_EXPIRY would ..."; =off is the
+              old behaviour for non-licensing companies. Licensing companies never.
+  middlewares/AuthMiddleware.js  the plan-renewal session may read Licensing and pay
   controllers/CronController.js
               the old renewPlanCron (itself commented out in app.js) skips every
               company that has a licensing subscription, so the two renewals can
@@ -35,6 +40,7 @@ the marker is left alone, so a second run changes nothing.
 Backups: <file>.bak-licensing-<PATCH_STAMP> beside each patched file; a helper
 that already existed is backed up the same way.
 """
+import difflib
 import os
 import shutil
 import sys
@@ -55,6 +61,9 @@ HELPERS = {
     "helpers/licensing/backfill.js": "scripts/backfill.js",
     "helpers/licensing/billingGuard.js": "lib/billingGuard.js",
     "helpers/licensing/tax.stripe.js": "lib/tax.stripe.js",
+    "helpers/licensing/lifecycle.js": "lib/lifecycle.js",
+    "helpers/licensing/safeExpiry.js": "lib/safeExpiry.js",
+    "helpers/licensing/expiryReport.js": "scripts/expiry-report.js",
 }
 
 
@@ -89,6 +98,17 @@ CRON = '''        /*MCM_LICENSING_V1 licensing renewal at 00:15 UTC - registered
                 }
                 catch (licensingRenewalError) {
                     console.error("licensing renewal failed:", (licensingRenewalError === null || licensingRenewalError === void 0 ? void 0 : licensingRenewalError.message) || licensingRenewalError);
+                }
+            }), cronOptions);
+        }
+        /*MCM_LICENSING_V1 plan-expiry lifecycle at 00:20 UTC - ONLY when LICENSING_LIFECYCLE_CRON=on. */
+        if (require("./helpers/licensing/renewalJob").lifecycleCronEnabled()) {
+            node_cron_1.default.schedule("20 0 * * *", () => __awaiter(void 0, void 0, void 0, function* () {
+                try {
+                    yield require("./helpers/licensing/renewalJob").runLicensingLifecycle();
+                }
+                catch (licensingLifecycleError) {
+                    console.error("licensing lifecycle failed:", (licensingLifecycleError === null || licensingLifecycleError === void 0 ? void 0 : licensingLifecycleError.message) || licensingLifecycleError);
                 }
             }), cronOptions);
         }
@@ -135,9 +155,47 @@ GUARDS = {
     ],
 }
 
+# --- SAFE_EXPIRY: the old hourly jobs stop switching users off / releasing numbers
+SAFE_PREAMBLE = """                /*MCM_SAFE_EXPIRY_V1*/
+                /* A licensing company is never touched here (its lifecycle is).
+                   LICENSING_SAFE_EXPIRY=on (the default) touches nobody and logs
+                   what it would have done; =off is the old behaviour, exactly. */
+                const safeExpiry = require("../helpers/licensing/safeExpiry");
+                const licensingCompanyUuids = yield safeExpiry.licensingCompanies();
+                const oldJobCompanies = expiredCompanies.filter((company) => !licensingCompanyUuids.has(company.uuid));
+                if (safeExpiry.on()) {
+                    yield safeExpiry.%s(%s, oldJobCompanies);
+                    return expiredCompanies.length > 0 ? "Success" : "No records found";
+                }
+                expiredCompanies.splice(0, expiredCompanies.length, ...oldJobCompanies);
+"""
+PLAN_INACTIVE_AT = """                let processedCount = 0;
+                let failedCount = 0;
+                for (const company of expiredCompanies) {
+                    try {
+                        yield User_1.default.update({ status: 'INACTIVE' }, { where: { company_uuid: company.uuid } });
+"""
+PLAN_INACTIVE = (SAFE_PREAMBLE % ("wouldDeactivate", "User_1.default")) + PLAN_INACTIVE_AT
+RELEASE_AT = """                if (expiredCompanies.length > 0) {
+                    for (const company of expiredCompanies) {
+                        const getCompanyDid = yield DIDNumber_1.default.findAll"""
+RELEASE = (SAFE_PREAMBLE % ("wouldRelease", "DIDNumber_1.default")) + RELEASE_AT
+
+# --- an admin of a suspended (EXPIRED) licensing company signs in with the
+# plan-renewal session; let it read Licensing and pay (Renew now, top up)
+RENEW_ROUTES_AT = """    "POST:/api/payment/upgrade-trial-plan",
+]);"""
+RENEW_ROUTES = """    "POST:/api/payment/upgrade-trial-plan",
+    /*MCM_LICENSING_V1 a suspended licensing company's admin may see Licensing and pay */
+    "GET:/api/licensing/snapshot",
+    "POST:/api/licensing/renewal/simulate",
+    "POST:/api/licensing/wallet/top-up",
+]);"""
+
 PATCHES = [
     ("app.js", [(MOUNT_AT, MOUNT, "app.js mount after /api/company-addon"), (CRON_AT, CRON, "app.js cron 01:20 comment")]),
-    ("controllers/CronController.js", [(OLD_RENEW_AT, OLD_RENEW, "renewPlanCron where")]),
+    ("controllers/CronController.js", [(OLD_RENEW_AT, OLD_RENEW, "renewPlanCron where"), (PLAN_INACTIVE_AT, PLAN_INACTIVE, "planInactive loop"), (RELEASE_AT, RELEASE, "releaseInactiveDID loop")]),
+    ("middlewares/AuthMiddleware.js", [(RENEW_ROUTES_AT, RENEW_ROUTES, "PLAN_RENEW_ALLOWED_ROUTES end")]),
 ] + [(f, edits) for f, edits in GUARDS.items()]
 
 
@@ -145,7 +203,7 @@ def plan(dist):
     """Work out every write before doing any. Returns [(path, new_text, kind)]."""
     if not os.path.isfile(os.path.join(dist, "app.js")):
         raise Stop("%s does not look like default-api dist/ (no app.js)" % dist)
-    for need in ("middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js",
+    for need in ("models/DIDNumber.js", "middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js",
                  "services/AdminScopeService.js", "config/database.js"):
         if not os.path.isfile(os.path.join(dist, need)):
             raise Stop("missing %s - this patch was cut for a tree that has it" % need)
@@ -184,8 +242,13 @@ def main():
     if not writes:
         print("   nothing to do - %s already carries %s" % (dist, MARKER))
         return 0
-    for path, _, kind in writes:
-        print("   would %s %s" % (kind, os.path.relpath(path, dist)) if check else "   %s %s" % (kind, os.path.relpath(path, dist)))
+    for path, text, kind in writes:
+        rel = os.path.relpath(path, dist)
+        print("   would %s %s" % (kind, rel) if check else "   %s %s" % (kind, rel))
+        if "--diff" in sys.argv and kind.startswith("patch"):
+            old = open(path, encoding="utf-8").read().splitlines()
+            for line in difflib.unified_diff(old, text.splitlines(), "live/" + rel, "patched/" + rel, n=1, lineterm=""):
+                print("      | " + line[:200])
     if check:
         return 0
     for path, text, kind in writes:

@@ -33,7 +33,7 @@ export function Dashboard() {
   const mix = byPlan.map((r) => ({ name: r.plan.plan_name, seats: r.purchased }));
   const mixTotal = mix.reduce((n, m) => n + m.seats, 0);
   const subTotal = SUB_STATUSES.reduce((n, st) => n + (d.byStatus[st] ?? 0), 0);
-  const statusTone: Record<string, string> = { Active: 'bg-emerald-500', Trial: 'bg-blue-400', 'On hold': 'bg-amber-400', Suspended: 'bg-red-400', Cancelling: 'bg-orange-400', 'No subscription': 'bg-gray-400' };
+  const statusTone: Record<string, string> = { Active: 'bg-emerald-500', Trial: 'bg-blue-400', 'On hold': 'bg-amber-400', Restricted: 'bg-amber-600', Suspended: 'bg-red-400', Closed: 'bg-gray-600', Cancelling: 'bg-orange-400', 'No subscription': 'bg-gray-400' };
   const rangeLabel = RANGES.find((r) => r.id === range)?.label ?? '';
   const subscribed = rows.filter((r) => r.status !== 'No subscription').length;
   const renewing = orgs.filter((o) => o.subscription && o.org.subscribed).length;

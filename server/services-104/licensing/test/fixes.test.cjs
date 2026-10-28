@@ -56,19 +56,12 @@ test("A: every subscription change writes companies (seats, own plan, cycle, can
   assert.deepEqual([company(t).is_trial, company(t).plan_expiration_date], ["N", "2026-11-28"]);
 });
 
-test("A: hold_grace_days = 0 signs out at once (EXPIRED); a set grace keeps ACTIVE; INACTIVE is never overwritten", async () => {
+test("A: past due keeps everyone signed in (ACTIVE until the day before suspension); INACTIVE is never overwritten", async () => {
   const w = makeWorld();
-  w.org().settings = { holdGraceDays: 0 };
   w.gateway.declineOrg("org-acme");
   w.setToday(RENEWAL);
   await w.svc.runRenewals(RENEWAL);
-  assert.equal(company(w).plan_status, "EXPIRED");
-  const g = makeWorld();
-  g.org().settings = { holdGraceDays: 7 };
-  g.gateway.declineOrg("org-acme");
-  g.setToday(RENEWAL);
-  await g.svc.runRenewals(RENEWAL);
-  assert.deepEqual([company(g).plan_status, company(g).plan_expiration_date], ["ACTIVE", "2026-11-21"]);
+  assert.deepEqual([company(w).plan_status, company(w).plan_expiration_date], ["ACTIVE", "2026-12-13"], "renewal + 29");
   const i = makeWorld({ org: { company: { plan_status: "INACTIVE" } } });
   await i.svc.buySeats(i.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key() });
   assert.equal(company(i).plan_status, "INACTIVE");
@@ -107,7 +100,7 @@ const haveSource = fs.existsSync(path.join(SOURCE_DIST, "routers/paymentRoute.js
 
 test("B: patch_dist puts the guard right after AuthMiddleware on exactly the 8 old billing routes (incl. add-member)", { skip: !haveSource && "no source dist" }, () => {
   const dir = scratchDist(["app.js", "controllers/CronController.js", "routers/paymentRoute.js", "routers/userRoute.js", "routers/companyAddonRoute.js",
-    "middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js", "services/AdminScopeService.js", "config/database.js"]);
+    "models/DIDNumber.js", "middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js", "services/AdminScopeService.js", "config/database.js"]);
   try {
     const check = execFileSync("python3", [path.join(KIT, "patch_dist.py"), dir, "--check"]).toString();
     assert.match(check, /would patch \(3 billing route guards\) routers\/paymentRoute\.js/);
@@ -256,50 +249,3 @@ test("real gateway: Renew now pays a DUE renewal and refuses an early one", asyn
 });
 
 
-/* --------------------------------------------- owner decision 1: 3-day hold */
-
-test("hold: a declined renewal = 3-day HOLD by default; nobody signed out; retried each run; then suspended + EXPIRED", async () => {
-  const w = makeWorld();
-  w.gateway.declineOrg("org-acme");
-  w.setToday(RENEWAL);
-  const r1 = await w.svc.runRenewals(RENEWAL);
-  assert.equal(r1[0].held, true);
-  assert.match(r1[0].message, /on hold until 2026-11-17/);
-  assert.equal((await w.svc.load(w.owner)).snapshot.org.state, "hold");
-  const c = company(w);
-  assert.deepEqual([c.plan_status, c.plan_expiration_date], ["ACTIVE", "2026-11-17"]);
-  for (const d of ["2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17"]) {
-    assert.equal(cronWouldExpire(company(w), d), false, `not expired by the live cron on ${d}`);
-    assert.equal(authLogsOut(company(w)), false);
-  }
-  w.setToday("2026-11-16");
-  await w.svc.runRenewals("2026-11-16");
-  assert.equal(w.org().subscription.renewalAttempts, 2, "retried");
-  assert.equal(w.gateway.calls.filter((x) => x.op === "charge").length, 2, "one charge attempt per run, new key each");
-  w.setToday("2026-11-18");
-  const r3 = await w.svc.runRenewals("2026-11-18");
-  assert.equal(r3[0].suspended, true);
-  assert.equal(w.org().subscription.state, "suspended");
-  assert.equal(company(w).plan_status, "EXPIRED", "after the grace: expired, as the doc requires");
-  assert.equal(cronWouldExpire({ plan_status: "ACTIVE", plan_expiration_date: "2026-11-17" }, "2026-11-18"), true, "the live cron agrees on the same day");
-  assert.equal(w.gateway.calls.filter((x) => x.op === "charge").length, 2, "no charge after the grace");
-});
-
-test("hold: paying within the grace (Renew now / next run) makes the account active again", async () => {
-  const w = makeWorld();
-  w.gateway.declineOrg("org-acme");
-  w.setToday(RENEWAL);
-  await w.svc.runRenewals(RENEWAL);
-  w.gateway.declineOrg("org-acme", false);
-  w.setToday("2026-11-16");
-  const r = await w.svc.runRenewals("2026-11-16");
-  assert.equal(r[0].ok, true, r[0].message);
-  assert.deepEqual([w.org().subscription.state, w.org().subscription.renewal, company(w).plan_status, company(w).plan_expiration_date], ["active", "2026-12-14", "ACTIVE", "2026-12-14"]);
-});
-
-test("hold_grace_days is an editable per-org setting with default 3", async () => {
-  const { DEFAULT_SETTINGS } = require(path.join(LIB, "licensingService.js"));
-  assert.equal(DEFAULT_SETTINGS.holdGraceDays, 3);
-  const sql = fs.readFileSync(path.join(KIT, "migrations/001_licensing.sql"), "utf8");
-  assert.match(sql, /hold_grace_days\s+INT\s+NOT NULL DEFAULT 3/);
-});

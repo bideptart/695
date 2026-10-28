@@ -44,7 +44,9 @@ const statusChip = (p: TabProps) => {
   const st = p.s.org.state;
   if (p.s.subscription?.trial) return <Chip tone="acc">Free trial</Chip>;
   if (st === 'hold') return <Chip tone="warn">On hold</Chip>;
+  if (st === 'restricted') return <Chip tone="warn">Restricted</Chip>;
   if (st === 'suspended') return <Chip tone="bad">Suspended</Chip>;
+  if (st === 'closed') return <Chip tone="bad">Closed</Chip>;
   if (p.s.subscription?.cancelAtRenewal) return <Chip tone="warn">Ends {fmtDay(p.s.subscription.renewal)}</Chip>;
   return <Chip tone="ok">Active</Chip>;
 };

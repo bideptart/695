@@ -130,6 +130,9 @@ function buildRouters(deps = {}) {
   };
   admin.get("/organizations", saWrap((s, ctx, req) => s.organizations(ctx, { offset: req.query.offset, limit: req.query.limit })));
   admin.get("/organizations/:orgId", saWrap((s, ctx, req) => s.load(ctx, req.params.orgId)));
+  /* The one super-admin write (owner decision 28 Oct 2026): grace extension,
+     exempt (invoice-billed), undo of the last lifecycle move. */
+  admin.post("/organizations/:orgId/lifecycle", express.json({ limit: "10kb" }), saWrap((s, ctx, req) => s.lifecycleAdmin(ctx, req.params.orgId, { extendGraceDays: req.body && req.body.extendGraceDays, exempt: req.body && req.body.exempt, undo: !!(req.body && req.body.undo) })));
 
   return { router: r, adminRouter: admin, service: svc };
 }

@@ -151,7 +151,11 @@ function createSequelizeStore(options = {}) {
       if (!r) return null;
       return {
         upgradeCharge: r.upgrade_charge, pay: { renewal: r.pay_renewal, seat: r.pay_seat, plan_change: r.pay_plan_change, addon: r.pay_addon },
-        trialDays: Number(r.trial_days), taxRate: Number(r.tax_rate) || 0, holdGraceDays: Number(r.hold_grace_days) || 0,
+        trialDays: Number(r.trial_days), taxRate: Number(r.tax_rate) || 0, holdGraceDays: r.hold_grace_days === undefined || r.hold_grace_days === null ? undefined : Number(r.hold_grace_days),
+        suspendDay: r.suspend_day === undefined ? undefined : Number(r.suspend_day), closeDay: r.close_day === undefined ? undefined : Number(r.close_day),
+        releaseDay: r.release_day === undefined ? undefined : Number(r.release_day), finalNoticeDays: r.final_notice_days === undefined ? undefined : Number(r.final_notice_days),
+        trialNumbersDay: r.trial_numbers_day === undefined ? undefined : Number(r.trial_numbers_day), trialDataDay: r.trial_data_day === undefined ? undefined : Number(r.trial_data_day),
+        noticeDays: json(r.notice_days, undefined), pastDueNoticeDays: json(r.past_due_notice_days, undefined),
         autoTopUp: { on: !!r.auto_topup_on, belowCents: Number(r.auto_topup_below_cents) || 0, addCents: Number(r.auto_topup_add_cents) || 0 },
         topUpSteps: json(r.topup_steps, undefined),
       };
@@ -424,6 +428,77 @@ function createSequelizeStore(options = {}) {
 
     /* One billings row per paid licensing payment, so the existing Billing
        history and the back office see it. charge_token = licensing_payments.uuid. */
+    /* --- plan-expiry lifecycle (licensing_lifecycle*, licensing_notices) --- */
+    async getLifecycle(orgId) {
+      const [r] = await q("SELECT exempt, grace_extension_days FROM licensing_lifecycle WHERE company_uuid = :orgId", { orgId });
+      return r ? { exempt: Number(r.exempt) === 1, graceExtensionDays: Number(r.grace_extension_days) || 0 } : null;
+    },
+    async saveLifecycle(orgId, lc) {
+      await q(`INSERT INTO licensing_lifecycle (company_uuid, exempt, grace_extension_days, updated_by, updated_at) VALUES (:orgId, :ex, :g, :by, NOW())
+               ON DUPLICATE KEY UPDATE exempt = VALUES(exempt), grace_extension_days = VALUES(grace_extension_days), updated_by = VALUES(updated_by), updated_at = NOW()`,
+        { orgId, ex: lc.exempt ? 1 : 0, g: Number(lc.graceExtensionDays) || 0, by: lc.updatedBy || null }, "RAW");
+    },
+    async insertMove(orgId, m) {
+      const id = uuid();
+      await q("INSERT INTO licensing_lifecycle_moves (uuid, company_uuid, from_state, to_state, reason, actor, created_at) VALUES (:id, :orgId, :from, :to, :reason, :actor, :at)",
+        { id, orgId, from: m.from, to: m.to, reason: String(m.reason || "").slice(0, 255), actor: String(m.actor || "").slice(0, 120), at: dbTime(m.at) }, "RAW");
+      return Object.assign({ id, undoneAt: null }, m);
+    },
+    async listMoves(orgId) {
+      const rows = await q("SELECT * FROM licensing_lifecycle_moves WHERE company_uuid = :orgId ORDER BY id DESC LIMIT 200", { orgId });
+      return rows.map((r) => ({ id: r.uuid, at: iso(r.created_at), from: r.from_state, to: r.to_state, reason: r.reason, actor: r.actor, undoneAt: iso(r.undone_at) }));
+    },
+    async markMoveUndone(orgId, id, at) { await q("UPDATE licensing_lifecycle_moves SET undone_at = :at WHERE uuid = :id AND company_uuid = :orgId", { orgId, id, at: dbTime(at) }, "RAW"); },
+    async insertTouch(orgId, t) {
+      const id = uuid();
+      await q(`INSERT INTO licensing_lifecycle_touches (uuid, company_uuid, kind, ref_uuid, action, prev_value, reason, restorable, created_at)
+               VALUES (:id, :orgId, :kind, :ref, :action, :prev, :reason, :rest, :at)`,
+        { id, orgId, kind: t.kind, ref: t.ref, action: t.action, prev: t.prev || null, reason: String(t.reason || "").slice(0, 255), rest: t.restorable ? 1 : 0, at: dbTime(t.at) }, "RAW");
+      return Object.assign({ id, restoredAt: null }, t);
+    },
+    async listTouches(orgId) {
+      const rows = await q("SELECT * FROM licensing_lifecycle_touches WHERE company_uuid = :orgId ORDER BY id", { orgId });
+      return rows.map((r) => ({ id: r.uuid, kind: r.kind, ref: r.ref_uuid, action: r.action, prev: r.prev_value, reason: r.reason, restorable: Number(r.restorable) === 1, at: iso(r.created_at), restoredAt: iso(r.restored_at) }));
+    },
+    async markTouchRestored(orgId, id, at) { await q("UPDATE licensing_lifecycle_touches SET restored_at = :at WHERE uuid = :id AND company_uuid = :orgId", { orgId, id, at: dbTime(at) }, "RAW"); },
+    async recordNotice(orgId, n) {
+      await q("INSERT IGNORE INTO licensing_notices (company_uuid, kind, for_date, created_at) VALUES (:orgId, :kind, :d, NOW())", { orgId, kind: n.kind, d: n.forDate }, "RAW");
+    },
+    async listNotices(orgId) {
+      const rows = await q("SELECT kind, DATE_FORMAT(for_date, '%Y-%m-%d') d FROM licensing_notices WHERE company_uuid = :orgId ORDER BY id", { orgId });
+      return rows.map((r) => ({ kind: r.kind, forDate: r.d }));
+    },
+    async listCompanyNumbers(orgId) {
+      const rows = await q("SELECT uuid, did_number FROM did_numbers WHERE company_uuid = :orgId AND deleted_at IS NULL", { orgId });
+      return rows.map((r) => ({ id: r.uuid, number: r.did_number }));
+    },
+    /* Day-90 release: the same call the old releaseInactiveDID makes (soft
+       delete + routing cleared; the nightly purge gives it back to the carrier
+       under the numbers rules - never resold). Only reached when
+       LICENSING_RELEASE_NUMBERS=on. */
+    async releaseNumber(orgId, d) {
+      const [c] = await q("SELECT db_name FROM companies WHERE uuid = :orgId", { orgId });
+      const CommonHelper = require("../CommonHelper").default;
+      await CommonHelper.releaseDidForwarding(c && c.db_name, d.number, { uuid: d.id, company_uuid: orgId });
+    },
+    async setUserStatus(orgId, personId, status) {
+      await q("UPDATE users SET status = :status, updated_at = NOW() WHERE uuid = :personId AND company_uuid = :orgId", { orgId, personId, status }, "RAW");
+    },
+    /* The payment RECORD of a renewal (not a state flag): a paid licensing
+       payment under that renewal's own idempotency key. */
+    async renewalPaid(orgId, due) {
+      const [r] = await q(`SELECT uuid, created_at FROM licensing_payments WHERE company_uuid = :orgId AND status = 'paid'
+                           AND idempotency_key LIKE :k ORDER BY id DESC LIMIT 1`, { orgId, k: `renewal:${orgId}:${due}:%` });
+      return r ? { id: r.uuid, forDate: due, at: iso(r.created_at) } : null;
+    },
+    async paymentPending(orgId) {
+      const [r] = await q("SELECT COUNT(*) n FROM licensing_payments WHERE company_uuid = :orgId AND status = 'pending'", { orgId });
+      return Number(r.n) > 0;
+    },
+    /* 695 keeps no port-out record. Until one exists this answers false and
+       the release stays behind LICENSING_RELEASE_NUMBERS (off). */
+    async portOutInProgress() { return false; },
+
     async mirrorBilling(orgId, p) {
       const type = { seat: "License Purchase", plan_change: "Plan Payment", renewal: "Plan Renew", addon: "Add-on Purchase", topup: "Account Refill" }[p.kind] || "Plan Payment";
       const mode = p.method === "card" ? "Credit Card" : "Wallet";

@@ -25,6 +25,7 @@
      - Super Admin is view only. */
 
 const R = require("./rules");
+const LC = require("./lifecycle");
 
 const ROLES = ["owner", "location_admin", "group_admin", "agent", "super_admin"];
 const PERSON_ROLES = ["owner", "location_admin", "group_admin", "agent"];
@@ -39,41 +40,17 @@ const DEFAULT_SETTINGS = Object.freeze({
   taxRate: 0,
   autoTopUp: { on: false, belowCents: 0, addCents: 10000 },
   topUpSteps: [5000, 10000, 25000],
-  /* Owner decision (28 Oct 2026): a declined renewal puts the account on HOLD
-     for 3 days - companies stays ACTIVE (expiry = renewal + 3) so nobody is
-     signed out, the renewal is retried on every renewal-job run, and the owner
-     can pay with Renew now. After the grace, unpaid -> suspended, companies
-     EXPIRED (the live cron would expire it on that day anyway). 0 = sign out
-     at once. Editable per org: licensing_settings.hold_grace_days. */
-  holdGraceDays: 3,
+  /* Plan-expiry lifecycle (owner decision 28 Oct 2026, lib/lifecycle.js):
+     hold_grace_days is the PAST-DUE grace = the day the company is restricted
+     (default 7); suspend 30, close 60, release 90; trial numbers 14, trial
+     data 30; notices -7/-3/-1 and past-due days 0/3/7. All per company. */
+  ...LC.DEFAULT_LIFECYCLE,
 });
 
-/** What companies must say for a subscription, so the live code that still
-    reads companies (CronController.checkPlanExpiry / planInactive /
-    releaseInactiveDID, AuthMiddleware, the dialplan's concurrent-call cap)
-    sees the same thing as Licensing. Written in the SAME transaction as every
-    subscription change.
-      active     ACTIVE,  expiry = renewal day,              is_trial N
-      trial      ACTIVE,  expiry = trial end (= renewal),     is_trial Y
-      hold       grace > 0: ACTIVE, expiry = renewal + grace;
-                 grace = 0: EXPIRED, expiry = renewal (live meaning of unpaid)
-      suspended  EXPIRED, expiry = the day it ended (cancelled; renewable)
-    plan_status INACTIVE (switched off by a super admin) is never overwritten
-    (the store keeps it). licenses = bought seats that are not revoked. */
+/** What companies must say for a subscription: lib/lifecycle.js companyFields
+    (written in the same transaction as every change; INACTIVE kept by the store). */
 function deriveCompany(sub, seats, settings) {
-  if (!sub) return null;
-  const grace = Math.max(0, Number((settings && settings.holdGraceDays) || 0));
-  const out = {
-    plan_uuid: sub.mainPlanUuid, plan_duration: sub.cycle === "YEARLY" ? 12 : 1,
-    licenses: seats.filter((x) => x.status !== "revoked").length,
-    plan_expiration_date: sub.renewal, plan_status: "ACTIVE", is_trial: "N",
-  };
-  if (sub.state === "trial") { out.is_trial = "Y"; out.plan_expiration_date = sub.trialEnd || sub.renewal; }
-  else if (sub.state === "hold") {
-    if (grace > 0) out.plan_expiration_date = R.formatDay(R.parseDay(sub.renewal) + grace * 86400000);
-    else out.plan_status = "EXPIRED";
-  } else if (sub.state === "suspended") out.plan_status = "EXPIRED";
-  return out;
+  return LC.companyFields(sub, seats, settings);
 }
 
 /** users.role (system role, see helpers/roleGuard) -> licensing role. */
@@ -100,7 +77,7 @@ function createLicensingService(deps) {
   const gateway = deps.gateway;
   const clock = deps.clock || (() => new Date().toISOString().slice(0, 10));
   const now = deps.now || (() => new Date().toISOString());
-  const notifier = deps.notifier || { inviteSent: async () => {} };
+  const notifier = Object.assign({ inviteSent: async () => {}, lifecycleNotice: async () => {} }, deps.notifier || {});
   /* Tax. On the simulated gateway: settings.taxRate. On a real gateway: the
      same Stripe Tax calculation today's renewals use (lib/tax.stripe.js,
      company address); settings.taxRate is then ignored. A tax that cannot be
@@ -120,9 +97,10 @@ function createLicensingService(deps) {
     settings.pay = Object.assign({}, R.DEFAULT_PAY_POLICY, (rawSettings && rawSettings.pay) || {});
     settings.autoTopUp = Object.assign({}, DEFAULT_SETTINGS.autoTopUp, (rawSettings && rawSettings.autoTopUp) || {});
     if (!Array.isArray(settings.topUpSteps)) settings.topUpSteps = DEFAULT_SETTINGS.topUpSteps.slice();
-    ["upgradeCharge", "trialDays", "taxRate", "holdGraceDays"].forEach((k) => { if (settings[k] === undefined || settings[k] === null) settings[k] = DEFAULT_SETTINGS[k]; });
+    ["upgradeCharge", "trialDays", "taxRate", "holdGraceDays", "suspendDay", "closeDay", "releaseDay", "finalNoticeDays", "trialNumbersDay", "trialDataDay", "noticeDays", "pastDueNoticeDays"].forEach((k) => { if (settings[k] === undefined || settings[k] === null) settings[k] = DEFAULT_SETTINGS[k]; });
     const planBy = new Map(plans.map((p) => [p.uuid, p]));
-    return { org, sub, settings, plans, planBy, catalogue, overrides, people, locations, groups, seats, scheduled, held, assignments, wallet, cards };
+    const lifecycle = (await store.getLifecycle(orgId)) || { exempt: false, graceExtensionDays: 0 };
+    return { lifecycle, org, sub, settings, plans, planBy, catalogue, overrides, people, locations, groups, seats, scheduled, held, assignments, wallet, cards };
   }
 
   const policyOf = (st) => ({ upgradeCharge: st.settings.upgradeCharge, pay: st.settings.pay, taxRate: Number(st.settings.taxRate) || 0, trialDays: st.settings.trialDays });
@@ -189,7 +167,7 @@ function createLicensingService(deps) {
       me: { personId: ctx.personId, role: ctx.role },
       org: {
         id: st.org.id, code: st.org.code, name: st.org.name, ownerPersonId: st.org.ownerPersonId,
-        state: sub ? sub.state : "active", subscribed: !!sub && sub.state !== "suspended",
+        state: LC.accountStateOf(sub ? sub.state : "active"), subscribed: !!sub && !["suspended", "closed", "released", "cancelled"].includes(sub.state),
         taxRate: Number(st.settings.taxRate) || 0, createdAt: st.org.createdAt,
       },
       subscription: sub ? {
@@ -225,7 +203,28 @@ function createLicensingService(deps) {
       wallet: { balanceCents: st.wallet, autoTopUp: Object.assign({}, st.settings.autoTopUp), topUpSteps: st.settings.topUpSteps.slice() },
       cards: st.cards.map((c) => ({ id: c.id, brand: c.brand, last4: c.last4, expires: c.expires, primary: !!c.primary })),
       orders: [], payments: [], invoices: [], walletEntries: [], activity: [], salesRequests: [],
+      lifecycle: lifecycleView(st),
       showPrices: true,
+    };
+  }
+
+  /** The lifecycle as the screens and the super admin read it. */
+  function lifecycleView(st) {
+    const sub = st.sub;
+    if (!sub) return null;
+    const L = LC.lifecycleSettings(st.settings);
+    const a = LC.anchorOf(sub, st.lifecycle.graceExtensionDays);
+    const day = R.daysBetween(a.effectiveDue, clock());
+    const steps = a.trial
+      ? [["trial_ended", 0], ["trial_numbers_pool", L.trialNumbersDay], ["trial_data_marked", L.trialDataDay]]
+      : [["hold", 0], ["restricted", L.holdGraceDays], ["suspended", L.suspendDay], ["closed", L.closeDay], ["released", L.releaseDay]];
+    const next = LC.UNPAID.includes(sub.state) || sub.state === "trial_ended" || day >= 0 ? steps.find(([, d]) => d > day) : null;
+    return {
+      state: sub.state, dueDate: a.due, day: LC.UNPAID.includes(sub.state) || sub.state === "trial_ended" ? day : null,
+      next: next ? { state: next[0], on: LC.plusDays(a.effectiveDue, next[1]) } : null,
+      exempt: !!st.lifecycle.exempt, graceExtensionDays: Number(st.lifecycle.graceExtensionDays) || 0,
+      exportOffered: ["closed", "released"].includes(sub.state),
+      settings: { noticeDays: L.noticeDays, pastDueGraceDays: L.holdGraceDays, suspendDay: L.suspendDay, closeDay: L.closeDay, releaseDay: L.releaseDay, trialNumbersDay: L.trialNumbersDay, trialDataDay: L.trialDataDay },
     };
   }
 
@@ -297,6 +296,7 @@ function createLicensingService(deps) {
       orders: ctx.role === "location_admin" ? snap.orders.map((o) => Object.assign({}, o, { amountCents: null })) : [],
       activity: ctx.role === "location_admin" ? snap.activity.filter((a) => !locs || (a._locationId && locs.has(a._locationId))).map(strip) : [],
       salesRequests: ctx.role === "location_admin" ? snap.salesRequests.filter((s) => s._by === ctx.personId).map(strip) : [],
+      lifecycle: snap.lifecycle ? { state: snap.lifecycle.state, dueDate: null, day: null, next: null, exempt: false, graceExtensionDays: 0, exportOffered: false, settings: null } : null,
       showPrices: false,
     });
     return out;
@@ -397,7 +397,8 @@ function createLicensingService(deps) {
   /* ------------------------------------------------------ action frame */
 
   const HOLD_BLOCKED = new Set(["invite", "buySeats", "changePersonPlan", "changeOwnPlan", "buyAddon", "signUp"]);
-  const SUSPEND_ALLOWED = new Set(["topUp", "setAutoTopUp", "setPaySettings", "cancelSubscription"]);
+  const SUSPEND_ALLOWED = new Set(["topUp", "setAutoTopUp", "setPaySettings", "cancelSubscription", "simulateRenewal"]);
+  const RESTRICT_BLOCKED = new Set(["acceptInvite", "assignSeat", "reassignSeat", "setPersonRole", "createLocation"]);
 
   /** Runs one write: role check, state check, idempotency, org lock, records,
       then answers with the caller's fresh snapshot. */
@@ -421,8 +422,11 @@ function createLicensingService(deps) {
       const st = await loadState(orgId, ctx.auth);
       if (!st) { result = fail("invalid", "No such organization."); return; }
       const state = st.sub ? st.sub.state : null;
-      if (state === "suspended" && !SUSPEND_ALLOWED.has(name)) { result = fail("blocked", "The account is suspended."); return; }
-      if (state === "hold" && HOLD_BLOCKED.has(name)) { result = fail("blocked", "The account is on hold until the renewal is paid. Top up or update the card, then retry the renewal."); return; }
+      if ((state === "closed" || state === "released") && name !== "cancelSubscription") { result = fail("blocked", "The account is closed. Contact support to reopen it or to export your data."); return; }
+      if ((state === "suspended" || state === "cancelled") && !SUSPEND_ALLOWED.has(name)) { result = fail("blocked", "The account is suspended. Pay the renewal (Renew now) to restore everything."); return; }
+      if (state === "restricted" && (HOLD_BLOCKED.has(name) || RESTRICT_BLOCKED.has(name))) { result = fail("blocked", "The account is restricted until the renewal is paid: new users, purchases and plan changes are blocked. Renew now restores everything."); return; }
+      if (state === "trial_ended" && HOLD_BLOCKED.has(name)) { result = fail("blocked", "The free trial has ended. Buy the plan (Renew now) to continue."); return; }
+      if (state === "hold" && HOLD_BLOCKED.has(name)) { result = fail("blocked", "The renewal is past due. Pay it (Renew now) first; everything keeps working meanwhile."); return; }
       try {
         result = await fn(st);
       } catch (e) {
@@ -439,8 +443,11 @@ function createLicensingService(deps) {
   /** Re-reads the subscription and seats and writes companies to match
       (deriveCompany). Inside the org lock = the same DB transaction. */
   async function syncCompany(orgId) {
-    const [sub, seats, settings] = await Promise.all([store.getSubscription(orgId), store.listSeats(orgId), store.getSettings(orgId)]);
-    const f = deriveCompany(sub, seats, Object.assign({}, DEFAULT_SETTINGS, settings || {}));
+    const [sub, seats, settings, lc] = await Promise.all([store.getSubscription(orgId), store.listSeats(orgId), store.getSettings(orgId), store.getLifecycle(orgId)]);
+    if (sub) sub.graceExtensionDays = (lc && lc.graceExtensionDays) || 0;
+    const merged = Object.assign({}, DEFAULT_SETTINGS);
+    Object.keys(settings || {}).forEach((k) => { if (settings[k] !== undefined && settings[k] !== null) merged[k] = settings[k]; });
+    const f = deriveCompany(sub, seats, merged);
     if (f) await store.syncCompany(orgId, f);
   }
 
@@ -590,24 +597,19 @@ function createLicensingService(deps) {
       settings.pay.renewal. A failed payment puts the account on hold; the next
       run tries again with a new attempt key. Safe to run twice: once paid, the
       renewal date has moved and nothing is due. */
-  async function renewOrg(ctx, st, asOf) {
+  async function renewOrg(ctx, st, asOf, manual = false) {
     const orgId = st.org.id;
     const sub = st.sub;
-    if (!sub || sub.state === "suspended") return { ok: true, skipped: "no live subscription", message: "Nothing to renew." };
-    if (sub.state === "hold") {
-      const grace = Math.max(0, Number(st.settings.holdGraceDays) || 0);
-      const lastDay = R.formatDay(R.parseDay(sub.renewal) + grace * 86400000);
-      if (R.parseDay(asOf) > R.parseDay(lastDay)) {
-        sub.state = "suspended";
-        await store.saveSubscription(orgId, sub);
-        await activity(ctx, orgId, "Account suspended", `The renewal of ${sub.renewal} was not paid within the ${grace}-day grace (last day ${lastDay}).`, "failed");
-        return { ok: true, suspended: true, message: `The renewal of ${sub.renewal} was not paid by ${lastDay}. The account is suspended.` };
-      }
-    }
+    if (!sub || sub.state === "cancelled") return { ok: true, skipped: "no live subscription", message: "Nothing to renew." };
+    if (sub.state === "closed" || sub.state === "released") return { ok: true, skipped: "closed", message: "The account is closed. Contact support." };
+    /* Automatic retries only while PAST DUE (hold) or at a trial end; from
+       restricted on, only the owner's Renew now pays. Exempt (invoice-billed)
+       companies are never charged by the job. */
+    if (!manual && (st.lifecycle.exempt || ["restricted", "suspended", "trial_ended"].includes(sub.state))) return { ok: true, skipped: "manual only", message: "Waiting for Renew now." };
     const billDay = sub.renewal;
     if (R.parseDay(billDay) > R.parseDay(asOf)) return { ok: true, skipped: "not due", message: `Nothing is due before ${billDay}.` };
     if (sub.cancelAtRenewal) {
-      sub.state = "suspended";
+      sub.state = "cancelled";
       await store.saveSubscription(orgId, sub);
       await activity(ctx, orgId, "Subscription ended", `Cancelled at the renewal of ${billDay}, as requested.`);
       return { ok: true, message: `The subscription ended on ${billDay}.` };
@@ -655,16 +657,23 @@ function createLicensingService(deps) {
     const pay = await collect(ctx, st, "renewal", bill.totalCents, key, note);
     const inv = await store.insertInvoice(orgId, { at: now(), period: `${billDay} to ${next}`, lines: bill.lines.map((l) => ({ label: l.label, qty: l.qty, unitCents: l.unitCents, amountCents: l.amountCents })), subtotalCents: bill.subtotalCents, taxCents: bill.taxCents, totalCents: bill.totalCents, status: pay.ok ? "paid" : "failed" });
     if (!pay.ok) {
-      sub.state = "hold";
+      const from = sub.state;
+      /* A trial that is not paid ends (calling stops, "buy a plan"); a paid
+         subscription becomes PAST DUE. Later states stay where they are. */
+      if (from === "trial") sub.state = "trial_ended";
+      else if (from === "active") sub.state = "hold";
       sub.renewalAttempts = attempt;
       await store.saveSubscription(orgId, sub);
-      const grace = Math.max(0, Number(st.settings.holdGraceDays) || 0);
-      const until = R.formatDay(R.parseDay(billDay) + grace * 86400000);
-      await activity(ctx, orgId, "Renewal failed", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message} The account is on hold${grace ? ` until ${until}; retried on every renewal run` : ""}.`, "failed");
-      return { ok: true, held: true, appliedChanges: applied, bill, message: `The renewal of ${fmt(bill.totalCents)} was not paid (${pay.message}). The account is on hold${grace ? ` until ${until}` : ""}.` };
+      if (from !== sub.state) await store.insertMove(orgId, { at: now(), from, to: sub.state, reason: `renewal of ${billDay} not paid: ${pay.message}`, actor: ctx.actorName || "job" });
+      const L = LC.lifecycleSettings(st.settings);
+      const until = LC.plusDays(billDay, L.holdGraceDays);
+      const what = sub.state === "trial_ended" ? "The free trial has ended" : `The renewal is past due (everything keeps working until ${until})`;
+      await activity(ctx, orgId, "Renewal failed", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message} ${what}.`, "failed");
+      return { ok: true, held: true, appliedChanges: applied, bill, message: `The renewal of ${fmt(bill.totalCents)} was not paid (${pay.message}). ${what}.` };
     }
     if (pay.payment) await store.updatePayment(orgId, pay.payment.id, { invoiceId: inv.id });
     await store.insertOrder(orgId, { key, at: now(), kind: "renewal", summary: note, amountCents: bill.totalCents, status: "completed", by: ctx.personId || null });
+    const wasState = sub.state;
     sub.renewal = next;
     sub.state = "active";
     sub.trialEnd = null;
@@ -672,7 +681,92 @@ function createLicensingService(deps) {
     sub.lastRenewedOn = billDay;
     await store.saveSubscription(orgId, sub);
     await activity(ctx, orgId, "Renewed", `${note}: ${fmt(bill.totalCents)}${pay.payment ? ` (${pay.payment.method})` : ""}. ${applied} scheduled change(s) applied first.`);
+    if (wasState !== "active" && wasState !== "trial") await restoreAll(ctx, st, wasState, `renewal of ${billDay} paid`);
     return { ok: true, appliedChanges: applied, bill, message: `Renewed: ${fmt(bill.totalCents)} paid. ${applied} scheduled change${applied === 1 ? "" : "s"} applied first. Next renewal ${next}.` };
+  }
+
+  /** Paying before closed restores everything a lifecycle job did, in one
+      step: every OPEN touch (users a job deactivated, numbers it quarantined)
+      is put back to the value recorded before it, and only those. */
+  async function restoreAll(ctx, st, from, reason) {
+    const orgId = st.org.id;
+    const touches = (await store.listTouches(orgId)).filter((t) => !t.restoredAt && t.restorable);
+    let users = 0;
+    let numbers = 0;
+    for (const t of touches) {
+      if (t.kind === "user") { await store.setUserStatus(orgId, t.ref, t.prev || "ACTIVE"); users++; }
+      if (t.kind === "number") numbers++;
+      await store.markTouchRestored(orgId, t.id, now());
+    }
+    await store.insertMove(orgId, { at: now(), from, to: "active", reason: `${reason}: restored ${users} user(s), ${numbers} number(s)`, actor: ctx.actorName || "job" });
+    await activity(ctx, orgId, "Account restored", `${reason}. ${from} to active; ${users} user(s) reactivated, ${numbers} number(s) out of quarantine.`);
+    return { users, numbers };
+  }
+
+  /** One company, one lifecycle step for `asOf`. Re-reads the payment record
+      before any move. */
+  async function stepLifecycle(ctx, st, asOf, opts) {
+    const orgId = st.org.id;
+    const sub = st.sub;
+    if (!sub) return null;
+    /* The payment record, not a flag: a paid renewal for the due date restores. */
+    if ((LC.UNPAID.includes(sub.state) && sub.state !== "released") || sub.state === "trial_ended") {
+      const paid = await store.renewalPaid(orgId, sub.state === "trial_ended" ? sub.trialEnd || sub.renewal : sub.renewal);
+      if (paid && sub.state !== "closed") {
+        const from = sub.state;
+        sub.state = "active";
+        sub.renewal = R.nextRenewal(sub.renewal, sub.cycle);
+        sub.trialEnd = null;
+        await store.saveSubscription(orgId, sub);
+        await restoreAll(ctx, st, from, `payment ${paid.id} found for ${paid.forDate}`);
+        return { orgId, from, to: "active", reason: "paid" };
+      }
+    }
+    const notices = await store.listNotices(orgId);
+    const finalNotice = notices.find((n) => n.kind === "final_release_notice");
+    const input = {
+      sub, settings: st.settings, today: asOf, exempt: !!st.lifecycle.exempt, graceExtensionDays: st.lifecycle.graceExtensionDays,
+      finalNoticeOn: finalNotice ? finalNotice.forDate : null,
+      paymentPending: await store.paymentPending(orgId), portOutInProgress: await store.portOutInProgress(orgId),
+    };
+    let t = LC.targetState(input);
+    if (t.state === "released" && !opts.releaseNumbers) t = Object.assign({}, t, { state: "closed", blockers: (t.blockers || []).concat("number release is switched off (LICENSING_RELEASE_NUMBERS)") });
+    const result = { orgId, from: sub.state, to: t.state, day: t.day, reason: t.reason, blockers: t.blockers || [], notices: [] };
+    for (const n of LC.noticesDue(Object.assign({}, input, { state: t.state || sub.state }))) {
+      if (notices.some((x) => x.kind === n.kind && x.forDate === n.forDate)) continue;
+      await store.recordNotice(orgId, n);
+      await notifier.lifecycleNotice(st.org, n, sub).catch(() => {});
+      result.notices.push(n.kind);
+    }
+    /* trial marks: recorded only (numbers back to the pool and data deletion
+       are NOT done here) */
+    for (const m of t.marks || []) {
+      const have = (await store.listTouches(orgId)).some((x) => x.action === m);
+      if (have) continue;
+      await store.insertTouch(orgId, { kind: "company", ref: orgId, action: m, prev: null, reason: `${m} on day ${t.day}`, at: now(), restorable: false });
+      await activity(ctx, orgId, "Trial lifecycle", `${m} (marked only; nothing deleted or released)`);
+    }
+    if (!t.state || t.state === sub.state) return result.notices.length || (t.marks || []).length || result.blockers.length ? result : null;
+    /* Re-check right before moving. */
+    const paidNow = await store.renewalPaid(orgId, sub.renewal);
+    if (paidNow && LC.UNPAID.includes(sub.state)) return null;
+    const from = sub.state;
+    if (t.state === "closed") {
+      for (const d of await store.listCompanyNumbers(orgId)) {
+        await store.insertTouch(orgId, { kind: "number", ref: d.id, action: "quarantined", prev: null, reason: `closed on day ${t.day}`, at: now(), restorable: true });
+      }
+    }
+    if (t.state === "released") {
+      for (const d of await store.listCompanyNumbers(orgId)) {
+        await store.releaseNumber(orgId, d);
+        await store.insertTouch(orgId, { kind: "number", ref: d.id, action: "released", prev: null, reason: `released on day ${t.day} (never resold)`, at: now(), restorable: false });
+      }
+    }
+    sub.state = t.state;
+    await store.saveSubscription(orgId, sub);
+    await store.insertMove(orgId, { at: now(), from, to: t.state, reason: t.reason, actor: ctx.actorName || "Lifecycle job" });
+    await activity(ctx, orgId, "Lifecycle", `${from} to ${t.state}: ${t.reason}.`, t.state === "active" ? "done" : "failed");
+    return result;
   }
 
   const systemCtx = (orgId) => ({ orgId, personId: null, role: "owner", actorName: "Renewal job" });
@@ -1032,7 +1126,7 @@ function createLicensingService(deps) {
          Real gateway: "Renew now" - pays a renewal that is DUE (today or earlier,
          e.g. retrying after a hold); never early. */
       if (!gateway.simulated && R.parseDay(st.sub.renewal) > R.parseDay(clock())) return fail("blocked", `Nothing is due before ${st.sub.renewal}. Real renewals are never taken early.`);
-      const r = await renewOrg(ctx, st, gateway.simulated ? st.sub.renewal : clock());
+      const r = await renewOrg(ctx, st, gateway.simulated ? st.sub.renewal : clock(), true);
       return { ok: true, message: r.message };
     }),
 
@@ -1045,7 +1139,7 @@ function createLicensingService(deps) {
     }),
 
     signUp: (ctx, i) => act(ctx, "signUp", { roles: OWNER, key: i && i.idempotencyKey }, async (st) => {
-      if (st.sub && st.sub.state !== "suspended") return fail("conflict", "This organization already has a subscription.");
+      if (st.sub && st.sub.state !== "cancelled") return fail("conflict", st.sub.state === "trial_ended" ? "The free trial has ended. Use Renew now to buy the plan." : "This organization already has a subscription.");
       const plan = st.planBy.get(i.planUuid);
       if (!plan) return fail("invalid", "Choose a plan.");
       if (R.isSalesLed(plan)) return fail("blocked", `${planName(plan)} is sold through sales. Talk to sales.`);
@@ -1160,6 +1254,81 @@ function createLicensingService(deps) {
         }
       }
       return results;
+    },
+
+    /** The daily lifecycle job: moves each licensing company between states,
+        sends the notices, logs every move. Run AFTER runRenewals. */
+    async runLifecycle(asOf = clock(), opts = {}) {
+      const releaseNumbers = opts.releaseNumbers !== undefined ? !!opts.releaseNumbers : String(process.env.LICENSING_RELEASE_NUMBERS || "").toLowerCase() === "on";
+      const out = [];
+      for (const orgId of await store.listOrgIds()) {
+        try {
+          await store.withOrgLock(orgId, async () => {
+            const st = await loadState(orgId, null);
+            if (!st || !st.sub) return;
+            const r = await stepLifecycle(Object.assign(systemCtx(orgId), { actorName: "Lifecycle job" }), st, asOf, { releaseNumbers });
+            await syncCompany(orgId);
+            if (r) out.push(r);
+          });
+        } catch (e) {
+          out.push({ orgId, ok: false, message: e && e.message });
+        }
+      }
+      return out;
+    },
+
+    /** What runLifecycle would do today, changing nothing (expiry report). */
+    async previewLifecycle(asOf = clock()) {
+      const out = [];
+      for (const orgId of await store.listOrgIds()) {
+        const st = await loadState(orgId, null);
+        if (!st || !st.sub) continue;
+        const notices = await store.listNotices(orgId);
+        const f = notices.find((n) => n.kind === "final_release_notice");
+        const t = LC.targetState({ sub: st.sub, settings: st.settings, today: asOf, exempt: !!st.lifecycle.exempt, graceExtensionDays: st.lifecycle.graceExtensionDays, finalNoticeOn: f ? f.forDate : null, paymentPending: await store.paymentPending(orgId), portOutInProgress: await store.portOutInProgress(orgId) });
+        const paid = await store.renewalPaid(orgId, st.sub.renewal);
+        out.push({ orgId, from: st.sub.state, to: paid && LC.UNPAID.includes(st.sub.state) ? "active (paid)" : t.state, day: t.day, blockers: t.blockers || [], exempt: !!st.lifecycle.exempt });
+      }
+      return out;
+    },
+
+    /** Super admin (owner decision 28 Oct 2026 - the one write a super admin
+        has): grace extension, exempt flag, undo of the last lifecycle move. */
+    async lifecycleAdmin(ctx, orgId, i = {}) {
+      if (ctx.role !== "super_admin") return fail("blocked", "Super Admin only.");
+      let message = "";
+      await store.withOrgLock(orgId, async () => {
+        const st = await loadState(orgId, null);
+        if (!st || !st.sub) { message = "No subscription."; return; }
+        const lc = Object.assign({}, st.lifecycle);
+        if (i.extendGraceDays !== undefined) {
+          const n = Number(i.extendGraceDays);
+          if (!Number.isInteger(n) || n < 0 || n > 365) { message = "invalid"; return; }
+          lc.graceExtensionDays = n;
+        }
+        if (i.exempt !== undefined) lc.exempt = !!i.exempt;
+        await store.saveLifecycle(orgId, Object.assign(lc, { updatedBy: ctx.personId }));
+        const sa = Object.assign({}, ctx, { orgId, actorName: ctx.actorName || "Super Admin" });
+        if (i.extendGraceDays !== undefined || i.exempt !== undefined) await activity(sa, orgId, "Lifecycle settings", `grace extension ${lc.graceExtensionDays} day(s); exempt ${lc.exempt ? "yes" : "no"}.`);
+        if (i.undo) {
+          const last = (await store.listMoves(orgId)).find((m) => !m.undoneAt);
+          if (!last) { message = "Nothing to undo."; return; }
+          const restorable = (await store.listTouches(orgId)).filter((t) => !t.restoredAt && t.restorable && t.at >= last.at);
+          for (const t of restorable) {
+            if (t.kind === "user") await store.setUserStatus(orgId, t.ref, t.prev || "ACTIVE");
+            await store.markTouchRestored(orgId, t.id, now());
+          }
+          st.sub.state = last.from;
+          await store.saveSubscription(orgId, st.sub);
+          await store.markMoveUndone(orgId, last.id, now());
+          await activity(sa, orgId, "Lifecycle move undone", `${last.to} back to ${last.from}.`);
+        }
+        await syncCompany(orgId);
+        message = "Saved.";
+      });
+      if (message === "invalid") return fail("invalid", "Grace extension must be 0-365 days.");
+      if (message !== "Saved.") return fail("invalid", message);
+      return { ok: true, message, snapshot: await snapshotFor(ctx, orgId) };
     },
   };
   return api;

@@ -24,7 +24,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
 D="$LIVE/dist"
 FOUND=0
-for f in app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do
+for f in app.js controllers/CronController.js middlewares/AuthMiddleware.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do
   if [ -f "$D/$f.bak-licensing-$STAMP" ]; then echo "   restore $f from $f.bak-licensing-$STAMP"; FOUND=1; else echo "   (no backup for $f with stamp $STAMP - not changed in that window)"; fi
 done
 for h in "$D"/helpers/licensing/*.js; do
@@ -35,13 +35,13 @@ done
 [ $FOUND = 1 ] || { echo "STOPPING: no *.bak-licensing-$STAMP files under $D. Check the stamp." >&2; exit 1; }
 if [ $APPLY = 0 ]; then echo; echo "DRY RUN - nothing changed. Add --apply to do it."; exit 0; fi
 
-for f in app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js; do [ -f "$D/$f.bak-licensing-$STAMP" ] && cp -a "$D/$f.bak-licensing-$STAMP" "$D/$f"; done
+for f in app.js controllers/CronController.js middlewares/AuthMiddleware.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js; do [ -f "$D/$f.bak-licensing-$STAMP" ] && cp -a "$D/$f.bak-licensing-$STAMP" "$D/$f"; done
 for f in controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do [ -f "$D/$f.bak-licensing-$STAMP" ] && cp -a "$D/$f.bak-licensing-$STAMP" "$D/$f"; done
 for h in "$D"/helpers/licensing/*.js; do
   [ -e "$h" ] || continue
   if [ -f "$h.bak-licensing-$STAMP" ]; then cp -a "$h.bak-licensing-$STAMP" "$h"; else rm -f "$h"; fi
 done
-for f in app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do node --check "$D/$f" || { echo "STOPPING: $f does not parse after restore - do not restart; inspect by hand." >&2; exit 1; }; done
+for f in app.js controllers/CronController.js middlewares/AuthMiddleware.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do node --check "$D/$f" || { echo "STOPPING: $f does not parse after restore - do not restart; inspect by hand." >&2; exit 1; }; done
 if [ $DROP = 1 ]; then
   envv() { { grep -E "^$1=" "$LIVE/.env" || true; } | tail -1 | cut -d= -f2- | tr -d '\r"'"'"; }
   CNF="$(mktemp)"; chmod 600 "$CNF"; trap 'rm -f "$CNF"' EXIT

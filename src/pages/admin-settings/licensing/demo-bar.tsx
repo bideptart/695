@@ -17,7 +17,9 @@ const STATES: { id: AccountState; label: string }[] = [
   { id: 'active', label: 'Active' },
   { id: 'trial', label: 'Trial' },
   { id: 'hold', label: 'On hold' },
+  { id: 'restricted', label: 'Restricted' },
   { id: 'suspended', label: 'Suspended' },
+  { id: 'closed', label: 'Closed' },
 ];
 
 const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: string }) => (

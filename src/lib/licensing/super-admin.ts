@@ -41,12 +41,14 @@ export const inRange = (iso: string, from: string | null): boolean => from === n
 
 /* ---------------------------------------------------------------- statuses */
 
-export type SubStatus = 'Active' | 'Trial' | 'On hold' | 'Suspended' | 'Cancelling' | 'No subscription';
-export const SUB_STATUSES: SubStatus[] = ['Active', 'Trial', 'On hold', 'Suspended', 'Cancelling', 'No subscription'];
+export type SubStatus = 'Active' | 'Trial' | 'On hold' | 'Restricted' | 'Suspended' | 'Closed' | 'Cancelling' | 'No subscription';
+export const SUB_STATUSES: SubStatus[] = ['Active', 'Trial', 'On hold', 'Restricted', 'Suspended', 'Closed', 'Cancelling', 'No subscription'];
 
 export const subStatus = (o: Org): SubStatus => {
   if (!o.org.subscribed || !o.subscription) return 'No subscription';
+  if (o.org.state === 'closed') return 'Closed';
   if (o.org.state === 'suspended') return 'Suspended';
+  if (o.org.state === 'restricted') return 'Restricted';
   if (o.org.state === 'hold') return 'On hold';
   if (o.org.state === 'trial' || o.subscription.trial) return 'Trial';
   if (o.subscription.cancelAtRenewal) return 'Cancelling';

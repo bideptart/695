@@ -10,7 +10,21 @@ import type { Cycle, PaySource, PricingPlan, UpgradeChargeMode } from './rules';
 export type { Cycle, PaySource, PricingPlan, UpgradeChargeMode };
 
 export type Role = 'owner' | 'location_admin' | 'group_admin' | 'agent' | 'super_admin';
-export type AccountState = 'active' | 'trial' | 'hold' | 'suspended';
+/* The plan-expiry lifecycle (docs/LICENSING-CONTRACT.md §5b): hold = past due
+   (everything works), restricted = day 7 (or a trial that ended), suspended =
+   day 30, closed = day 60 and after (numbers quarantined, then released). */
+export type AccountState = 'active' | 'trial' | 'hold' | 'restricted' | 'suspended' | 'closed';
+
+export interface LifecycleView {
+  state: string;
+  dueDate: string | null;
+  day: number | null;
+  next: { state: string; on: string } | null;
+  exempt: boolean;
+  graceExtensionDays: number;
+  exportOffered: boolean;
+  settings: { noticeDays: number[]; pastDueGraceDays: number; suspendDay: number; closeDay: number; releaseDay: number; trialNumbersDay: number; trialDataDay: number } | null;
+}
 export type SeatStatus = 'assigned' | 'invited' | 'unassigned' | 'revoked' | 'suspended';
 
 export interface Location {
@@ -218,6 +232,9 @@ export interface LicensingSnapshot {
   walletEntries: WalletEntry[];
   activity: ActivityEntry[];
   salesRequests: SalesRequest[];
+  /* Where the company is in the plan-expiry lifecycle (server; owner and super
+     admin see the dates, others only the state). Absent on the demo driver. */
+  lifecycle?: LifecycleView | null;
   /* Money is hidden for roles that may not see prices; the server omits it. */
   showPrices: boolean;
 }

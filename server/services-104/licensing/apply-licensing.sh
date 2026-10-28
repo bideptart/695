@@ -55,9 +55,9 @@ LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-PATCHED_FILES="app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js"
+PATCHED_FILES="app.js controllers/CronController.js middlewares/AuthMiddleware.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js"
 WALLET_FILES="controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js"
-HELPERS="rules gateway gateway.simulated licensingService store.sequelize licensingRoutes renewalJob backfill billingGuard tax.stripe"
+HELPERS="rules gateway gateway.simulated licensingService store.sequelize licensingRoutes renewalJob backfill billingGuard tax.stripe lifecycle safeExpiry expiryReport"
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
@@ -75,6 +75,10 @@ ROLL BACK (rollback.sh <STAMP> --apply) if ANY of these is seen in the change wi
   * any wallet balance (companies.amount) moves without a matching wallet_entries / billings row, or a top-up
     is credited twice (one Stripe event id, two Account Refill rows)
   * a customer is charged by both an old billing route and Licensing (a 2xx from a guarded route for a licensing company)
+  * any user switched to INACTIVE or any number released by planInactive / releaseInactiveDID while SAFE_EXPIRY is on
+    (the out log must only say "SAFE_EXPIRY would ...")
+  * a licensing company moved by the lifecycle job without a matching licensing_lifecycle_moves row, or moved although
+    licensing_payments shows its renewal paid
 Not a roll-back trigger: 409 "Billing for this company is managed in Licensing." on an old billing route - that is the guard.
 TRIG
 }
@@ -87,7 +91,8 @@ smoke() {
   for r in "POST /api/company-license/list" "GET /api/licensing/snapshot" "POST /api/licensing/seats/buy" "POST /api/licensing/own-plan" \
            "POST /api/licensing/wallet/top-up" "POST /api/licensing/seats/x/status" "POST /api/licensing/people/x/role" "GET /api/admin/licensing/organizations" \
            "POST /api/payment/plan-renew" "POST /api/payment/charge" "POST /api/payment/upgrade-trial-plan" "POST /api/user/buy-license" \
-           "POST /api/user/revoke-license" "POST /api/user/add-member" "POST /api/company-addon/buy" "POST /api/company-addon/cancel"; do
+           "POST /api/user/revoke-license" "POST /api/user/add-member" "POST /api/company-addon/buy" "POST /api/company-addon/cancel" \
+           "POST /api/admin/licensing/organizations/x/lifecycle"; do
     a=$(code ${r% *} ${r#* }); printf '     %-48s %s\n' "$r" "$a"; [ "$a" = "401" ] || BAD=1
   done
   echo "   pm2:"
@@ -97,6 +102,11 @@ for p in json.load(sys.stdin):
         e=p["pm2_env"]; print("     default-api", e["status"], "up", int((time.time()*1000-e["pm_uptime"])/1000), "s, restarts", e.get("restart_time"))' || { echo "     pm2 not readable"; BAD=1; }
   pm2 jlist 2>/dev/null | grep -q '"name":"default-api"' && pm2 jlist 2>/dev/null | python3 -c 'import sys,json
 sys.exit(0 if any(p["name"]=="default-api" and p["pm2_env"]["status"]=="online" for p in json.load(sys.stdin)) else 1)' || BAD=1
+  echo "   SAFE_EXPIRY (LICENSING_SAFE_EXPIRY=$(envv LICENSING_SAFE_EXPIRY | sed 's/^$/unset = on/')) - last lines of the hourly jobs:"
+  pm2 logs default-api --out --lines 400 --nostream 2>/dev/null | grep -E 'SAFE_EXPIRY would|planInactive completed|licensing lifecycle' | tail -4 | sed 's/^/     /' || true
+  if pm2 logs default-api --out --lines 400 --nostream 2>/dev/null | grep -q 'CRON:- planInactive completed' && [ "$(envv LICENSING_SAFE_EXPIRY)" != "off" ]; then
+    echo "     note: an old-path \"planInactive completed\" line is in the log - check its time is BEFORE this window (with SAFE_EXPIRY on it must not appear again)"
+  fi
   echo "   error log (last 300 lines of default-api --err), licensing-related and crash lines:"
   local LOG; LOG=$(pm2 logs default-api --err --lines 300 --nostream 2>/dev/null | grep -iE 'licensing|billingGuard|billing guard|MCM_WALLET|MCM_LICENSING|TypeError|ReferenceError|SyntaxError|Cannot find module' || true)
   if [ -n "$LOG" ]; then
@@ -114,8 +124,11 @@ if [ $SMOKE = 1 ]; then
 fi
 
 say "1. what would change in the live files"
-python3 "$KIT/patch_dist.py" "$LIVE/dist" --check > "$WORK/live.check" 2> "$WORK/live.err" || { cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for. Nothing was changed."; }
+python3 "$KIT/patch_dist.py" "$LIVE/dist" --check --diff > "$WORK/live.check" 2> "$WORK/live.err" || { cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for. Nothing was changed."; }
 cat "$WORK/live.check"
+echo "   (CronController: SAFE_EXPIRY - planInactive / releaseInactiveDID switch nobody off and release nothing for ANY company"
+echo "    while LICENSING_SAFE_EXPIRY is unset or on; =off restores the old behaviour; licensing companies never."
+echo "    AuthMiddleware: a suspended licensing company's admin may open Licensing and pay with the plan-renewal session.)"
 echo "   (the 'billing route guard' lines: plan-renew, charge, upgrade-trial-plan, buy-license, revoke-license, add-member and"
 echo "    company-addon buy/cancel answer 409 'Billing for this company is managed in Licensing.' for licensing companies only)"
 if [ $WALLET = 1 ]; then

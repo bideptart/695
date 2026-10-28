@@ -68,6 +68,8 @@ function createMemoryStore(seed = {}) {
       walletEntries: [],
       cards: clone(o.cards || []),
       orders: [], payments: [], invoices: [], activity: [], salesRequests: [], billings: [],
+      lifecycle: clone(o.lifecycle || null), moves: [], touches: [], notices: [],
+      numbers: clone(o.numbers || []), releasedNumbers: [], portOut: !!o.portOut,
     });
   }
   (seed.orgs || []).forEach(addOrg);
@@ -185,6 +187,28 @@ function createMemoryStore(seed = {}) {
     async insertSalesRequest(orgId, row) { const r = Object.assign({ id: uuid(), status: "requested" }, clone(row)); org(orgId).salesRequests.unshift(r); return clone(r); },
     async listSalesRequests(orgId) { return clone(org(orgId).salesRequests); },
     async mirrorBilling(orgId, payment) { org(orgId).billings.push(clone(payment)); },
+
+    /* --- plan-expiry lifecycle --- */
+    async getLifecycle(orgId) { return clone(org(orgId).lifecycle); },
+    async saveLifecycle(orgId, lc) { org(orgId).lifecycle = clone(lc); },
+    async insertMove(orgId, m) { const r = Object.assign({ id: uuid(), undoneAt: null }, clone(m)); org(orgId).moves.unshift(r); return clone(r); },
+    async listMoves(orgId) { return clone(org(orgId).moves); },
+    async markMoveUndone(orgId, id, at) { const m = org(orgId).moves.find((x) => x.id === id); if (m) m.undoneAt = at; },
+    async insertTouch(orgId, t) { const r = Object.assign({ id: uuid(), restoredAt: null }, clone(t)); org(orgId).touches.push(r); return clone(r); },
+    async listTouches(orgId) { return clone(org(orgId).touches); },
+    async markTouchRestored(orgId, id, at) { const t = org(orgId).touches.find((x) => x.id === id); if (t) t.restoredAt = at; },
+    async recordNotice(orgId, n) { org(orgId).notices.push(clone(n)); },
+    async listNotices(orgId) { return clone(org(orgId).notices); },
+    async listCompanyNumbers(orgId) { return clone(org(orgId).numbers.filter((n) => !n.released)); },
+    async releaseNumber(orgId, d) { const n = org(orgId).numbers.find((x) => x.id === d.id); if (n) n.released = true; org(orgId).releasedNumbers.push(d.id); },
+    async setUserStatus(orgId, personId, status) { const p = org(orgId).people.find((x) => x.id === personId); if (p) p.status = status; },
+    /** The payment record of a renewal: a PAID payment under the renewal's own key. */
+    async renewalPaid(orgId, due) {
+      const p = org(orgId).payments.find((x) => x.status === "paid" && String(x.key || "").startsWith(`renewal:${orgId}:${due}:`));
+      return p ? { id: p.id, forDate: due, at: p.at } : null;
+    },
+    async paymentPending(orgId) { return org(orgId).payments.some((x) => x.status === "pending"); },
+    async portOutInProgress(orgId) { return !!org(orgId).portOut; },
   };
   return store;
 }
