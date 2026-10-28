@@ -16,6 +16,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 
 import DemoBar from './demo-bar';
+import { BILLING_BASE, slugOf, tabOfSlug } from './slugs';
 import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
 import { Banner, GetStarted, Header, SummaryCard } from './shell-parts';
@@ -42,7 +43,7 @@ const DRAWS_OWN_SUBTABS = new Set(['license-assignment', 'usage', 'billing-order
 const TAB_LOADERS = import.meta.glob('./tabs/*.tsx') as Record<string, () => Promise<TabModule>>;
 const DIALOG_LOADERS = import.meta.glob('./dialogs/*.tsx') as Record<string, () => Promise<{ default: ComponentType<DialogProps<never>> }>>;
 
-const BASE = '/admin-settings/licensing';
+const BASE = BILLING_BASE;
 
 const dialogCache = new Map<string, LazyExoticComponent<ComponentType<DialogProps<never>>>>();
 const dialogFor = (type: string) => {
@@ -144,12 +145,12 @@ export default function LicensingPage() {
   /* The tabs this person may open. A Super Admin sees them all, read only. */
   const role = snap?.me.role;
   const tabs = useMemo(() => LICENSING_TABS.filter((t) => !role || role === 'super_admin' || (t.roles as readonly string[]).includes(role)), [role]);
-  const tabId = tabs.find((t) => t.id === params.tab)?.id ?? tabs[0]?.id ?? 'my-plans';
+  const tabId = tabs.find((t) => t.id === tabOfSlug(params.tab ?? ''))?.id ?? tabs[0]?.id ?? 'my-plans';
   const sub = params.sub ?? null;
 
   /* An address for a tab this role may not open is replaced by the first one. */
   useEffect(() => {
-    if (snap && params.tab && params.tab !== tabId) navigate(`${BASE}/${tabId}`, { replace: true });
+    if (snap && params.tab && params.tab !== slugOf(tabId)) navigate(`${BASE}/${slugOf(tabId)}`, { replace: true });
   }, [snap, params.tab, tabId, navigate]);
 
   useEffect(() => {
@@ -167,8 +168,8 @@ export default function LicensingPage() {
     };
   }, [tabId]);
 
-  const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${tab}${to ? `/${to}` : ''}`), [navigate]);
-  const setSub = useCallback((to: string) => navigate(`${BASE}/${tabId}/${to}`), [navigate, tabId]);
+  const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${slugOf(tab)}${to ? `/${to}` : ''}`), [navigate]);
+  const setSub = useCallback((to: string) => navigate(`${BASE}/${slugOf(tabId)}/${to}`), [navigate, tabId]);
   const openDialog = useCallback((d: LicensingDialog) => setDialog(d), []);
 
   const label = LICENSING_TABS.find((t) => t.id === tabId)?.label ?? tabId;

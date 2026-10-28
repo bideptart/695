@@ -252,7 +252,7 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
           </Table></div>
           {demo && <div className="mt-4"><Callout>Preview: this organization exists only in this browser. Open Admin settings, then Licensing, to see it.</Callout></div>}
           <div className="mt-4 flex gap-2">
-            <button type="button" className={primary} onClick={() => navigate('/admin-settings/licensing?licensing-demo=1')}>Go to Licensing</button>
+            <button type="button" className={primary} onClick={() => navigate('/admin-settings/billing/my-plans?licensing-demo=1')}>Go to Licensing</button>
             <button type="button" className={ghost} onClick={onExit}>Back to plans</button>
           </div>
         </Card>

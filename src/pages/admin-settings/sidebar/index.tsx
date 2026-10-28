@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
+import { tabPath } from '@/pages/admin-settings/licensing/slugs';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
 import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
@@ -569,7 +570,7 @@ export const adminSettingArr = (
         .filter(([, tab]) =>
           IS_ADMIN || IS_ACCOUNT_ADMIN ? true : ['my-plans', 'subscription', 'add-ons'].includes(tab),
         )
-        .map(([title, tab]) => ({ title, path: `/admin-settings/licensing/${tab}`, icon: 'BillingPlanIcon' }))
+        .map(([title, tab]) => ({ title, path: tabPath(tab), icon: 'BillingPlanIcon' }))
         /* The two records that still live on the existing billing pages, where the
            money is really taken and the invoices really are: adding credits (Stripe)
            and the invoice list. Everything else the old Billing menu offered is now
