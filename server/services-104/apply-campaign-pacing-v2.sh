@@ -106,10 +106,20 @@ restart_campaign_api() { # want
       echo "   Main DB connected NOT seen in $out after the restart"; return 1
     fi
   fi
-  if { [ -n "$out" ] && [ -f "$out" ] && tail -c +"$((size + 1))" "$out" 2>/dev/null | grep -E "tick failed|$MARK.*(Error|error)"; } ||
-     { [ -n "$err" ] && [ -f "$err" ] && tail -c +"$((esize + 1))" "$err" 2>/dev/null | grep -E "tick failed|$MARK|Cannot find module"; }; then
+  # Only lines the NEW process wrote count. The old one, being stopped, can
+  # log a last "tick failed: ... client was closed" in the second it shuts
+  # down (28 Oct 2026 10:17:52, before the new process started at 10:17:55):
+  # that is the restart, not this patch. pm2 prefixes each line with its time.
+  local since=""
+  since=$(tail -c +"$((size + 1))" "$out" 2>/dev/null | grep -m1 "Main DB connected" | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}' || true)
+  # Let the new engine run a few ticks (first tick 5 s after start, then every 2 s).
+  sleep 8
+  newer() { awk -v t="$since" '{ ts = substr($0, 1, 19); if (t == "" || ts >= t) print }'; }
+  if { [ -n "$out" ] && [ -f "$out" ] && tail -c +"$((size + 1))" "$out" 2>/dev/null | newer | grep -E "tick failed|$MARK.*(Error|error)"; } ||
+     { [ -n "$err" ] && [ -f "$err" ] && tail -c +"$((esize + 1))" "$err" 2>/dev/null | newer | grep -E "tick failed|$MARK|Cannot find module"; }; then
     echo "   the dialler logged a failure after the restart (above)"; return 1
   fi
+  echo "   no dialler failure from the new process (since ${since:-start})"
   code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CPORT/api/v1/campaign/calling-rules?country=US" || true)
   echo "   calling-rules, no sign-in -> $code"
   [ "$code" = "401" ] || return 1
