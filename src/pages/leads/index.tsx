@@ -198,9 +198,7 @@ const LeadsScreen: FC = () => {
       ) : (
         <>
           <PageHead
-            eyebrow="Campaign · who to call"
             title="Leads"
-            desc="Everyone your campaigns may call. A list is built once and can feed several campaigns. Do-not-call numbers and duplicates are checked on upload and again before every call."
             actions={
               <>
                 <Btn icon={ListPlus} reason={addReason} onClick={() => setSmartEditor({ open: true, group: null })}>

@@ -1619,3 +1619,22 @@ textarea.cx-inp {
 .cx .cx-empty span {
   font-size: 13px;
 }
+
+/* Tables across the Campaign area: sentence-case headers and roomier rows,
+   as on the Campaigns list. */
+.cx .cx-tbl th {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cx .cx-tbl td:not(.empty) {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.cx .cx-tbl th:first-child,
+.cx .cx-tbl td:first-child:not(.empty) {
+  padding-left: 20px;
+}

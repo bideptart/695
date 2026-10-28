@@ -280,3 +280,37 @@
 .cx .cx-lead-ppl td.cx-lead-quiet {
   white-space: nowrap;
 }
+
+/* ---- calmer page (28 Oct 2026) ----
+   Tabs left, search right; "Used by" stays on one line (two campaigns and
+   "+N"); an empty list's tag sits beside its count; the head's buttons line
+   up with the title now that it has no description under it. */
+.cx .cx-lead-tabs {
+  justify-content: space-between;
+}
+.cx .cx-lead-tabs .cx-sbox {
+  flex: 0 1 320px;
+  min-width: 220px;
+}
+.cx.cx-lead .cx-ph {
+  align-items: center;
+}
+.cx.cx-lead .cx-ph .cx-act {
+  align-self: center;
+}
+.cx .cx-lead-used {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+.cx .cx-lead-used .cx-tag {
+  max-width: 150px;
+  white-space: nowrap;
+}
+.cx .cx-lead-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx .cx-lead-count .cx-tag {
+  font-family: inherit;
+}
