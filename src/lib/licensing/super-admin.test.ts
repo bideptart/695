@@ -101,3 +101,15 @@ test('planCards: per-plan counts, list-price monthly cost, holders and the one-p
   }
   assert.equal(peopleOnMoreThanOnePlan(o), 0);
 });
+
+import { mrrRows, usageByOrg, recommendations, revenueByPlan } from './super-admin';
+test('usage per organization and revenue come from the seed records', async () => {
+  const os = await orgsOf();
+  const u = usageByOrg(os);
+  assert.equal(u.length, os.filter((o) => o.org.subscribed && o.subscription).length);
+  for (const r of u) assert.equal(r.used + r.remaining, r.purchased);
+  const m = mrrRows(os);
+  for (const r of m) assert.equal(r.planCents + r.addonCents, r.mrrCents);
+  assert.equal(revenueByPlan(os).reduce((n, r) => n + r.cents, 0), m.reduce((n, r) => n + r.planCents, 0));
+  assert.ok(recommendations(os).length > 0);
+});

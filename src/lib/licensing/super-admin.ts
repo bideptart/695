@@ -641,3 +641,142 @@ export const peopleOnMoreThanOnePlan = (orgs: Org[]): number =>
     const per = countBy(o.seats.filter((x) => live(x) && x.personId), (x) => x.personId as string);
     return n + Object.values(per).filter((c) => c > 1).length;
   }, 0);
+
+/* ------------------------------------------------- usage per organization */
+
+export interface OrgUsageRow {
+  orgId: string;
+  orgName: string;
+  code: string;
+  purchased: number;
+  used: number;
+  remaining: number;
+  utilisation: number;
+  state: LimitState;
+  addonUse: { name: string; assigned: number; qty: number }[];
+  allowance: string | null;
+  periodFrom: string | null;
+  periodTo: string | null;
+}
+
+const longDay = (iso: string): string => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const addDays = (iso: string, n: number): string => {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/* One row per subscribed organization: seats used of seats bought, add-ons used, the period. Minutes and texts are not recorded, so they are not tracked. */
+export const usageByOrg = (orgs: Org[]): OrgUsageRow[] =>
+  orgs
+    .filter((o) => o.org.subscribed && o.subscription)
+    .map((o) => {
+      const c = orgSeats(o);
+      const used = c.assigned + c.pending;
+      const main = o.plans.find((p) => p.uuid === o.subscription!.mainPlanUuid);
+      const renewal = o.subscription!.renewal;
+      const cycleDays = o.subscription!.cycle === 'YEARLY' ? 365 : 30;
+      return {
+        orgId: o.org.id,
+        orgName: o.org.name,
+        code: o.org.code,
+        purchased: c.purchased,
+        used,
+        remaining: c.available,
+        utilisation: c.utilisation,
+        state: limitState(c.utilisation),
+        addonUse: o.heldAddons.map((h) => ({ name: o.addonCatalogue.find((a) => a.id === h.addonId)?.name ?? h.addonId, assigned: h.assignedPersonIds.length, qty: h.qty })),
+        allowance: main?.pricing_bullets?.[0] ?? null,
+        periodFrom: renewal ? addDays(renewal, -cycleDays) : null,
+        periodTo: renewal ? addDays(renewal, -1) : null,
+      };
+    })
+    .sort((a, b) => a.orgName.localeCompare(b.orgName));
+
+/* ----------------------------------------------------------- revenue report */
+
+export interface MrrRow {
+  orgId: string;
+  orgName: string;
+  code: string;
+  planName: string;
+  seats: number;
+  planCents: number;
+  addonCents: number;
+  mrrCents: number;
+  billedCents: number;
+}
+
+/* Monthly recurring revenue per organization at list price from the plan and add-on records. Before tax. */
+export const mrrRows = (orgs: Org[]): MrrRow[] =>
+  orgs
+    .filter((o) => o.org.subscribed && o.subscription)
+    .map((o) => {
+      const planCents = o.seats.filter(live).reduce((n, s) => {
+        const p = o.plans.find((x) => x.uuid === s.planUuid);
+        return n + (p ? seatPrice(p, 'MONTHLY')?.perMonthCents ?? 0 : 0);
+      }, 0);
+      const addonCents = o.heldAddons.reduce((n, h) => n + (o.addonCatalogue.find((a) => a.id === h.addonId)?.priceCents ?? 0) * h.qty, 0);
+      return {
+        orgId: o.org.id,
+        orgName: o.org.name,
+        code: o.org.code,
+        planName: planNameIn(o.plans, o.subscription!.mainPlanUuid),
+        seats: o.seats.filter(live).length,
+        planCents,
+        addonCents,
+        mrrCents: planCents + addonCents,
+        billedCents: sumCents(o.invoices.filter((i) => i.status === 'paid').map((i) => i.totalCents)),
+      };
+    })
+    .sort((a, b) => b.mrrCents - a.mrrCents);
+
+/* Sentences about things worth a look. Information only. */
+export const recommendations = (orgs: Org[]): string[] => {
+  const out: string[] = [];
+  for (const o of orgs) {
+    if (!o.org.subscribed || !o.subscription) {
+      out.push(`${o.org.name} signed up but has no subscription yet.`);
+      continue;
+    }
+    const c = orgSeats(o);
+    if (c.available > 0) out.push(`${o.org.name} has ${c.available} unused seat${c.available === 1 ? '' : 's'} billed every month.`);
+    if (o.subscription.cancelAtRenewal) out.push(`${o.org.name} cancels at renewal on ${longDay(o.subscription.renewal)}.`);
+    else out.push(`${o.org.name} renews on ${longDay(o.subscription.renewal)}.`);
+  }
+  for (const o of orgs)
+    for (const h of o.heldAddons) {
+      const free = h.qty - h.assignedPersonIds.length;
+      if (free > 0) out.push(`${o.addonCatalogue.find((a) => a.id === h.addonId)?.name ?? h.addonId}: ${free} of ${h.qty} purchased seats are unassigned.`);
+    }
+  return out;
+};
+
+/* Revenue per plan: seats held and list price per month. */
+export const revenueByPlan = (orgs: Org[]): { plan: string; orgs: number; seats: number; cents: number }[] =>
+  planRows(orgs)
+    .filter((r) => r.purchased > 0)
+    .map((r) => ({ plan: r.plan.plan_name, orgs: r.orgs, seats: r.purchased, cents: (seatPrice(r.plan, 'MONTHLY')?.perMonthCents ?? 0) * r.purchased }))
+    .sort((a, b) => b.cents - a.cents);
+
+/* Revenue per add-on: quantity held and list price. */
+export const revenueByAddon = (orgs: Org[]): { addon: string; orgs: number; qty: number; cents: number }[] => {
+  const m = new Map<string, { addon: string; orgs: Set<string>; qty: number; cents: number }>();
+  for (const o of orgs)
+    for (const h of o.heldAddons) {
+      const a = o.addonCatalogue.find((x) => x.id === h.addonId);
+      const r = m.get(h.addonId) ?? { addon: a?.name ?? h.addonId, orgs: new Set<string>(), qty: 0, cents: 0 };
+      r.orgs.add(o.org.id);
+      r.qty += h.qty;
+      r.cents += (a?.priceCents ?? 0) * h.qty;
+      m.set(h.addonId, r);
+    }
+  return Array.from(m.values()).map((r) => ({ addon: r.addon, orgs: r.orgs.size, qty: r.qty, cents: r.cents })).sort((a, b) => b.cents - a.cents);
+};
+
+/* Renewals and cancellations: one row per subscribed organization, soonest renewal first. */
+export const renewalRows = (orgs: Org[]): { orgId: string; orgName: string; renewal: string; cycle: string; cancelling: boolean; status: SubStatus }[] =>
+  orgs
+    .filter((o) => o.org.subscribed && o.subscription)
+    .map((o) => ({ orgId: o.org.id, orgName: o.org.name, renewal: o.subscription!.renewal, cycle: o.subscription!.cycle === 'YEARLY' ? 'Annual' : 'Monthly', cancelling: o.subscription!.cancelAtRenewal, status: subStatus(o) }))
+    .sort((a, b) => a.renewal.localeCompare(b.renewal));
