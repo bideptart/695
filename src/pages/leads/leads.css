@@ -332,3 +332,12 @@
 .cx .cx-lead-tabs .cx-sbox {
   height: 38px;
 }
+/* a long campaign name ends in "…" instead of being cut mid-word */
+.cx .cx-lead-used .cx-tag {
+  display: inline-block;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
