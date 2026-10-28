@@ -157,13 +157,6 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     rollupOptions: {
-      /* Two pages: the app, and the public sample-data Licensing preview. */
-      input: {
-        /* Keyed `index` so the app's entry stays assets/index-*.js, the name
-           scripts/deploy-release.sh looks for (keyed `main` it refused). */
-        index: path.resolve(__dirname, 'index.html'),
-        'licensing-preview': path.resolve(__dirname, 'licensing-preview.html'),
-      },
       output: {
         assetFileNames: (assetInfo) => {
           if (assetInfo.name && assetInfo.name.endsWith('.wasm')) {

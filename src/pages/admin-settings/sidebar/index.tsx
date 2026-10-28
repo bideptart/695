@@ -12,7 +12,6 @@ import { useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
-import { LICENSING_LISTED } from '@/pages/admin-settings/licensing/listed';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
 import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
@@ -545,6 +544,27 @@ export const adminSettingArr = (
       ].filter(Boolean),
     },
     {
+      /* Licensing: one subscription, a plan per seat (the prototype's left menu,
+         in its order). Offered to administrators; each tab is a screen of
+         /admin-settings/licensing, which says so plainly when the server side
+         is not installed yet. */
+      title: 'Licensing',
+      type: 'accordion',
+      value: 'licensing',
+      icon: 'Billing',
+      enabled: Boolean(IS_ADMIN),
+      visible: Boolean(IS_ADMIN),
+      children: [
+        ['My Plans', 'my-plans'],
+        ['Subscription', 'subscription'],
+        ['Locations', 'locations'],
+        ['License Assignment', 'license-assignment'],
+        ['Add-ons', 'add-ons'],
+        ['Usage & Limits', 'usage'],
+        ['Billing & Orders', 'billing-orders'],
+      ].map(([title, tab]) => ({ title, path: `/admin-settings/licensing/${tab}`, icon: 'BillingPlanIcon' })),
+    },
+    {
       /* Billing's pages come from one shared list, so this menu and the router
          cannot drift apart. Admin-only, because who may look at the company's
          money is a question about the person, not about which calling features
@@ -560,18 +580,6 @@ export const adminSettingArr = (
         path: ABSOLUTE(section),
         icon: section.icon,
       })),
-    },
-    {
-      /* Licensing: one subscription, a plan per seat. Listed only where the
-         screen can run: not in a production build until the server side is
-         switched on (VITE_LICENSING_ENABLED=1). */
-      key: 'admin-settings.licensing',
-      id: 'licensing',
-      title: 'Licensing',
-      icon: 'Billing',
-      path: '/admin-settings/licensing',
-      enabled: Boolean(IS_ADMIN) && LICENSING_LISTED,
-      visible: Boolean(IS_ADMIN) && LICENSING_LISTED,
     },
     {
       key: 'admin-settings.compliance',
