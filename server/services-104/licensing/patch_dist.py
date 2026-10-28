@@ -65,6 +65,8 @@ HELPERS = {
     "helpers/licensing/billingGuard.js": "lib/billingGuard.js",
     "helpers/licensing/tax.stripe.js": "lib/tax.stripe.js",
     "helpers/licensing/lifecycle.js": "lib/lifecycle.js",
+    "helpers/licensing/notices.js": "lib/notices.js",
+    "helpers/licensing/stripeModeReport.js": "scripts/stripe-mode-report.js",
     "helpers/licensing/safeExpiry.js": "lib/safeExpiry.js",
     "helpers/licensing/expiryReport.js": "scripts/expiry-report.js",
 }

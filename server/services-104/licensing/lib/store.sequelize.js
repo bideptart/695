@@ -464,6 +464,14 @@ function createSequelizeStore(options = {}) {
     async recordNotice(orgId, n) {
       await q("INSERT IGNORE INTO licensing_notices (company_uuid, kind, for_date, created_at) VALUES (:orgId, :kind, :d, NOW())", { orgId, kind: n.kind, d: n.forDate }, "RAW");
     },
+    async listUnsentNotices(orgId, maxAttempts = 10) {
+      const rows = await q("SELECT kind, DATE_FORMAT(for_date, '%Y-%m-%d') d, attempts FROM licensing_notices WHERE company_uuid = :orgId AND sent_at IS NULL AND attempts < :m ORDER BY id", { orgId, m: maxAttempts });
+      return rows.map((r) => ({ kind: r.kind, forDate: r.d, attempts: Number(r.attempts) || 0 }));
+    },
+    async markNotice(orgId, n, r) {
+      if (r.sentAt) await q("UPDATE licensing_notices SET sent_at = NOW(), last_error = :e WHERE company_uuid = :orgId AND kind = :k AND for_date = :d", { orgId, k: n.kind, d: n.forDate, e: r.error ? String(r.error).slice(0, 120) : null }, "RAW");
+      else await q("UPDATE licensing_notices SET attempts = attempts + 1, last_error = :e WHERE company_uuid = :orgId AND kind = :k AND for_date = :d", { orgId, k: n.kind, d: n.forDate, e: String(r.error || "").slice(0, 120) }, "RAW");
+    },
     async listNotices(orgId) {
       const rows = await q("SELECT kind, DATE_FORMAT(for_date, '%Y-%m-%d') d FROM licensing_notices WHERE company_uuid = :orgId ORDER BY id", { orgId });
       return rows.map((r) => ({ kind: r.kind, forDate: r.d }));

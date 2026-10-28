@@ -339,6 +339,10 @@ CREATE TABLE IF NOT EXISTS licensing_notices (
   created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_ln (company_uuid, kind, for_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- e-mail delivery of the notices (LICENSING_NOTICES_EMAIL)
+CALL mcm_lic_add_column('licensing_notices', 'sent_at',    'DATETIME NULL');
+CALL mcm_lic_add_column('licensing_notices', 'attempts',   'INT NOT NULL DEFAULT 0');
+CALL mcm_lic_add_column('licensing_notices', 'last_error', 'VARCHAR(120) NULL');
 
 DROP PROCEDURE IF EXISTS mcm_lic_add_column;
 DROP PROCEDURE IF EXISTS mcm_lic_add_index;
