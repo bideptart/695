@@ -671,3 +671,37 @@
 .cx-cl-more {
   min-width: 150px;
 }
+
+/* ---- the figures as one line under the title (no stat block) ---- */
+.cx.cx-cl .cx-ph p.cx-desc {
+  max-width: none;
+  margin-top: 6px;
+}
+.cx.cx-cl .cx-cl-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 4px;
+  font-size: 13px;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-stats > span {
+  white-space: nowrap;
+}
+.cx.cx-cl .cx-cl-stats > span + span::before {
+  content: '·';
+  margin: 0 10px;
+  color: var(--cx-ink-4);
+}
+.cx.cx-cl .cx-cl-stats b {
+  font-weight: 600;
+  color: var(--cx-ink);
+  font-variant-numeric: tabular-nums;
+}
+.cx.cx-cl .cx-cl-stats .is-bad,
+.cx.cx-cl .cx-cl-stats .is-bad b {
+  color: var(--cx-bad);
+}
+.cx.cx-cl .cx-ph {
+  margin-bottom: 18px;
+}

@@ -71,7 +71,6 @@ import {
   CxPage,
   Denied,
   IconAction,
-  Kpis,
   Modal,
   ModeChip,
   PageHead,
@@ -79,7 +78,6 @@ import {
   SearchBox,
   Seg,
   StatePill,
-  type KpiItem,
 } from '../shared/cx';
 
 import AddEditCampaign from './add-edit-campaign';
@@ -1078,46 +1076,36 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     (row) => stateById[String(row?._id)] === 'run' && routeOf(row)?.receives === false,
   ).length;
   const attention = kpis.attention + notReceiving;
-  const KPIS: KpiItem[] = [
-    {
-      label: 'Running now',
-      value: kpis.running,
-      small: `/ ${kpis.total}`,
-      sub: `${kpis.scheduled} scheduled · ${kpis.paused} paused`,
-    },
-    {
-      label: 'Need attention',
-      value: attention,
-      tone: attention ? 'warn' : undefined,
-      sub: notReceiving ? 'waiting, not ready or not receiving' : 'waiting or not ready',
-    },
-    kpis.boards
-      ? {
-          label: 'Agents on duty',
-              value: kpis.onDuty,
-          small: kpis.people ? `/ ${kpis.people}` : undefined,
-          sub: 'signed in now',
-        }
-      : {
-          label: 'Agents on duty',
-              value: 'Not reported',
-          compact: true,
-          sub: 'while a campaign runs',
-        },
-    {
-      /* Not "Calls today": the stored figures count contacts called since
-         each campaign began, and nothing on this page counts by day. */
-      label: 'Contacts called',
-      value: fmt(kpis.dialed),
-      sub: `${fmt(kpis.answered)} reached`,
-    },
-    {
-      label: 'Reach rate',
-      value: kpis.dialed ? `${Math.round((kpis.answered / kpis.dialed) * 100)}%` : 'No calls yet',
-      compact: !kpis.dialed,
-      sub: 'reached ÷ called',
-    },
-  ];
+  /* The page's figures as one quiet line under the title, not a block of
+     boxes: the state counts already sit on the filter below, so the line
+     carries only what the filter does not. Attention is red only when there
+     is some. */
+  const reachRate = kpis.dialed ? Math.round((kpis.answered / kpis.dialed) * 100) : null;
+  const statLine = (
+    <span className="cx-cl-stats">
+      <span>
+        <b>{kpis.running}</b> of {kpis.total} running
+      </span>
+      <span
+        className={attention ? 'is-bad' : undefined}
+        title={notReceiving ? 'Waiting for agents, not ready, or not receiving calls' : 'Waiting for agents or not ready'}
+      >
+        <b>{attention}</b> need attention
+      </span>
+      <span>
+        <b>{fmt(kpis.dialed)}</b> contacts called
+      </span>
+      <span title="People reached ÷ contacts called">
+        <b>{fmt(kpis.answered)}</b> reached{reachRate == null ? '' : ` (${reachRate}%)`}
+      </span>
+      {kpis.boards ? (
+        <span title="Signed in across running campaigns">
+          <b>{kpis.onDuty}</b>
+          {kpis.people ? ` of ${kpis.people}` : ''} agents on duty
+        </span>
+      ) : null}
+    </span>
+  );
 
   const truncated = num(listResult?.total) > allCampaigns.length;
 
@@ -1126,6 +1114,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       {!embedded ? (
         <PageHead
           title="Campaigns"
+          desc={statLine}
           actions={
             <>
               <Btn icon={Users} onClick={() => navigate('/campaign/leads')}>
@@ -1143,8 +1132,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           }
         />
       ) : null}
-
-      {!embedded ? <Kpis items={KPIS} /> : null}
 
       <Card
         foot={
