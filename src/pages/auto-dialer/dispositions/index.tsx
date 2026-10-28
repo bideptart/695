@@ -14,7 +14,7 @@
  * SYSTEM rows of the dispositions list sit under it, read-only, as before. */
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cog, Pencil, Plus, Tag as TagIcon, Trash2 } from 'lucide-react';
+import { Check, Cog, Pencil, Plus, Tag as TagIcon, Trash2 } from 'lucide-react';
 import { handleAlert } from '@/lib/utils';
 import { deleteReposition, getDispositions } from '@/services/api';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -52,7 +52,7 @@ const COUNTS_AS: Record<string, { text: string; tone: string }> = {
 const Yn = ({ on, label }: { on: boolean; label: string }) =>
   on ? (
     <span className="cx-out-yes" aria-label={`${label}: yes`} title="Yes">
-      ✓
+      <Check aria-hidden="true" />
     </span>
   ) : (
     <span className="cx-out-no" aria-label={`${label}: no`} title="No">
@@ -182,9 +182,8 @@ const DispositionsList = () => {
   return (
     <CxPage className="cx-out-page">
       <PageHead
-        eyebrow="Campaign · setup"
         title="Outcomes"
-        desc="What an agent picks at the end of a call — and what each one does to the person, the number and the reports. One choice, clear consequences."
+        info="What an agent picks at the end of a call — and what each one does to the person, the number and the reports. One choice, clear consequences."
         actions={
           <Btn
             icon={Plus}
@@ -206,7 +205,7 @@ const DispositionsList = () => {
         right={
           isLoading
             ? 'Loading…'
-            : `${agentRows.length} ${agentRows.length === 1 ? 'outcome' : 'outcomes'} · what picking each one does`
+            : `${agentRows.length} ${agentRows.length === 1 ? 'outcome' : 'outcomes'}`
         }
       >
         <div className="cx-tblwrap">
@@ -215,13 +214,24 @@ const DispositionsList = () => {
               <tr>
                 <th>Outcome</th>
                 {hasParents ? <th>Belongs to</th> : null}
+                {/* Short one-line labels; the full meaning is in the title. */}
                 <th>Counts as</th>
-                <th>Stop calling the person</th>
-                <th>Stop calling this number</th>
-                <th>Right person reached</th>
+                <th className="cx-out-yn" title="Stop calling the person">
+                  Stop person
+                </th>
+                <th className="cx-out-yn" title="Stop calling this number">
+                  Stop number
+                </th>
+                <th className="cx-out-yn" title="Right person reached">
+                  Right person
+                </th>
                 <th>Call again</th>
-                <th>Add to do-not-call</th>
-                <th>Note required</th>
+                <th className="cx-out-yn" title="Add the number to do-not-call">
+                  Do-not-call
+                </th>
+                <th className="cx-out-yn" title="The agent must write a note">
+                  Note
+                </th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
@@ -261,23 +271,23 @@ const DispositionsList = () => {
                           {(COUNTS_AS[String(o?.countsAs || '').toUpperCase()] || COUNTS_AS.NEUTRAL).text}
                         </Tag>
                       </td>
-                      <td>
+                      <td className="cx-out-yn">
                         <Yn on={Boolean(o?.endsLead)} label="Stop calling the person" />
                       </td>
-                      <td>
+                      <td className="cx-out-yn">
                         <Yn on={Boolean(o?.stopNumber || o?.endsLead)} label="Stop calling this number" />
                       </td>
-                      <td>
+                      <td className="cx-out-yn">
                         <Yn on={Boolean(o?.rightParty)} label="Right person reached" />
                       </td>
                       <td className="cx-out-small">
                         {again.text}
                         {again.sub ? <span className="cx-health">{again.sub}</span> : null}
                       </td>
-                      <td>
+                      <td className="cx-out-yn">
                         <Yn on={Boolean(o?.addsToDnc)} label="Add to do-not-call" />
                       </td>
-                      <td>
+                      <td className="cx-out-yn">
                         <Yn on={Boolean(o?.noteRequired)} label="Note required" />
                       </td>
                       <td>
