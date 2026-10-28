@@ -500,7 +500,7 @@ const Charges = (p: TabProps) => {
   }
   for (const l of bill.lines.filter((x) => x.kind === 'addon')) rows.push({ key: `a-${l.label}`, label: `${l.label} × ${l.qty}`, amount: formatCents(l.amountCents) });
   rows.push({ key: 'sub', label: 'Subtotal', amount: formatCents(bill.subtotalCents) });
-  rows.push({ key: 'tax', label: `Tax at ${Math.round(s.org.taxRate * 1000) / 10}%`, amount: formatCents(bill.taxCents) });
+  if (bill.taxCents) rows.push({ key: 'tax', label: `Tax at ${Math.round(s.org.taxRate * 1000) / 10}%`, amount: formatCents(bill.taxCents) });
   rows.push({ key: 'tot', label: `Total per ${cycle === 'YEARLY' ? 'year' : 'month'}`, amount: formatCents(bill.totalCents), strong: true });
   rows.push({ key: 'next', label: 'Next charge', amount: s.subscription ? fmtDay(s.subscription.renewal) : 'None scheduled' });
   return (

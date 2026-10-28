@@ -154,7 +154,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
             <label className="flex cursor-pointer gap-2">
               <input type="radio" name="own-when" className="mt-1" checked={when === 'renewal'} onChange={() => setWhen('renewal')} />
               <span>
-                <b>From next month</b> · {fmtDay(sub.renewal)}, nothing charged today
+                <b>{cur === 'YEARLY' ? 'From next billing' : 'From next month'}</b> · {fmtDay(sub.renewal)}, nothing charged today
               </span>
             </label>
           </div>

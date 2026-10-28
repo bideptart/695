@@ -83,6 +83,9 @@ export interface AddonCatalogueItem {
   description: string;
   per: 'user' | 'number' | 'account';
   priceCents: number | null;
+  /* True when the price was removed for a role that may not see prices: a missing
+     price then means "hidden", not "sold by Sales". */
+  priceHidden?: boolean;
   setupFeeCents: number;
   purchasable: boolean;
   reason: string | null;

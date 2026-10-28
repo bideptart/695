@@ -425,7 +425,7 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
                   <>
                     <TRow a={seats === 1 ? `Your own seat: ${plan.plan_name}, ${cycle === 'YEARLY' ? 'annual' : 'monthly'}` : `${quote.formula.split(' = ')[0].replace(' x ', ' \u00d7 ')}: ${plan.plan_name}, ${cycle === 'YEARLY' ? 'annual' : 'monthly'}`} b={formatCents(quote.subtotalCents)} />
                     <TRow a="Subtotal" b={formatCents(quote.subtotalCents)} />
-                    <TRow a="Tax" b={quote.taxCents ? formatCents(quote.taxCents) : 'Added at checkout where due'} />
+                    {quote.taxCents ? <TRow a="Tax" b={formatCents(quote.taxCents)} /> : null}
                     <TRow a="Total due now" b={formatCents(quote.dueTodayCents)} bold />
                     <TRow a={`Then every ${perWord}, from ${fmtDay(quote.firstBill)}`} b={`${formatCents(quote.periodTotalCents)}`} />
                     <TRow a="Billing frequency" b={cycle === 'YEARLY' ? 'Annual' : 'Monthly'} />

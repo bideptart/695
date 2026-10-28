@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import '@/index.css';
+import '@/components/mcm/mcm-page.css';
 
 import Licensing from '../index';
 import LicensingSuperAdmin from '../super-admin';
@@ -24,6 +25,11 @@ forcePreviewDriver();
 document.documentElement.style.setProperty('--primary', '#2563eb');
 document.documentElement.style.setProperty('--primary-foreground', '#ffffff');
 
+/* The live app renders these pages inside the Admin area wrapper. */
+function AdminWrap({ children }: { children: React.ReactNode }) {
+  return <div className="mcm-page mcm-admin" style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>{children}</div>;
+}
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /* Handy for the screenshot script: window.__lic.demo is the in-memory api. */
@@ -35,10 +41,10 @@ createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <HashRouter>
       <Routes>
-        <Route path="/admin-settings/billing/:tab?/:sub?" element={<Licensing />} />
+        <Route path="/admin-settings/billing/:tab?/:sub?" element={<AdminWrap><Licensing /></AdminWrap>} />
         <Route path="/admin-settings/licensing-admin/:page?/:sub?" element={<LicensingSuperAdmin />} />
         <Route path="/sign-up/licensing" element={<SignUpLicensing />} />
-        <Route path="*" element={<Licensing />} />
+        <Route path="*" element={<AdminWrap><Licensing /></AdminWrap>} />
       </Routes>
     </HashRouter>
     <ToastContainer />

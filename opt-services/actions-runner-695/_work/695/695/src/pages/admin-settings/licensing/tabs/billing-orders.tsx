@@ -92,7 +92,7 @@ function Dashboard({ s, api, apply }: TabProps) {
         <Kpi label="Current plan" value={planName(s, sub.mainPlanUuid)} sub="Per seat" />
         <Kpi label="Status" value={status} sub={sub.id} />
         <Kpi label="Billing frequency" value={sub.cycle === 'YEARLY' ? 'Annual' : 'Monthly'} />
-        {s.showPrices && <Kpi label="Recurring price" value={bill ? money(bill.totalCents) : '—'} sub="seats + add-ons + tax" />}
+        {s.showPrices && <Kpi label="Recurring price" value={bill ? money(bill.totalCents) : '—'} sub={bill && bill.taxCents ? 'seats + add-ons + tax' : 'seats + add-ons'} />}
         <Kpi label="Renewal date" value={fmtDay(sub.renewal)} sub="one day for every seat" />
         <Kpi label="Pending plan change" value={pending ? `${pending} seat${pending === 1 ? '' : 's'}` : 'None'} />
       </KpiRow>
@@ -122,7 +122,7 @@ function Dashboard({ s, api, apply }: TabProps) {
           <KpiRow>
             <Kpi label="Seat charges" value={money(seatCharges)} />
             <Kpi label="Add-ons" value={money(addonCharges)} />
-            <Kpi label="Taxes" value={money(bill?.taxCents ?? 0)} sub={`Rate ${(s.org.taxRate * 100).toFixed(2).replace(/\.?0+$/, '')}%`} />
+            {bill?.taxCents ? <Kpi label="Taxes" value={money(bill.taxCents)} sub={`Rate ${(s.org.taxRate * 100).toFixed(2).replace(/\.?0+$/, '')}%`} /> : null}
             <Kpi label="Amount due" value={money(due)} sub={due ? 'Pay from Invoices and payments' : 'Nothing owed'} />
             <Kpi label="Payment status" value={lastPay ? lastPay.status[0].toUpperCase() + lastPay.status.slice(1) : 'No payment yet'} sub={lastPay?.id} />
             <Kpi label="Credits" value={money(s.wallet.balanceCents)} sub="wallet balance" />
@@ -176,7 +176,7 @@ function Estimate({ s, go, openDialog }: TabProps) {
             );
           })}
           <Row a={`Subtotal, ${sub.cycle === 'YEARLY' ? 'yearly' : 'monthly'}`} b={money(bill.subtotalCents)} />
-          <Row a={`Tax at ${rate}`} b={money(bill.taxCents)} />
+          {bill.taxCents ? <Row a={`Tax at ${rate}`} b={money(bill.taxCents)} /> : null}
           <Row bold a={`Estimated total per ${period}`} b={money(bill.totalCents)} />
         </div>
         <aside className="rounded-xl bg-gray-50 p-4 text-sm">
@@ -206,13 +206,14 @@ function InvoicesPayments({ s }: TabProps) {
     return s.orders.find((o) => o.id === (orderId ?? pay?.orderId))?.summary ?? '';
   };
   const invFor = (i: Invoice) => orderFor(i.id, null);
+  const showTax = s.invoices.some((i) => i.taxCents > 0);
   return (
     <Card title="Invoices and payments" right={<span className="text-xs text-gray-500">Simulated</span>}>
       {sectionLabel('Invoices')}
       <Tbl>
-        <thead><tr><th className={th}>Invoice</th><th className={th}>Date</th><th className={th}>For</th><th className={thr}>Subtotal</th><th className={thr}>Discount</th><th className={thr}>Tax</th><th className={thr}>Total</th><th className={th}>Status</th></tr></thead>
+        <thead><tr><th className={th}>Invoice</th><th className={th}>Date</th><th className={th}>For</th><th className={thr}>Subtotal</th><th className={thr}>Discount</th>{showTax && <th className={thr}>Tax</th>}<th className={thr}>Total</th><th className={th}>Status</th></tr></thead>
         <tbody>
-          {s.invoices.length === 0 && <tr><td colSpan={8}><Empty title="No invoices yet" /></td></tr>}
+          {s.invoices.length === 0 && <tr><td colSpan={showTax ? 8 : 7}><Empty title="No invoices yet" /></td></tr>}
           {s.invoices.map((i) => {
             const discount = i.lines.filter((l) => l.amountCents < 0).reduce((t, l) => t - l.amountCents, 0);
             return (
@@ -225,7 +226,7 @@ function InvoicesPayments({ s }: TabProps) {
                 <td className={td}>{invFor(i)}</td>
                 <td className={tdr}>{money(i.subtotalCents + discount)}</td>
                 <td className={tdr}>{money(discount)}</td>
-                <td className={tdr}>{money(i.taxCents)}</td>
+                {showTax && <td className={tdr}>{money(i.taxCents)}</td>}
                 <td className={`${tdr} font-bold`}>{money(i.totalCents)}</td>
                 <td className={td}><Chip tone={INV_TONE[i.status]}>{i.status[0].toUpperCase() + i.status.slice(1)}</Chip></td>
               </tr>

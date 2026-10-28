@@ -203,4 +203,7 @@ test('add-ons are offered only from the catalogue row and the plan override', ()
   // an override price of 0 is not "free": it falls back to the catalogue price
   assert.equal(addonAvailability({ purchasable: true, priceCents: null }, { state: 'ADD_ON', overridePriceCents: 0 }), 'contact_sales');
   assert.equal(addonAvailability({ purchasable: true, priceCents: 1500 }, { state: 'ADD_ON', overridePriceCents: 0 }), 'ok');
+  // a price hidden from the role is not "sold by Sales"
+  assert.equal(addonAvailability({ purchasable: true, priceCents: null, priceHidden: true }, null), 'ok');
+  assert.equal(addonAvailability({ purchasable: true, priceCents: null, priceHidden: true }, { state: 'NOT_AVAILABLE' }), 'not_offered');
 });
