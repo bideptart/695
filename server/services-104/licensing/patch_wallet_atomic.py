@@ -30,8 +30,13 @@ their write is lost:
        Company.increment({ amount: addCost }, { where })   - a no-op that erases nothing.
 
 Same rules as patch_dist.py: exact anchors, all worked out before any write,
-one backup per file (<file>.bak-walletatomic-<STAMP>), marker = no second change.
+one backup per file, marker = no second change. Backups are named
+<file>.bak-licensing-<PATCH_STAMP>, the same as patch_dist.py's, so one apply
+window = one stamp = one rollback.sh restore.
+
+    patch_wallet_atomic.py <dist dir> --check --diff   also print each change as a diff
 """
+import difflib
 import os
 import re
 import shutil
@@ -113,12 +118,17 @@ def main():
     if not writes:
         print("   nothing to do - %s already carries %s" % (dist, MARKER))
         return 0
-    for path, _ in writes:
-        print("   %s %s (atomic wallet write)" % ("would patch" if check else "patch", os.path.relpath(path, dist)))
+    for path, text in writes:
+        rel = os.path.relpath(path, dist)
+        print("   %s %s (atomic wallet write)" % ("would patch" if check else "patch", rel))
+        if "--diff" in sys.argv:
+            old = open(path, encoding="utf-8").read().splitlines()
+            for line in difflib.unified_diff(old, text.splitlines(), "live/" + rel, "patched/" + rel, n=1, lineterm=""):
+                print("      | " + line[:220])
     if check:
         return 0
     for path, text in writes:
-        shutil.copy2(path, "%s.bak-walletatomic-%s" % (path, STAMP))
+        shutil.copy2(path, "%s.bak-licensing-%s" % (path, STAMP))
         tmp = path + ".tmp-walletatomic"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)

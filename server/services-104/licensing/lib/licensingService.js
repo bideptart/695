@@ -39,10 +39,13 @@ const DEFAULT_SETTINGS = Object.freeze({
   taxRate: 0,
   autoTopUp: { on: false, belowCents: 0, addCents: 10000 },
   topUpSteps: [5000, 10000, 25000],
-  /* Days a failed renewal keeps the company usable (companies.plan_status
-     ACTIVE) while the owner pays in Licensing. 0 = today's live behaviour:
-     the plan is EXPIRED at once and AuthMiddleware signs everyone out. */
-  holdGraceDays: 0,
+  /* Owner decision (28 Oct 2026): a declined renewal puts the account on HOLD
+     for 3 days - companies stays ACTIVE (expiry = renewal + 3) so nobody is
+     signed out, the renewal is retried on every renewal-job run, and the owner
+     can pay with Renew now. After the grace, unpaid -> suspended, companies
+     EXPIRED (the live cron would expire it on that day anyway). 0 = sign out
+     at once. Editable per org: licensing_settings.hold_grace_days. */
+  holdGraceDays: 3,
 });
 
 /** What companies must say for a subscription, so the live code that still
@@ -591,6 +594,16 @@ function createLicensingService(deps) {
     const orgId = st.org.id;
     const sub = st.sub;
     if (!sub || sub.state === "suspended") return { ok: true, skipped: "no live subscription", message: "Nothing to renew." };
+    if (sub.state === "hold") {
+      const grace = Math.max(0, Number(st.settings.holdGraceDays) || 0);
+      const lastDay = R.formatDay(R.parseDay(sub.renewal) + grace * 86400000);
+      if (R.parseDay(asOf) > R.parseDay(lastDay)) {
+        sub.state = "suspended";
+        await store.saveSubscription(orgId, sub);
+        await activity(ctx, orgId, "Account suspended", `The renewal of ${sub.renewal} was not paid within the ${grace}-day grace (last day ${lastDay}).`, "failed");
+        return { ok: true, suspended: true, message: `The renewal of ${sub.renewal} was not paid by ${lastDay}. The account is suspended.` };
+      }
+    }
     const billDay = sub.renewal;
     if (R.parseDay(billDay) > R.parseDay(asOf)) return { ok: true, skipped: "not due", message: `Nothing is due before ${billDay}.` };
     if (sub.cancelAtRenewal) {
@@ -645,8 +658,10 @@ function createLicensingService(deps) {
       sub.state = "hold";
       sub.renewalAttempts = attempt;
       await store.saveSubscription(orgId, sub);
-      await activity(ctx, orgId, "Renewal failed", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message} The account is on hold.`, "failed");
-      return { ok: true, held: true, appliedChanges: applied, bill, message: `The renewal of ${fmt(bill.totalCents)} was not paid (${pay.message}). The account is on hold.` };
+      const grace = Math.max(0, Number(st.settings.holdGraceDays) || 0);
+      const until = R.formatDay(R.parseDay(billDay) + grace * 86400000);
+      await activity(ctx, orgId, "Renewal failed", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message} The account is on hold${grace ? ` until ${until}; retried on every renewal run` : ""}.`, "failed");
+      return { ok: true, held: true, appliedChanges: applied, bill, message: `The renewal of ${fmt(bill.totalCents)} was not paid (${pay.message}). The account is on hold${grace ? ` until ${until}` : ""}.` };
     }
     if (pay.payment) await store.updatePayment(orgId, pay.payment.id, { invoiceId: inv.id });
     await store.insertOrder(orgId, { key, at: now(), kind: "renewal", summary: note, amountCents: bill.totalCents, status: "completed", by: ctx.personId || null });

@@ -19,7 +19,7 @@ What it does:
               switched off on the owner's instruction, 6 Oct 2026)
   routers/paymentRoute.js, routers/userRoute.js, routers/companyAddonRoute.js
               plan-renew, charge (plan change), upgrade-trial-plan, buy-license,
-              revoke-license, company-addon buy and cancel answer 409 "Billing for this
+              revoke-license, add-member, company-addon buy and cancel answer 409 "Billing for this
               company is managed in Licensing." for a company with a licensing
               subscription (helpers/licensing/billingGuard.js); unchanged for others
   controllers/CronController.js
@@ -125,6 +125,9 @@ GUARDS = {
     "routers/userRoute.js": [
         guarded('userRoute.post("/revoke-license", AuthMiddleware_1.default, '),
         guarded('userRoute.post("/buy-license", AuthMiddleware_1.default, '),
+        # add-member charges for seats beyond companies.licenses (owner decision 28 Oct 2026:
+        # guarded; a licensing company adds people through Licensing > Invite)
+        guarded('userRoute.post("/add-member", AuthMiddleware_1.default, '),
     ],
     "routers/companyAddonRoute.js": [
         guarded('companyAddonRoute.post("/buy", AuthMiddleware_1.default, '),

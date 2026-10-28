@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS licensing_settings (
   pay_addon              VARCHAR(20)  NOT NULL DEFAULT 'credits',
   trial_days             INT          NOT NULL DEFAULT 14,
   tax_rate               DECIMAL(7,5) NOT NULL DEFAULT 0,
-  hold_grace_days        INT          NOT NULL DEFAULT 0,
+  hold_grace_days        INT          NOT NULL DEFAULT 3,
   auto_topup_on          TINYINT(1)   NOT NULL DEFAULT 0,
   auto_topup_below_cents INT          NOT NULL DEFAULT 0,
   auto_topup_add_cents   INT          NOT NULL DEFAULT 10000,
@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS licensing_settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- for a table created by an earlier cut of this file
-CALL mcm_lic_add_column('licensing_settings', 'hold_grace_days', 'INT NOT NULL DEFAULT 0');
+CALL mcm_lic_add_column('licensing_settings', 'hold_grace_days', 'INT NOT NULL DEFAULT 3');
 
 -- ------------------------------------------------ scheduled plan changes
 -- One live ('scheduled') change per seat: active_license is the seat only

@@ -181,3 +181,64 @@ test("DB: backfill, then every money path on real SQL, idempotent and co-termed"
     await s.close();
   }
 });
+
+
+/* Owner decision 4: with patch_wallet_atomic.py installed, a top-up cannot erase
+   a licensing debit. Runs the ACTUAL patched webhook lines (taken from a patched
+   scratch copy of PaymentController.js) against the throwaway MySQL, next to
+   the live lines, which do erase it. */
+test("DB: Add Fund / auto-recharge after a kit debit - live code erases the debit, patched code keeps it", { skip }, async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const { execFileSync } = require("child_process");
+  const SOURCE = process.env.LICENSING_SOURCE_DIST || "/var/www/prod/default-api/dist";
+  const rel = "controllers/Stripe/PaymentController.js";
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lic-wallet-"));
+  for (const f of [rel, "controllers/DID/DidwwController.js", "controllers/DID/DidwwControllerOwn.js"]) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.copyFileSync(path.join(SOURCE, f), path.join(dir, f));
+  }
+  execFileSync("python3", [path.join(__dirname, "..", "patch_wallet_atomic.py"), dir]);
+  const live = fs.readFileSync(path.join(SOURCE, rel), "utf8");
+  const patched = fs.readFileSync(path.join(dir, rel), "utf8");
+  fs.rmSync(dir, { recursive: true, force: true });
+  const block = (src, start, endLine) => {
+    const i = src.indexOf(start);
+    assert.ok(i >= 0, start);
+    const j = src.indexOf(endLine, i) + endLine.length;
+    return src.slice(i, j).replace(/\byield /g, "await ");
+  };
+  const run = (code) => new Function("company", "amount", "updatedWalletAmount", `return (async () => { ${code} })();`);
+  const liveAddFund = run(block(live, "company.amount = updatedWalletAmount;", "yield company.save();"));
+  const newAddFund = run(block(patched, "/*MCM_WALLET_ATOMIC_V1 add the top-up", "yield company.reload();"));
+  const liveAuto = run(block(live, "const totalAmount = (Number(company.amount) + Number(amount));", "yield company.update({ amount: totalAmount });"));
+  const newAuto = run(block(patched, "/*MCM_WALLET_ATOMIC_V1 atomic add", "const totalAmount = Number(company.amount);"));
+
+  const { Sequelize, DataTypes } = require(path.join(NM, "sequelize"));
+  const s = new Sequelize(URL_, { logging: false, dialectModule: require(path.join(NM, "mysql2")) });
+  const Company = s.define("Company", { uuid: { type: DataTypes.STRING(36), primaryKey: true }, amount: DataTypes.DECIMAL(15, 3) }, { tableName: "companies", timestamps: false });
+  const { createSequelizeStore } = require(path.join(LIB, "store.sequelize.js"));
+  const store = createSequelizeStore({ sequelize: s });
+  const W = "c0000000-0000-4000-8000-0000000000ff";
+  const amountOf = async () => Number((await Company.findByPk(W)).amount);
+  const scenario = async (webhook, kind) => {
+    await s.query("DELETE FROM wallet_entries WHERE company_uuid = :W", { replacements: { W } });
+    await s.query("DELETE FROM companies WHERE uuid = :W", { replacements: { W } });
+    await s.query("INSERT INTO companies (uuid, name, amount) VALUES (:W, 'Wallet test', 100.000)", { replacements: { W } });
+    const company = await Company.findByPk(W);                   // the webhook's instance, read first
+    const updatedWalletAmount = 100 + 50;                        // Add Fund intent: balance at intent time + top-up
+    assert.equal(await store.debitWallet(W, 3000, { key: `kit-debit-${kind}-${Math.random()}`, kind: "charge", note: "seat" }), 7000, "the kit debit");
+    await webhook(company, 50, updatedWalletAmount);
+    return amountOf();
+  };
+  try {
+    assert.equal(await scenario(liveAddFund, "a1"), 150, "LIVE Add Fund: the $30 debit is erased");
+    assert.equal(await scenario(newAddFund, "a2"), 120, "PATCHED Add Fund: 100 - 30 + 50");
+    assert.equal(await scenario(liveAuto, "b1"), 150, "LIVE auto-recharge: the debit is erased");
+    assert.equal(await scenario(newAuto, "b2"), 120, "PATCHED auto-recharge keeps it");
+  } finally {
+    await s.query("DELETE FROM wallet_entries WHERE company_uuid = :W", { replacements: { W } });
+    await s.query("DELETE FROM companies WHERE uuid = :W", { replacements: { W } });
+    await s.close();
+  }
+});

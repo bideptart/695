@@ -7,7 +7,8 @@
 #
 # <STAMP> is the one apply-licensing.sh printed (files are *.bak-licensing-<STAMP>).
 #
-# Restores app.js and controllers/CronController.js from their backups and
+# Restores every file patched in that window (app.js, CronController, the guarded
+# routers and - if --also-wallet-atomic was used - PaymentController / Didww) and
 # removes dist/helpers/licensing/ files that did not exist before. The columns
 # added to company_licenses and sites are left (nullable/defaulted, unused by
 # the existing code). --drop-tables first dumps the licensing tables to
@@ -24,9 +25,7 @@ LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
 D="$LIVE/dist"
 FOUND=0
 for f in app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do
-  [ -f "$D/$f.bak-walletatomic-$STAMP" ] && echo "   restore $f from $f.bak-walletatomic-$STAMP (wallet patch)"
-  case "$f" in controllers/Stripe/*|controllers/DID/*) continue ;; esac
-  if [ -f "$D/$f.bak-licensing-$STAMP" ]; then echo "   restore $f from $f.bak-licensing-$STAMP"; FOUND=1; else echo "   (no backup for $f with stamp $STAMP)"; fi
+  if [ -f "$D/$f.bak-licensing-$STAMP" ]; then echo "   restore $f from $f.bak-licensing-$STAMP"; FOUND=1; else echo "   (no backup for $f with stamp $STAMP - not changed in that window)"; fi
 done
 for h in "$D"/helpers/licensing/*.js; do
   [ -e "$h" ] || continue
@@ -37,7 +36,7 @@ done
 if [ $APPLY = 0 ]; then echo; echo "DRY RUN - nothing changed. Add --apply to do it."; exit 0; fi
 
 for f in app.js controllers/CronController.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js; do [ -f "$D/$f.bak-licensing-$STAMP" ] && cp -a "$D/$f.bak-licensing-$STAMP" "$D/$f"; done
-for f in controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do [ -f "$D/$f.bak-walletatomic-$STAMP" ] && cp -a "$D/$f.bak-walletatomic-$STAMP" "$D/$f"; done
+for f in controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js; do [ -f "$D/$f.bak-licensing-$STAMP" ] && cp -a "$D/$f.bak-licensing-$STAMP" "$D/$f"; done
 for h in "$D"/helpers/licensing/*.js; do
   [ -e "$h" ] || continue
   if [ -f "$h.bak-licensing-$STAMP" ]; then cp -a "$h.bak-licensing-$STAMP" "$h"; else rm -f "$h"; fi

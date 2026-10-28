@@ -199,17 +199,20 @@ licensing write and every renewal**, inside the same org-lock transaction, `sync
 |---|---|---|---|
 | active | ACTIVE | renewal day (co-termed) | N |
 | trial | ACTIVE | trial end (= first bill) | Y |
-| hold (renewal unpaid) | `hold_grace_days = 0` (default): **EXPIRED** - today's meaning of an unpaid plan, everyone is signed out; `> 0`: ACTIVE with expiry = renewal + grace, so the owner can pay with Renew now | renewal (+ grace) | unchanged rule |
+| hold (renewal unpaid) | **default `hold_grace_days = 3`** (owner decision 28 Oct 2026): ACTIVE with expiry = renewal + 3, so nobody is signed out and the owner can pay with Renew now; `0`: EXPIRED at once (everyone signed out) | renewal + grace | N |
 | suspended (cancelled at renewal) | EXPIRED (renewable, like a plan not renewed) | the day it ended | N |
 
 plus `plan_uuid` = main plan (owner's seat), `plan_duration` = 1 \| 12, `licenses` = licence rows not
 revoked. `plan_status = 'INACTIVE'` (switched off by a super admin) is never overwritten. Test:
 `fixes.test.cjs` ports the cron's predicate and AuthMiddleware's check.
 
-**Owner decision needed:** with `hold_grace_days = 0` a failed renewal signs the owner out too, and
-`AuthMiddleware`'s plan-renewal token does not allow `/api/licensing/*`, so the owner cannot pay inside
-Licensing. Either set a grace (`licensing_settings.hold_grace_days`) or add
-`/api/licensing/renewal/simulate` to `PLAN_RENEW_ALLOWED_ROUTES` (not done by this kit).
+**Failed renewal (owner decision 28 Oct 2026):** a declined renewal puts the account on **hold** for
+`hold_grace_days` (default **3**, editable per org in `licensing_settings`). During the grace the snapshot
+says `org.state = 'hold'`, `companies` stays ACTIVE with expiry = renewal + grace (the live expiry cron and
+AuthMiddleware leave everyone signed in), and the renewal is retried on every renewal-job run with a new
+attempt key (one charge attempt per run). Paid within the grace → active, next renewal date. Still unpaid
+on the day after the grace → state `suspended`, `companies.plan_status = EXPIRED` (the live cron expires
+it the same day), no more charge attempts. With `hold_grace_days = 0` the plan is EXPIRED at once.
 
 Backfill: one subscription per company from its expiry; seats = max(`companies.licenses`, licence rows) -
 missing paid seats are added as free seats of the company plan - and `licenses` set to that count.
@@ -218,16 +221,20 @@ missing paid seats are added as free seats of the company plan - and `licenses` 
 
 `patch_dist.py` puts `billingGuard.refuseIfLicensing` right after `AuthMiddleware` on
 `POST /api/payment/plan-renew`, `/api/payment/charge` (plan change), `/api/payment/upgrade-trial-plan`,
-`/api/user/buy-license`, `/api/user/revoke-license`, `/api/company-addon/buy`, `/api/company-addon/cancel`.
+`/api/user/buy-license`, `/api/user/revoke-license`, **`/api/user/add-member`** (it charges for seats
+beyond `companies.licenses`; a licensing company adds people through Licensing › Invite),
+`/api/company-addon/buy`, `/api/company-addon/cancel`.
 A company with a `licensing_subscriptions` row gets `409 { success:false, code:'BILLED_IN_LICENSING',
 message:'Billing for this company is managed in Licensing.' }`; every other company is untouched. Before
 the migration (no table) every request passes; any other DB error answers 503 (no money taken).
-The old `renewPlanCron` (off) skips licensing companies. Not guarded: `/api/user/add-member` (charges
-for seats beyond `companies.licenses` - blocking it would block adding people; see §8).
+The old `renewPlanCron` (off) skips licensing companies.
 
-### 3.5 Optional: atomic wallet writers (`patch_wallet_atomic.py`, `--also-wallet-atomic`)
+### 3.5 Atomic wallet writers (`patch_wallet_atomic.py`, `--apply --also-wallet-atomic`)
 
-Not in the default apply; changes existing payment code, owner's yes needed. Add Fund webhook set an
+Approved for the production window (28 Oct 2026): `apply-licensing.sh --apply --also-wallet-atomic`
+installs it with licensing in one window, one stamp, one set of `.bak-licensing-<STAMP>` backups, one
+`rollback.sh <STAMP>`. The dry run prints each change as a diff. Proven on a patched scratch copy against
+MySQL: after a kit debit, the live Add Fund / auto-recharge code erases it, the patched code keeps it. Add Fund webhook set an
 absolute balance computed at intent time (erasing anything spent since) → `company.increment(top-up)`
 (the webhook already drops repeated Stripe event ids); auto-recharge webhook and three Didww paths did
 read-then-write → `increment`. Until it is installed, a top-up in flight can overwrite a licensing debit.
@@ -285,7 +292,8 @@ org live/test mode from `stripeModeStore`). Simulate renewal is refused on a non
 
 ```
 bash server/services-104/licensing/apply-licensing.sh            # dry run: patch a copy, run all tests on it
-bash server/services-104/licensing/apply-licensing.sh --apply    # dump → migrate → patch dist → pm2 restart → probe
+bash server/services-104/licensing/apply-licensing.sh --apply --also-wallet-atomic   # dump → migrate → patch dist (+ wallet) → pm2 restart → smoke
+bash server/services-104/licensing/apply-licensing.sh --smoke    # any time after: read-only 401 probes, pm2 status, error-log grep, roll-back triggers
 cd /var/www/prod/default-api && node dist/helpers/licensing/backfill.js           # report only
 cd /var/www/prod/default-api && node dist/helpers/licensing/backfill.js --apply
 bash server/services-104/licensing/rollback.sh <STAMP> [--apply] [--drop-tables]
@@ -302,9 +310,8 @@ company with `renewal_date = companies.plan_expiration_date`, cycle from `plan_d
   changes its price here, not yet the features that person gets. Needs an owner decision and a separate change.
 * **Invitation e-mail**: `invite` reserves the seat; the e-mail and the `users` row are still the People
   module's (`/api/invite`, add member). `acceptInvite` links the seat to the user with that e-mail.
-* **Plan allowances at renewal**: the old renewal refills `companies.credits`, `call_duration`, free SMS/MMS
-  and AI free minutes from the plan; the licensing renewal does not yet.
-* **`/api/user/add-member`** still charges for seats beyond `companies.licenses` outside Licensing.
+* **Plan allowances at renewal - NOT included (owner decision 28 Oct 2026, keep today's behaviour):** the
+  licensing renewal does not refill `companies.credits`, `call_duration`, free SMS/MMS or AI free minutes.
 * **Suspended seat access**: `seat_status = 'suspended'` is recorded; sign-in/call access is not yet
   enforced from it (the People module's `users.status SUSPENDED` is separate and untouched).
 * **Real Stripe driver**, **promo codes**, quarterly / half-yearly cycles.
