@@ -17,10 +17,10 @@ const plan = (uuid, name, month, year, extra = {}) =>
   Object.assign({ uuid, plan_name: name, status: "A", is_trial: 0, cost: [{ type: "MONTHLY", original_price: month }].concat(year === null ? [] : [{ type: "YEARLY", original_price: year }]) }, extra);
 
 const PLANS = [
-  plan("bp-std", "Business phone Standard", 20, 204, { is_trial: 1 }),
-  plan("bp-pro", "Business phone Pro", 32, 326, { is_trial: 1 }),
+  plan("bp-std", "Business phone Standard", 20, 204, { trial_period: 14 }),
+  plan("bp-pro", "Business phone Pro", 32, 326, { trial_period: 14 }),
   plan("bp-ent", "Business phone Enterprise", 0, null, { billing_model: "QUOTE" }),
-  plan("sell-ess", "Sell Essentials", 45, 420, { product_line: "SELL", is_trial: 1 }),
+  plan("sell-ess", "Sell Essentials", 45, 420, { product_line: "SELL", trial_period: 14 }),
   plan("sell-adv", "Sell Advanced", 99, 1020, { product_line: "SELL", sales_led: 1 }),
   plan("ai-chat", "AI chat agent", 25, 255, { product_line: "AI" }),
 ];
@@ -69,9 +69,9 @@ function acme(over = {}) {
 
 function makeWorld(opts = {}) {
   let today = opts.today || TODAY;
-  const store = createMemoryStore({ plans: PLANS, catalogue: CATALOGUE, overrides: OVERRIDES, orgs: [acme(opts.org || {})] });
-  const gateway = createSimulatedGateway();
-  const svc = createLicensingService({ store, gateway, clock: () => today, now: () => `${today}T12:00:00.000Z` });
+  const store = createMemoryStore({ plans: opts.plans || PLANS, catalogue: CATALOGUE, overrides: opts.overrides || OVERRIDES, orgs: [acme(opts.org || {})] });
+  const gateway = opts.gateway || createSimulatedGateway();
+  const svc = createLicensingService({ store, gateway, taxProvider: opts.taxProvider, clock: () => today, now: () => `${today}T12:00:00.000Z` });
   const as = (role, personId, extra = {}) => Object.assign({ orgId: "org-acme", personId, role, actorName: personId }, extra);
   return {
     store, gateway, svc,
@@ -88,4 +88,10 @@ function makeWorld(opts = {}) {
 let keyN = 0;
 const key = (p = "test") => `${p}-key-${++keyN}-${Date.now()}`;
 
-module.exports = { makeWorld, key, PLANS, CATALOGUE, TODAY, RENEWAL, LIB };
+/* CronController.checkPlanExpiry, ported: a company is set EXPIRED when
+   plan_status = 'ACTIVE' and plan_expiration_date < today. */
+const cronWouldExpire = (company, today) => company.plan_status === "ACTIVE" && !!company.plan_expiration_date && company.plan_expiration_date < today;
+/* AuthMiddleware: anything but ACTIVE signs everyone out. */
+const authLogsOut = (company) => company.plan_status !== "ACTIVE";
+
+module.exports = { makeWorld, key, PLANS, CATALOGUE, OVERRIDES, TODAY, RENEWAL, LIB, KIT_LIB, cronWouldExpire, authLogsOut };

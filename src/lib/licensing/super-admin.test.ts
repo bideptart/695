@@ -8,6 +8,7 @@ import {
 } from './super-admin';
 
 const orgs = () => createMemoryApi({ plans: GUIDE_PLANS, addonCatalogue: GUIDE_ADDONS, storage: null }).organizations();
+const orgsOf = orgs;
 
 test('every organization is read, as super admin', async () => {
   const all = await orgs();
@@ -75,3 +76,28 @@ test('alerts, reports, orders, invoices, audit and add-ons read without error', 
   for (const r of addonRowsByAddon(all)) assert.ok(r.assigned >= 0);
 });
 
+
+test('activityTotals and invoicesByMonth count the organizations\' own records', async () => {
+  const { activityTotals, invoicesByMonth } = await import('./super-admin');
+  const list = await orgsOf();
+  const all = activityTotals(list, 'all');
+  assert.equal(all.invoices, list.reduce((n, o) => n + o.invoices.length, 0));
+  assert.equal(all.payments, list.reduce((n, o) => n + o.payments.length, 0));
+  assert.ok(all.seatsBought >= 30);
+  const months = invoicesByMonth(list);
+  assert.deepEqual(months.map((m) => m.month), [...months.map((m) => m.month)].sort());
+  assert.equal(months.reduce((n, m) => n + m.count, 0), all.invoices);
+});
+
+test('planCards: per-plan counts, list-price monthly cost, holders and the one-person-one-plan check', async () => {
+  const { planCards, peopleOnMoreThanOnePlan } = await import('./super-admin');
+  const o = await orgsOf();
+  const cards = planCards(o);
+  const total = cards.reduce((n, c) => n + c.purchased, 0);
+  assert.equal(total, 30);
+  for (const c of cards) {
+    assert.equal(c.assigned + c.pending + c.available, c.purchased);
+    assert.equal(c.holders.reduce((n, h) => n + h.purchased, 0), c.purchased);
+  }
+  assert.equal(peopleOnMoreThanOnePlan(o), 0);
+});

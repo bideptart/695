@@ -80,7 +80,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
             Cancel
           </Button>
           <Button type="button" variant="primary" disabled={!usable || !sure || !!st?.blocked || act.busy} onClick={confirm}>
-            {cycleSwitch ? 'Confirm switch' : `Confirm ${verb}`}
+            {cycleSwitch ? 'Confirm switch' : kind === 'downgrade' ? 'Schedule Downgrade' : `Confirm ${verb}`}
           </Button>
         </>
       }
@@ -132,6 +132,11 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
               </li>
             ) : null}
           </ul>
+          {kind === 'downgrade' && diff.losses.length ? (
+            <Note tone="warn" className="mt-3">
+              <b>Check your integrations and configuration.</b> Anything connected to what is no longer included will stop being available.
+            </Note>
+          ) : null}
         </div>
       ) : null}
 
@@ -161,13 +166,24 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
       </div>
 
       {s.showPrices ? (
+        <div>
+          <SectionLabel>Billing adjustment (estimate)</SectionLabel>
+          <Rows
+            rows={[
+              [estimateLabel, `${formatCents(now.subtotalCents)} → ${formatCents(after.subtotalCents)}`],
+              [cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} change` : 'Change', `${after.subtotalCents - now.subtotalCents >= 0 ? '+' : '\u2212'}${formatCents(Math.abs(after.subtotalCents - now.subtotalCents))} a ${periodWord(target)}`],
+            ]}
+          />
+        </div>
+      ) : null}
+
+      {s.showPrices ? (
         total > 0 ? (
           <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="tax included" />
         ) : (
           <Rows
             rows={[
-              [estimateLabel, `${formatCents(now.subtotalCents)} → ${formatCents(after.subtotalCents)}`],
-              ['Charged today', formatCents(0)],
+              [kind === 'downgrade' ? 'Charge today' : 'Charged today', kind === 'downgrade' ? 'None. The new price starts on the effective date.' : formatCents(0)],
               ['Effective date', fmtDay(effective)],
             ]}
           />

@@ -333,3 +333,81 @@ export const historyRows = (s: LicensingSnapshot): HistoryRow[] => {
   }
   return rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 };
+
+/* ------------------------------------------------- My Plans sub-tabs by role */
+
+export interface PlansSubTab {
+  id: 'overview' | 'change-plan' | 'includes' | 'my-addons' | 'status' | 'history';
+  label: string;
+}
+
+/* The sub-tabs of My Plans for one role, as the guide shows them. The owner
+   changes the plan; a Location Admin sees what the plan includes (and the
+   history); a Group Admin the same without history; an Agent sees only their own
+   plan, add-ons and status. */
+export const plansSubTabsFor = (role: string): PlansSubTab[] => {
+  const T: Record<PlansSubTab['id'], PlansSubTab> = {
+    overview: { id: 'overview', label: 'Overview' },
+    'change-plan': { id: 'change-plan', label: 'Change plan' },
+    includes: { id: 'includes', label: 'What\u2019s included' },
+    'my-addons': { id: 'my-addons', label: 'My add-ons' },
+    status: { id: 'status', label: 'Status and mode' },
+    history: { id: 'history', label: 'History' },
+  };
+  if (role === 'location_admin') return [T.overview, T.includes, T.status, T.history];
+  if (role === 'group_admin') return [T.overview, T.includes, T.status];
+  if (role === 'agent') return [T.overview, T.includes, T['my-addons'], T.status];
+  return [T.overview, T['change-plan'], T.status, T.history];
+};
+
+/* The next plan up in the same product line (by list order), or null. Used for "Not in your plan". */
+export const nextStepUp = (s: LicensingSnapshot, plan: PricingPlan | null): PricingPlan | null => {
+  if (!plan) return null;
+  const line = productOf(plan);
+  const ladder = plansForProduct(s.plans, line).filter((p) => !isSalesLed(p));
+  const i = ladder.findIndex((p) => p.uuid === plan.uuid);
+  return i >= 0 && i < ladder.length - 1 ? ladder[i + 1] : null;
+};
+
+/* -------------------------------------------------- My Plans: subscription history */
+
+export interface SubHistoryRow {
+  id: string;
+  previous: string;
+  next: string;
+  type: string;
+  by: string;
+  requested: string;
+  effective: string;
+  impactCents: number | null;
+  status: 'Applied' | 'Scheduled' | 'Requested' | 'Cancelled';
+}
+
+const ORDER_STATUS: Record<string, SubHistoryRow['status']> = { completed: 'Applied', scheduled: 'Scheduled', requested: 'Requested', cancelled: 'Cancelled' };
+const TYPE_OF: Record<string, string> = { seats: 'Licences', plan_change: 'Person plan', addon: 'Add-on', subscription: 'Plan selected' };
+
+/* Subscription changes as the guide's History shows them: what it was, what it became,
+   who asked, when it took effect and what it cost. Built from the orders; renewals and
+   wallet top-ups are billing, not changes, so they are left out. Newest first. */
+export const subscriptionHistory = (s: LicensingSnapshot): SubHistoryRow[] => {
+  const owner = personOf(s, s.org.ownerPersonId)?.name ?? 'Account Owner';
+  return s.orders
+    .filter((o) => o.kind in TYPE_OF)
+    .map((o): SubHistoryRow => {
+      let previous = '—';
+      let next = o.summary;
+      let type = TYPE_OF[o.kind];
+      let effective = o.at;
+      if (o.kind === 'plan_change') {
+        const m = /^(.*?): (.*?) to (.*?)(?:, billed \w+)?(?: on (\d{4}-\d{2}-\d{2}))?$/.exec(o.summary);
+        if (m) {
+          previous = `${m[1]} on ${m[2]}`;
+          next = `${m[1]} on ${m[3]}`;
+          if (m[4]) effective = `${m[4]}T00:00:00Z`;
+          if (m[1] === 'Your plan') type = 'Main plan';
+        }
+      }
+      return { id: o.id, previous, next, type, by: owner, requested: o.at, effective, impactCents: o.amountCents, status: ORDER_STATUS[o.status] ?? 'Applied' };
+    })
+    .sort((a, b) => (a.requested < b.requested ? 1 : a.requested > b.requested ? -1 : 0));
+};

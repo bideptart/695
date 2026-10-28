@@ -31,7 +31,7 @@ export type LicensingDialog =
   | { type: 'buy-addon'; addonId: string }
   | { type: 'assign-addon'; addonId: string }
   | { type: 'see-people'; addonId: string }
-  | { type: 'top-up' }
+  | { type: 'top-up'; amountCents?: number }
   | { type: 'add-location' }
   | { type: 'edit-location'; locationId: string }
   | { type: 'revoke-seat'; seatId: string }

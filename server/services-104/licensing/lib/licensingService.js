@@ -39,7 +39,42 @@ const DEFAULT_SETTINGS = Object.freeze({
   taxRate: 0,
   autoTopUp: { on: false, belowCents: 0, addCents: 10000 },
   topUpSteps: [5000, 10000, 25000],
+  /* Owner decision (28 Oct 2026): a declined renewal puts the account on HOLD
+     for 3 days - companies stays ACTIVE (expiry = renewal + 3) so nobody is
+     signed out, the renewal is retried on every renewal-job run, and the owner
+     can pay with Renew now. After the grace, unpaid -> suspended, companies
+     EXPIRED (the live cron would expire it on that day anyway). 0 = sign out
+     at once. Editable per org: licensing_settings.hold_grace_days. */
+  holdGraceDays: 3,
 });
+
+/** What companies must say for a subscription, so the live code that still
+    reads companies (CronController.checkPlanExpiry / planInactive /
+    releaseInactiveDID, AuthMiddleware, the dialplan's concurrent-call cap)
+    sees the same thing as Licensing. Written in the SAME transaction as every
+    subscription change.
+      active     ACTIVE,  expiry = renewal day,              is_trial N
+      trial      ACTIVE,  expiry = trial end (= renewal),     is_trial Y
+      hold       grace > 0: ACTIVE, expiry = renewal + grace;
+                 grace = 0: EXPIRED, expiry = renewal (live meaning of unpaid)
+      suspended  EXPIRED, expiry = the day it ended (cancelled; renewable)
+    plan_status INACTIVE (switched off by a super admin) is never overwritten
+    (the store keeps it). licenses = bought seats that are not revoked. */
+function deriveCompany(sub, seats, settings) {
+  if (!sub) return null;
+  const grace = Math.max(0, Number((settings && settings.holdGraceDays) || 0));
+  const out = {
+    plan_uuid: sub.mainPlanUuid, plan_duration: sub.cycle === "YEARLY" ? 12 : 1,
+    licenses: seats.filter((x) => x.status !== "revoked").length,
+    plan_expiration_date: sub.renewal, plan_status: "ACTIVE", is_trial: "N",
+  };
+  if (sub.state === "trial") { out.is_trial = "Y"; out.plan_expiration_date = sub.trialEnd || sub.renewal; }
+  else if (sub.state === "hold") {
+    if (grace > 0) out.plan_expiration_date = R.formatDay(R.parseDay(sub.renewal) + grace * 86400000);
+    else out.plan_status = "EXPIRED";
+  } else if (sub.state === "suspended") out.plan_status = "EXPIRED";
+  return out;
+}
 
 /** users.role (system role, see helpers/roleGuard) -> licensing role. */
 function roleFromSystem(systemRole) {
@@ -66,6 +101,11 @@ function createLicensingService(deps) {
   const clock = deps.clock || (() => new Date().toISOString().slice(0, 10));
   const now = deps.now || (() => new Date().toISOString());
   const notifier = deps.notifier || { inviteSent: async () => {} };
+  /* Tax. On the simulated gateway: settings.taxRate. On a real gateway: the
+     same Stripe Tax calculation today's renewals use (lib/tax.stripe.js,
+     company address); settings.taxRate is then ignored. A tax that cannot be
+     calculated stops the charge - it is never silently 0. */
+  const taxProvider = deps.taxProvider || null;
 
   /* ------------------------------------------------------------ state */
 
@@ -80,7 +120,7 @@ function createLicensingService(deps) {
     settings.pay = Object.assign({}, R.DEFAULT_PAY_POLICY, (rawSettings && rawSettings.pay) || {});
     settings.autoTopUp = Object.assign({}, DEFAULT_SETTINGS.autoTopUp, (rawSettings && rawSettings.autoTopUp) || {});
     if (!Array.isArray(settings.topUpSteps)) settings.topUpSteps = DEFAULT_SETTINGS.topUpSteps.slice();
-    ["upgradeCharge", "trialDays", "taxRate"].forEach((k) => { if (settings[k] === undefined || settings[k] === null) settings[k] = DEFAULT_SETTINGS[k]; });
+    ["upgradeCharge", "trialDays", "taxRate", "holdGraceDays"].forEach((k) => { if (settings[k] === undefined || settings[k] === null) settings[k] = DEFAULT_SETTINGS[k]; });
     const planBy = new Map(plans.map((p) => [p.uuid, p]));
     return { org, sub, settings, plans, planBy, catalogue, overrides, people, locations, groups, seats, scheduled, held, assignments, wallet, cards };
   }
@@ -93,7 +133,9 @@ function createLicensingService(deps) {
   const ownerSeat = (st) => seatOfPerson(st, st.org.ownerPersonId);
   const mainPlan = (st) => (st.sub && st.planBy.get(st.sub.mainPlanUuid)) || null;
   const cycleOf = (st) => (st.sub && st.sub.cycle) || "MONTHLY";
-  const primaryCard = (st) => st.cards.find((c) => c.primary) || st.cards[0] || null;
+  /* Only the primary card is ever charged, as today's renewal does
+     (CronController: Card.findOne({ is_primary: 1 })); no fallback. */
+  const primaryCard = (st) => st.cards.find((c) => c.primary && c.id) || null;
   const nameOf = (p) => (p ? p.name || p.email : "someone");
   const planName = (p) => (p ? p.plan_name : "an unknown plan");
   const inTrial = (st) => !!(st.sub && st.sub.state === "trial");
@@ -106,12 +148,24 @@ function createLicensingService(deps) {
   };
   const addonState = (st, row, plan) => R.addonAvailability(row, plan ? overrideFor(st, row, plan.uuid) : null);
   /** Monthly unit price of an add-on on a plan, in cents, or null. */
+  /* An ADD_ON override price of 0 or none falls back to the catalogue price:
+     free only through state INCLUDED (rules.addonAvailability agrees). */
   const addonUnitCents = (st, row, plan) => {
     const o = plan ? overrideFor(st, row, plan.uuid) : null;
     if (o && o.state === "INCLUDED") return 0;
-    if (o && o.overridePriceCents !== null && o.overridePriceCents !== undefined) return o.overridePriceCents;
+    if (o && Number(o.overridePriceCents) > 0) return o.overridePriceCents;
     return row.priceCents;
   };
+  const realTax = () => !gateway.simulated;
+  /** Subtotal -> {subtotalCents, taxCents, totalCents}. */
+  async function priced(st, subtotalCents, reference) {
+    if (subtotalCents <= 0) return R.withTax(0, 0);
+    if (!realTax()) return R.withTax(subtotalCents, Number(st.settings.taxRate) || 0);
+    if (!taxProvider) throw Object.assign(new Error("No tax provider on a real gateway."), { licensingCode: "error" });
+    const t = await taxProvider(st.org.id, subtotalCents, reference);
+    const taxCents = Math.max(0, Math.round(Number(t && t.taxCents) || 0));
+    return { subtotalCents, taxCents, totalCents: subtotalCents + taxCents, taxCalculationId: t && t.calculationId };
+  }
 
   /* ---------------------------------------------------------- snapshot */
 
@@ -145,7 +199,8 @@ function createLicensingService(deps) {
       } : null,
       settings: {
         upgradeCharge: st.settings.upgradeCharge, pay: Object.assign({}, st.settings.pay), trialDays: st.settings.trialDays,
-        trialPlanUuids: st.plans.filter((p) => Number(p.is_trial) === 1).map((p) => p.uuid),
+        /* As live sign-up (AuthController): a plan offers a trial when trial_period > 0. */
+        trialPlanUuids: st.plans.filter((p) => Number(p.trial_period) > 0).map((p) => p.uuid),
       },
       plans: st.plans,
       locations: st.locations.map((l) => ({ id: l.id, name: l.name, address: l.address || "", region: l.region || "", timezone: l.timezone || "", adminPersonId: l.adminPersonId || null, active: l.active !== false })),
@@ -368,11 +423,25 @@ function createLicensingService(deps) {
       const state = st.sub ? st.sub.state : null;
       if (state === "suspended" && !SUSPEND_ALLOWED.has(name)) { result = fail("blocked", "The account is suspended."); return; }
       if (state === "hold" && HOLD_BLOCKED.has(name)) { result = fail("blocked", "The account is on hold until the renewal is paid. Top up or update the card, then retry the renewal."); return; }
-      result = await fn(st);
+      try {
+        result = await fn(st);
+      } catch (e) {
+        if (!e || !e.licensingCode) throw e;
+        result = fail(e.licensingCode, `${e.message} Nothing was charged.`);
+      }
+      if (result.ok) await syncCompany(orgId, ctx.auth);
       if (!result.ok && result.code !== "invalid") await activity(ctx, orgId, name, result.message, result.code === "blocked" ? "blocked" : "failed");
     });
     if (!result.ok) return result;
     return { ok: true, message: result.message, snapshot: await snapshotFor(ctx, orgId) };
+  }
+
+  /** Re-reads the subscription and seats and writes companies to match
+      (deriveCompany). Inside the org lock = the same DB transaction. */
+  async function syncCompany(orgId) {
+    const [sub, seats, settings] = await Promise.all([store.getSubscription(orgId), store.listSeats(orgId), store.getSettings(orgId)]);
+    const f = deriveCompany(sub, seats, Object.assign({}, DEFAULT_SETTINGS, settings || {}));
+    if (f) await store.syncCompany(orgId, f);
   }
 
   const inScopeLocation = (ctx, locationId) => ctx.role === "owner" || !ctx.locationIds || ctx.locationIds.includes(locationId);
@@ -428,7 +497,7 @@ function createLicensingService(deps) {
       if (ctx.role !== "owner") return fail("blocked", "Every seat is in use. Ask the Account Owner, who can buy seats while inviting.");
       const q = R.quoteSeats(plan, need, cycle, clock(), st.sub.renewal, policyOf(st));
       if (!q) return fail("invalid", `${planName(plan)} cannot be bought here.`);
-      const charge = inTrial(st) ? R.withTax(0, 0) : q.charge;
+      const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, q.charge.subtotalCents, "seats");
       const note = `${need} × ${planName(plan)} seat${need === 1 ? "" : "s"}, prorated to ${st.sub.renewal}`;
       const pay = await collect(ctx, st, "seat", charge.totalCents, key, note);
       if (!pay.ok) return pay;
@@ -479,7 +548,7 @@ function createLicensingService(deps) {
       await activity(ctx, st.org.id, "Plan change scheduled", `${who}: ${planName(from)} to ${planName(to)} from ${q.effective}. Nothing charged today.`, "done", locId);
       return { ok: true, message: `${who} moves to ${planName(to)} on ${q.effective}. Nothing is charged today.`, quote: q };
     }
-    const charge = inTrial(st) ? R.withTax(0, 0) : q.charge;
+    const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, q.charge.subtotalCents, "plan_change");
     const note = `${who}: ${planName(to)}, ${q.note}`;
     const pay = await collect(ctx, st, "plan_change", charge.totalCents, key, note);
     if (!pay.ok) return pay;
@@ -525,6 +594,16 @@ function createLicensingService(deps) {
     const orgId = st.org.id;
     const sub = st.sub;
     if (!sub || sub.state === "suspended") return { ok: true, skipped: "no live subscription", message: "Nothing to renew." };
+    if (sub.state === "hold") {
+      const grace = Math.max(0, Number(st.settings.holdGraceDays) || 0);
+      const lastDay = R.formatDay(R.parseDay(sub.renewal) + grace * 86400000);
+      if (R.parseDay(asOf) > R.parseDay(lastDay)) {
+        sub.state = "suspended";
+        await store.saveSubscription(orgId, sub);
+        await activity(ctx, orgId, "Account suspended", `The renewal of ${sub.renewal} was not paid within the ${grace}-day grace (last day ${lastDay}).`, "failed");
+        return { ok: true, suspended: true, message: `The renewal of ${sub.renewal} was not paid by ${lastDay}. The account is suspended.` };
+      }
+    }
     const billDay = sub.renewal;
     if (R.parseDay(billDay) > R.parseDay(asOf)) return { ok: true, skipped: "not due", message: `Nothing is due before ${billDay}.` };
     if (sub.cancelAtRenewal) {
@@ -565,7 +644,10 @@ function createLicensingService(deps) {
       if (state === "included" || unit === null || unit === undefined) continue;
       addonLines.push({ addonId: h.addonKey, name: row.name, qty: h.qty, unitCents: unit * R.cycleMonths(sub.cycle) });
     }
-    const bill = R.buildBill(seats, addonLines, sub.cycle, Number(st.settings.taxRate) || 0);
+    const bill = R.buildBill(seats, addonLines, sub.cycle, 0);
+    const taxed = await priced(st, bill.subtotalCents, "renewal");
+    bill.taxCents = taxed.taxCents;
+    bill.totalCents = taxed.totalCents;
     const next = R.nextRenewal(billDay, sub.cycle);
     const attempt = Number(sub.renewalAttempts || 0) + 1;
     const key = `renewal:${orgId}:${billDay}:${attempt}`;
@@ -576,8 +658,10 @@ function createLicensingService(deps) {
       sub.state = "hold";
       sub.renewalAttempts = attempt;
       await store.saveSubscription(orgId, sub);
-      await activity(ctx, orgId, "Renewal failed", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message} The account is on hold.`, "failed");
-      return { ok: true, held: true, appliedChanges: applied, bill, message: `The renewal of ${fmt(bill.totalCents)} was not paid (${pay.message}). The account is on hold.` };
+      const grace = Math.max(0, Number(st.settings.holdGraceDays) || 0);
+      const until = R.formatDay(R.parseDay(billDay) + grace * 86400000);
+      await activity(ctx, orgId, "Renewal failed", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message} The account is on hold${grace ? ` until ${until}; retried on every renewal run` : ""}.`, "failed");
+      return { ok: true, held: true, appliedChanges: applied, bill, message: `The renewal of ${fmt(bill.totalCents)} was not paid (${pay.message}). The account is on hold${grace ? ` until ${until}` : ""}.` };
     }
     if (pay.payment) await store.updatePayment(orgId, pay.payment.id, { invoiceId: inv.id });
     await store.insertOrder(orgId, { key, at: now(), kind: "renewal", summary: note, amountCents: bill.totalCents, status: "completed", by: ctx.personId || null });
@@ -649,7 +733,7 @@ function createLicensingService(deps) {
       if (!st.sub) return fail("invalid", "Start a subscription first.");
       const q = R.quoteSeats(plan, i.qty, cycleOf(st), clock(), st.sub.renewal, policyOf(st));
       if (!q) return fail("invalid", `${planName(plan)} cannot be bought here.`);
-      const charge = inTrial(st) ? R.withTax(0, 0) : q.charge;
+      const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, q.charge.subtotalCents, "seats");
       const note = `${i.qty} × ${planName(plan)} seat${i.qty === 1 ? "" : "s"}, prorated to ${st.sub.renewal}`;
       const pay = await collect(ctx, st, "seat", charge.totalCents, i.idempotencyKey, note);
       if (!pay.ok) return pay;
@@ -826,7 +910,7 @@ function createLicensingService(deps) {
       const { days } = R.cycleBounds(st.sub.renewal, cycleOf(st));
       const left = R.daysLeft(clock(), st.sub.renewal);
       const sub = R.prorateCents(period * delta, days, left) + (row.setupFeeCents || 0) * delta;
-      const charge = inTrial(st) ? R.withTax(0, 0) : R.withTax(sub, Number(st.settings.taxRate) || 0);
+      const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, sub, "addon");
       const note = `${delta} more × ${row.name} (${heldQty} to ${i.qty}), prorated to ${st.sub.renewal}`;
       const pay = await collect(ctx, st, "addon", charge.totalCents, i.idempotencyKey, note);
       if (!pay.ok) return pay;
@@ -895,7 +979,13 @@ function createLicensingService(deps) {
       if (!name || name.length > 50) return fail("invalid", "Give the location a name (up to 50 characters).");
       if (st.locations.some((l) => l.name.toLowerCase() === name.toLowerCase())) return fail("conflict", `${name} already exists.`);
       if (i.adminPersonId && !personBy(st, i.adminPersonId)) return fail("invalid", "Choose the Location Admin from your people.");
-      const loc = await store.insertLocation(st.org.id, { name, address: String(i.address || ""), region: String(i.region || ""), timezone: String(i.timezone || ""), adminPersonId: i.adminPersonId || null, active: true });
+      /* sites.city / country / postal_code are NOT NULL: city defaults to
+         'Unknown', country to the company's country. */
+      const loc = await store.insertLocation(st.org.id, {
+        name, address: String(i.address || ""), region: String(i.region || ""), timezone: String(i.timezone || ""),
+        city: String(i.city || "").trim() || "Unknown", country: String(i.country || "").trim() || st.org.country || "Unknown",
+        postalCode: String(i.postalCode || "").trim().slice(0, 10), adminPersonId: i.adminPersonId || null, active: true,
+      });
       st.locations.push(loc);
       let extra = "";
       if (i.newAdmin && i.newAdmin.email) {
@@ -912,7 +1002,7 @@ function createLicensingService(deps) {
       const loc = st.locations.find((l) => l.id === id);
       if (!loc) return fail("invalid", "No such location.");
       const patch = {};
-      ["name", "address", "region", "timezone"].forEach((k) => { if (i && i[k] !== undefined) patch[k] = String(i[k]).trim(); });
+      ["name", "address", "region", "timezone", "city", "country", "postalCode"].forEach((k) => { if (i && i[k] !== undefined) patch[k] = String(i[k]).trim(); });
       if (patch.name === "") return fail("invalid", "The name cannot be empty.");
       if (patch.name && st.locations.some((l) => l.id !== id && l.name.toLowerCase() === patch.name.toLowerCase())) return fail("conflict", `${patch.name} already exists.`);
       if (i && i.adminPersonId !== undefined) {
@@ -937,9 +1027,12 @@ function createLicensingService(deps) {
     }),
 
     simulateRenewal: (ctx) => act(ctx, "simulateRenewal", { roles: OWNER }, async (st) => {
-      if (!gateway.simulated) return fail("blocked", "Simulate renewal only runs on the simulated gateway. Real renewals run on their date.");
       if (!st.sub) return fail("invalid", "There is no subscription.");
-      const r = await renewOrg(ctx, st, st.sub.renewal);
+      /* Simulated gateway: run the next renewal now (prototype "Simulate renewal").
+         Real gateway: "Renew now" - pays a renewal that is DUE (today or earlier,
+         e.g. retrying after a hold); never early. */
+      if (!gateway.simulated && R.parseDay(st.sub.renewal) > R.parseDay(clock())) return fail("blocked", `Nothing is due before ${st.sub.renewal}. Real renewals are never taken early.`);
+      const r = await renewOrg(ctx, st, gateway.simulated ? st.sub.renewal : clock());
       return { ok: true, message: r.message };
     }),
 
@@ -962,13 +1055,17 @@ function createLicensingService(deps) {
       const price = R.seatPrice(plan, cycle);
       if (!price) return fail("invalid", `${planName(plan)} has no ${cycle.toLowerCase()} price.`);
       const today = clock();
-      const trialOk = !!i.trial && Number(plan.is_trial) === 1;
-      if (i.trial && !trialOk) return fail("invalid", `${planName(plan)} has no free trial.`);
+      /* As live sign-up (AuthController): a trial only when plans.trial_period > 0,
+         for that many days; a card is required unless trial_requires_card = 'N'. */
+      const trialDays = Number(plan.trial_period) || 0;
+      const trialOk = !!i.trial && trialDays > 0;
+      if (i.trial && !trialOk) return fail("invalid", `${planName(plan)} does not offer a free trial.`);
+      if (trialOk && plan.trial_requires_card !== "N" && !primaryCard(st)) return fail("invalid", "This trial needs a card on file. Nothing is charged until the trial ends.");
       let sub;
       let pay = { ok: true, payment: null };
-      const charge = R.withTax(price.periodCents * seats, Number(st.settings.taxRate) || 0);
+      const charge = trialOk ? R.withTax(0, 0) : await priced(st, price.periodCents * seats, "signup");
       if (trialOk) {
-        const t = R.startTrial(today, Number(st.settings.trialDays) || 14);
+        const t = R.startTrial(today, trialDays || Number(st.settings.trialDays) || 14);
         sub = { cycle, renewal: t.firstBill, cancelAtRenewal: false, trialStart: t.start, trialEnd: t.end, state: "trial", mainPlanUuid: plan.uuid, pendingCycle: null, renewalAttempts: 0 };
       } else {
         sub = { cycle, renewal: R.nextRenewal(today, cycle), cancelAtRenewal: false, trialStart: null, trialEnd: null, state: "active", mainPlanUuid: plan.uuid, pendingCycle: null, renewalAttempts: 0 };
@@ -1002,6 +1099,7 @@ function createLicensingService(deps) {
       if (q.kind === "seats") {
         const plan = st.planBy.get(q.planUuid);
         const r = plan ? R.quoteSeats(plan, Number(q.qty), cycle, clock(), st.sub.renewal, policy) : null;
+        if (r) r.charge = await priced(st, r.charge.subtotalCents, "quote");
         return r ? { ok: true, quote: r } : fail("invalid", "That cannot be quoted.");
       }
       if (q.kind === "plan_change") {
@@ -1009,13 +1107,16 @@ function createLicensingService(deps) {
         const to = st.planBy.get(q.toPlanUuid);
         const from = seat && seatPlan(st, seat);
         const r = from && to ? R.quotePlanChange({ from, to, cycle, when: q.when === "now" ? "now" : "renewal", today: clock(), renewal: st.sub.renewal, policy }) : null;
+        if (r) r.charge = await priced(st, r.charge.subtotalCents, "quote");
         return r ? { ok: true, quote: r } : fail("invalid", "That cannot be quoted.");
       }
       if (q.kind === "bill") {
         const main = mainPlan(st);
         const seats = st.seats.filter((s) => s.status !== "revoked").map((s) => ({ seatId: s.id, plan: seatPlan(st, s) || { uuid: "none", plan_name: "No plan", billing_model: "QUOTE" } }));
         const addons = st.held.map((h) => { const row = catalogueRow(st, h.addonKey); const unit = row ? addonUnitCents(st, row, main) : null; return unit ? { addonId: h.addonKey, name: row.name, qty: h.qty, unitCents: unit * R.cycleMonths(cycle) } : null; }).filter(Boolean);
-        return { ok: true, quote: R.buildBill(seats, addons, cycle, policy.taxRate) };
+        const b = R.buildBill(seats, addons, cycle, 0);
+        const t = await priced(st, b.subtotalCents, "quote");
+        return { ok: true, quote: Object.assign(b, { taxCents: t.taxCents, totalCents: t.totalCents }) };
       }
       return fail("invalid", "Unknown quote.");
     },
@@ -1044,7 +1145,14 @@ function createLicensingService(deps) {
           await store.withOrgLock(orgId, async () => {
             const st = await loadState(orgId, null);
             if (!st || !st.sub) return;
-            const r = await renewOrg(systemCtx(orgId), st, asOf);
+            let r;
+            try {
+              r = await renewOrg(systemCtx(orgId), st, asOf);
+            } catch (e) {
+              if (!e || !e.licensingCode) throw e;
+              r = { ok: false, message: `${e.message} Nothing was charged.` };
+            }
+            await syncCompany(orgId);
             if (!r.skipped) results.push(Object.assign({ orgId }, r));
           });
         } catch (e) {
@@ -1057,4 +1165,4 @@ function createLicensingService(deps) {
   return api;
 }
 
-module.exports = { createLicensingService, roleFromSystem, systemFromRole, DEFAULT_SETTINGS };
+module.exports = { createLicensingService, roleFromSystem, systemFromRole, deriveCompany, DEFAULT_SETTINGS };

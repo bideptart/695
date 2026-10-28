@@ -130,7 +130,7 @@ export interface LicensingSettings {
   upgradeCharge: UpgradeChargeMode;
   pay: Record<'renewal' | 'seat' | 'plan_change' | 'addon', PaySource>;
   trialDays: number;
-  /* Plans a trial may start on, from plans.is_trial. */
+  /* Plans a trial may start on: plans.trial_period > 0 (as live sign-up). */
   trialPlanUuids: string[];
 }
 
@@ -271,6 +271,11 @@ export interface TopUpInput extends MoneyResult {
 export interface LocationInput {
   name: string;
   address: string;
+  /* sites.city / country / postal_code are NOT NULL on the server: city
+     defaults to 'Unknown', country to the company's country, postal code to ''. */
+  city?: string;
+  country?: string;
+  postalCode?: string;
   region: string;
   timezone: string;
   adminPersonId: string | null;
@@ -288,6 +293,8 @@ export interface SignUpInput extends MoneyResult {
   seats: number;
   trial: boolean;
   promoCode: string;
+  /** The first phone number chosen in the last sign-up step, if any. Optional. */
+  number?: string;
 }
 
 export type ActionResult = { ok: true; message: string; snapshot: LicensingSnapshot } | { ok: false; message: string; code: 'short_credits' | 'declined' | 'blocked' | 'invalid' | 'conflict' | 'error' };

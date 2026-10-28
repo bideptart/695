@@ -17,6 +17,11 @@ What it does:
               (AdminMiddleware); schedules the licensing renewal at 00:15 UTC ONLY
               when LICENSING_RENEWAL_CRON=on (default off - automatic renewal was
               switched off on the owner's instruction, 6 Oct 2026)
+  routers/paymentRoute.js, routers/userRoute.js, routers/companyAddonRoute.js
+              plan-renew, charge (plan change), upgrade-trial-plan, buy-license,
+              revoke-license, add-member, company-addon buy and cancel answer 409 "Billing for this
+              company is managed in Licensing." for a company with a licensing
+              subscription (helpers/licensing/billingGuard.js); unchanged for others
   controllers/CronController.js
               the old renewPlanCron (itself commented out in app.js) skips every
               company that has a licensing subscription, so the two renewals can
@@ -48,6 +53,8 @@ HELPERS = {
     "helpers/licensing/licensingRoutes.js": "lib/licensingRoutes.js",
     "helpers/licensing/renewalJob.js": "lib/renewalJob.js",
     "helpers/licensing/backfill.js": "scripts/backfill.js",
+    "helpers/licensing/billingGuard.js": "lib/billingGuard.js",
+    "helpers/licensing/tax.stripe.js": "lib/tax.stripe.js",
 }
 
 
@@ -98,10 +105,40 @@ OLD_RENEW = OLD_RENEW_AT + '''                        /*MCM_LICENSING_V1 a compa
                         uuid: { [sequelize_1.Op.notIn]: (0, sequelize_1.literal)("(SELECT company_uuid FROM licensing_subscriptions)") },
 '''
 
+# --- the old billing routes: refused for a company billed by Licensing ----------
+# (helpers/licensing/billingGuard.js, 409 "Billing for this company is managed in
+# Licensing."). Every other company is untouched.
+
+GUARD = 'require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, '
+
+
+def guarded(prefix):
+    return (prefix, prefix + GUARD, "guard " + prefix.split(",")[0])
+
+
+GUARDS = {
+    "routers/paymentRoute.js": [
+        guarded('PaymentRoute.post(`/plan-renew`, AuthMiddleware_1.default, '),
+        guarded('PaymentRoute.post("/charge", AuthMiddleware_1.default, '),
+        guarded('PaymentRoute.post("/upgrade-trial-plan", AuthMiddleware_1.default, '),
+    ],
+    "routers/userRoute.js": [
+        guarded('userRoute.post("/revoke-license", AuthMiddleware_1.default, '),
+        guarded('userRoute.post("/buy-license", AuthMiddleware_1.default, '),
+        # add-member charges for seats beyond companies.licenses (owner decision 28 Oct 2026:
+        # guarded; a licensing company adds people through Licensing > Invite)
+        guarded('userRoute.post("/add-member", AuthMiddleware_1.default, '),
+    ],
+    "routers/companyAddonRoute.js": [
+        guarded('companyAddonRoute.post("/buy", AuthMiddleware_1.default, '),
+        guarded('companyAddonRoute.post("/cancel", AuthMiddleware_1.default, '),
+    ],
+}
+
 PATCHES = [
     ("app.js", [(MOUNT_AT, MOUNT, "app.js mount after /api/company-addon"), (CRON_AT, CRON, "app.js cron 01:20 comment")]),
     ("controllers/CronController.js", [(OLD_RENEW_AT, OLD_RENEW, "renewPlanCron where")]),
-]
+] + [(f, edits) for f, edits in GUARDS.items()]
 
 
 def plan(dist):
@@ -121,7 +158,8 @@ def plan(dist):
         out = src
         for anchor, repl, label in edits:
             out = edit(out, anchor, repl, label)
-        writes.append((path, out, "patch"))
+        guards = sum(1 for _a, r, _l in edits if GUARD in r)
+        writes.append((path, out, "patch (%d billing route guard%s)" % (guards, "" if guards == 1 else "s") if guards else "patch"))
     for rel, mine in HELPERS.items():
         path = os.path.join(dist, rel)
         new = open(os.path.join(HERE, mine), encoding="utf-8").read()

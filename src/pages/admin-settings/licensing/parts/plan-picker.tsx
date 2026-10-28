@@ -21,6 +21,8 @@ export interface PlanPickerProps {
   onSales: (uuid: string) => void;
   /* The plan the person has now: marked "Current plan" and cannot be picked. */
   currentUuid?: string | null;
+  /* Marks a plan as "Your current plan" without disabling it (the invite dialog). */
+  markUuid?: string | null;
   /* Show "+$13.00 a month" against this plan (a person's plan change). */
   compareTo?: PricingPlan | null;
   /* Show how many free seats of each plan there are (inviting). */
@@ -28,7 +30,7 @@ export interface PlanPickerProps {
   name: string;
 }
 
-export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, compareTo, showFree, name }: PlanPickerProps) => {
+export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, markUuid, compareTo, showFree, name }: PlanPickerProps) => {
   const lines = useMemo(() => categoriesOf(s.plans), [s.plans]);
   const startLine = categoryOf(s.plans.find((p) => p.uuid === (value || currentUuid)) ?? null) ?? lines[0];
   const [line, setLine] = useState(startLine);
@@ -81,6 +83,7 @@ export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, co
               ) : null}
               <span className="mt-1.5 flex flex-wrap gap-1">
                 {cur ? <Chip tone="acc">Current plan</Chip> : null}
+                {!cur && markUuid === p.uuid ? <Chip tone="acc">Your current plan</Chip> : null}
                 {sales ? <Chip>Sold through sales</Chip> : null}
                 {money && delta !== null && delta !== 0 ? <Chip tone={delta > 0 ? 'acc' : 'ok'}>{deltaLabel(delta)}</Chip> : null}
                 {!money && !cur && !sales ? <Chip tone="ok">Same seat</Chip> : null}

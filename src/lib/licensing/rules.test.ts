@@ -200,4 +200,7 @@ test('add-ons are offered only from the catalogue row and the plan override', ()
   assert.equal(addonAvailability({ purchasable: true, priceCents: 1500 }, { state: 'INCLUDED' }), 'included');
   assert.equal(addonAvailability({ purchasable: false, priceCents: 1500 }, null), 'not_on_sale');
   assert.equal(addonAvailability({ purchasable: true, priceCents: 1500 }, { state: 'ADD_ON', overridePriceCents: 900 }), 'ok');
+  // an override price of 0 is not "free": it falls back to the catalogue price
+  assert.equal(addonAvailability({ purchasable: true, priceCents: null }, { state: 'ADD_ON', overridePriceCents: 0 }), 'contact_sales');
+  assert.equal(addonAvailability({ purchasable: true, priceCents: 1500 }, { state: 'ADD_ON', overridePriceCents: 0 }), 'ok');
 });
