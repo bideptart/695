@@ -548,7 +548,7 @@ export const adminSettingArr = (
          in its order). Offered to administrators; each tab is a screen of
          /admin-settings/licensing, which says so plainly when the server side
          is not installed yet. */
-      title: 'Billing and Licensing',
+      title: 'Billing',
       type: 'accordion',
       value: 'licensing',
       icon: 'Billing',

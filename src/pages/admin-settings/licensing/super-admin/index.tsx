@@ -12,7 +12,6 @@ import { NavLink, useNavigate, useParams } from 'react-router-dom';
 
 import AccessDenied from '@/components/access-denied';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useUser } from '@/hooks/use-user';
 import { todayOf, type Org } from '@/lib/licensing/super-admin';
 import { cn } from '@/lib/utils';
@@ -74,7 +73,7 @@ export default function SuperAdminLicensing() {
           <Button className="mt-3" size="sm" variant="outline" onClick={() => setTick((t) => t + 1)}>Try again</Button>
         </div>
       ) : !orgs ? (
-        <div className="space-y-3" aria-busy="true"><Skeleton className="bg-slate-200 h-24 w-full" /><Skeleton className="bg-slate-200 h-64 w-full" /></div>
+        <div className="flex items-center gap-2 py-6 text-sm text-gray-500" aria-busy="true" role="status">Loading…</div>
       ) : (
         <SaProvider value={{ orgs, today: todayOf(orgs) }}>
           {demo ? <div className="mb-3"><Note>Sample organizations (preview build). Nothing here is real data.</Note></div> : null}

@@ -34,7 +34,7 @@ export function Header({ title }: { title: string }) {
   return (
     <div className="mcm-adminpage-head">
       <div className="mcm-adminpage-title">
-        <div className="mcm-adminpage-eyebrow">Billing and Licensing</div>
+        <div className="mcm-adminpage-eyebrow">Billing</div>
         <h1>{title}</h1>
         <p>Plans, seats and who holds them.</p>
       </div>

@@ -12,7 +12,6 @@ import { toast } from 'react-toastify';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 
@@ -64,10 +63,12 @@ const ComingSoon = ({ what }: { what: string }) => (
   </div>
 );
 
+/* No placeholder blocks: a small spinner and a word, which never flash a coloured
+   shape before the data arrives. */
 const Loading = () => (
-  <div className="space-y-3" aria-busy="true" aria-label="Loading">
-    <Skeleton className="bg-slate-200 h-24 w-full" />
-    <Skeleton className="bg-slate-200 h-64 w-full" />
+  <div className="flex items-center gap-2 py-6 text-sm text-gray-500" aria-busy="true" role="status">
+    <span className="size-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-500" aria-hidden />
+    Loading…
   </div>
 );
 
@@ -183,7 +184,7 @@ export default function LicensingPage() {
   return (
     <TooltipProvider delayDuration={150}>
       <section className="mcm-adminpage" data-testid="licensing-shell">
-        <Header title={label || 'Billing and Licensing'} />
+        <Header title={label || 'Billing'} />
         <div className="mcm-adminpage-body">
         {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
 
