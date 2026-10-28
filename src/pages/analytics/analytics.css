@@ -706,18 +706,20 @@ a.ab-ov-prod:hover { border-color: var(--accent-edge); }
 .analytics-b .analytics-report-page__filters [role='tablist'] > button { min-height: 0; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-3); font-size: 12.5px; font-weight: 600; box-shadow: none; }
 .analytics-b .analytics-report-page__filters [role='tablist'] > button[data-state='active'] { background: var(--surface); color: var(--accent-ink); box-shadow: var(--shadow-sm); }
 
+/* (An exact class, not [class*=...]: an attribute test inside :has() made
+   Chrome re-check every class change on every page - 19ms per hover.)
 /* report screens with a row of counters (Call history): the counters are
    the kit's KPI tiles on the page, and the table is its own panel below */
-.analytics-b .analytics-report-page__body:has([class*='md:grid-cols-5']) { border: 0; background: none; box-shadow: none; overflow: visible; }
-.analytics-b .analytics-report-page__body:has([class*='md:grid-cols-5']) > .p-3 { gap: 16px; }
-.analytics-b .analytics-report-page__body:has([class*='md:grid-cols-5']) .table-scroll { border: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-sm); }
-.analytics-b .analytics-report-page__body:has([class*='md:grid-cols-5']) .table-scroll + div { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; box-shadow: var(--shadow-sm); }
-.analytics-b [class*='md:grid-cols-5'] { gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.analytics-b [class*='md:grid-cols-5'] > .cursor-pointer { flex-direction: column-reverse; align-items: flex-start; justify-content: flex-end; gap: 3px; min-height: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: left; color: var(--ink); }
-.analytics-b [class*='md:grid-cols-5'] > .cursor-pointer:hover { border-color: var(--accent-edge); }
-.analytics-b [class*='md:grid-cols-5'] > .cursor-pointer:has(.text-primary) { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-wash); }
-.analytics-b [class*='md:grid-cols-5'] > .cursor-pointer > div { min-width: 0; padding: 0; justify-content: flex-start; border-radius: 0; background: none; color: var(--ink); font-family: var(--ab-shell); font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.analytics-b [class*='md:grid-cols-5'] > .cursor-pointer > span { margin: 0; color: var(--ink-3); font-size: 11px; font-weight: 600; line-height: 1.2; letter-spacing: 0.06em; }
+.analytics-b .analytics-report-page__body:has(.md\:grid-cols-5) { border: 0; background: none; box-shadow: none; overflow: visible; }
+.analytics-b .analytics-report-page__body:has(.md\:grid-cols-5) > .p-3 { gap: 16px; }
+.analytics-b .analytics-report-page__body:has(.md\:grid-cols-5) .table-scroll { border: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-sm); }
+.analytics-b .analytics-report-page__body:has(.md\:grid-cols-5) .table-scroll + div { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; box-shadow: var(--shadow-sm); }
+.analytics-b .md\:grid-cols-5 { gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.analytics-b .md\:grid-cols-5 > .cursor-pointer { flex-direction: column-reverse; align-items: flex-start; justify-content: flex-end; gap: 3px; min-height: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: left; color: var(--ink); }
+.analytics-b .md\:grid-cols-5 > .cursor-pointer:hover { border-color: var(--accent-edge); }
+.analytics-b .md\:grid-cols-5 > .cursor-pointer:has(.text-primary) { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-wash); }
+.analytics-b .md\:grid-cols-5 > .cursor-pointer > div { min-width: 0; padding: 0; justify-content: flex-start; border-radius: 0; background: none; color: var(--ink); font-family: var(--ab-shell); font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.analytics-b .md\:grid-cols-5 > .cursor-pointer > span { margin: 0; color: var(--ink-3); font-size: 11px; font-weight: 600; line-height: 1.2; letter-spacing: 0.06em; }
 
 /* Order as the prototype: title, tiles, then the list people act on (the
    queues or agents table), then the charts and the rest. */
