@@ -299,7 +299,10 @@
   border-radius: 12px;
   color: #0f172a;
 }
+/* Every state lists the size: the round-2 `:hover > svg` rule outranks a
+   plain `> svg` and shrank the hovered tile to 18px, so the rows jumped. */
 .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item > svg,
+.mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item:hover > svg,
 .mcm-campaign-area .mcm-cmpnav .mcm-cmpnav-item.is-locked:hover > svg {
   box-sizing: border-box;
   width: 36px;
