@@ -444,7 +444,7 @@ export interface AddonOverride {
 /* Whether an add-on can be bought on a plan, from the catalogue row and the
    plan's override. Price-less (Contact Sales) rows are never bought on screen. */
 export const addonAvailability = (
-  row: { purchasable: boolean; priceCents: number | null },
+  row: { purchasable: boolean; priceCents: number | null; priceHidden?: boolean },
   override: AddonOverride | null | undefined,
 ): AddonAvailability => {
   if (!row.purchasable) return 'not_on_sale';
@@ -453,7 +453,7 @@ export const addonAvailability = (
   /* An ADD_ON override of 0 (or none) is not "free": it falls back to the
      catalogue price. Free is only ever state INCLUDED. */
   const price = override && Number(override.overridePriceCents) > 0 ? override.overridePriceCents : row.priceCents;
-  return price === null || price === undefined ? 'contact_sales' : 'ok';
+  return (price === null || price === undefined) && !row.priceHidden ? 'contact_sales' : 'ok';
 };
 
 /* Add-ons a person loses when moving to a plan that does not offer them. */

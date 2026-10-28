@@ -85,7 +85,7 @@ const Overview = (p: TabProps) => {
   return (
     <div className="space-y-4">
       {owner ? (
-        <Card title={`${plan.plan_name} plan · seats`} right={statusChip(p)}>
+        <Card title="Seats across all plans" right={statusChip(p)}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
             <Kpi label="Your seat" value={sm.yours} sub="came with the plan" />
             <Kpi label="Seats for others" value={sm.others} sub="bought per person" />

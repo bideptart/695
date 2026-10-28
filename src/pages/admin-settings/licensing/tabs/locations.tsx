@@ -141,14 +141,14 @@ function Detail({ row, s, go, openDialog, back, canManage }: Omit<TabProps, 'sub
         <Avatar name={l.name} />
         <div className="mr-auto"><h2 className="text-lg font-semibold">{l.name}</h2><Chip tone={l.active ? 'good' : 'mute'}>{l.active ? 'Active' : 'Deactivated'}</Chip></div>
         <Button variant="secondary" onClick={back}>‹ All locations</Button>
-        <Button variant="secondary" disabled={!canManage} onClick={() => openDialog({ type: 'edit-location', locationId: l.id })}>Edit</Button>
+        <Button variant="secondary" disabled={!canManage} title={canManage ? undefined : 'Only the Account Owner edits locations.'} onClick={() => openDialog({ type: 'edit-location', locationId: l.id })}>Edit</Button>
         <Button variant="secondary" onClick={() => go('license-assignment')}>Manage Users</Button>
       </Card>
       <KpiRow>
         <Kpi label="Seats used here" value={row.seatsHere} sub="licensed people in this location" />
         <Kpi label="Pending invitations" value={row.counts.pending} sub="seat reserved" />
         <Kpi label="People" value={people.length} sub="in this location" />
-        {row.monthlyCents !== null && <Kpi label="Monthly estimate" value={money(row.monthlyCents)} sub="before tax" />}
+        {row.monthlyCents !== null && <Kpi label="Monthly estimate" value={money(row.monthlyCents)} sub="per month" />}
         <Kpi label="Renewal" value={l.active ? fmtDay(s.subscription?.renewal) : 'Not renewing'} sub="shared by every seat" />
       </KpiRow>
       <div className="grid gap-4 md:grid-cols-2">

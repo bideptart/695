@@ -146,7 +146,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
                 <label className="flex cursor-pointer gap-2">
                   <input type="radio" name="chg-when" className="mt-1" checked={when === 'renewal'} onChange={() => setWhen('renewal')} />
                   <span>
-                    <b>From next month</b> · {fmtDay(sub.renewal)}. Nothing is charged today; {who} stays on {from.plan_name} until then and the renewal bill uses the new price.
+                    <b>{cycle === 'YEARLY' ? 'From next billing' : 'From next month'}</b> · {fmtDay(sub.renewal)}. Nothing is charged today; {who} stays on {from.plan_name} until then and the renewal bill uses the new price.
                   </span>
                 </label>
               </div>

@@ -86,7 +86,6 @@ export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, ma
                 {!cur && markUuid === p.uuid ? <Chip tone="acc">Your current plan</Chip> : null}
                 {sales ? <Chip>Sold through sales</Chip> : null}
                 {money && delta !== null && delta !== 0 ? <Chip tone={delta > 0 ? 'acc' : 'ok'}>{deltaLabel(delta)}</Chip> : null}
-                {!money && !cur && !sales ? <Chip tone="ok">Same seat</Chip> : null}
                 {showFree && !sales ? <Chip tone={free ? 'ok' : 'mute'}>{free ? `${free} free seat${free === 1 ? '' : 's'}` : 'No free seat'}</Chip> : null}
               </span>
               <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-gray-600">

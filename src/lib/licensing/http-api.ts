@@ -104,6 +104,7 @@ const fill = async (s: LicensingSnapshot): Promise<LicensingSnapshot> => {
       addonCatalogue: addonCatalogue.map((a) => ({
         ...a,
         priceCents: null,
+        priceHidden: true,
         setupFeeCents: 0,
         overrides: Object.fromEntries(Object.entries(a.overrides ?? {}).map(([k, v]) => [k, { ...v, overridePriceCents: null }])),
       })),

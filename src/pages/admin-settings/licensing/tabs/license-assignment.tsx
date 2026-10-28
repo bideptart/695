@@ -68,6 +68,7 @@ function People({ s, api, apply, openDialog }: TabProps) {
     try { apply(await fn()); } finally { setBusyKey(null); }
   };
 
+  const isOwner = s.me.role === 'owner';
   const actions = (r: PersonRow) => {
     const seat = r.seat;
     const b = 'whitespace-nowrap';
@@ -76,7 +77,7 @@ function People({ s, api, apply, openDialog }: TabProps) {
         <>
           <Button size="sm" variant="primary" className={b} disabled={!freeSeat || !r.person || busyKey !== null} title={freeSeat ? undefined : 'No available seat. Buy seats first.'}
             onClick={() => freeSeat && r.person && call(`as-${r.key}`, () => api.assignSeat(freeSeat.id, r.person!.id))}>Assign licence</Button>
-          {!freeSeat && <Button size="sm" variant="secondary" className={b} onClick={() => openDialog({ type: 'buy-seats' })}>Buy seats</Button>}
+          {!freeSeat && isOwner && <Button size="sm" variant="secondary" className={b} onClick={() => openDialog({ type: 'buy-seats' })}>Buy seats</Button>}
         </>
       );
     }
@@ -93,7 +94,7 @@ function People({ s, api, apply, openDialog }: TabProps) {
     return (
       <>
         <Button size="sm" variant="secondary" className={b} onClick={() => openDialog({ type: 'reassign-seat', seatId: seat.id })}>Reassign</Button>
-        <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat} title={isOwnerSeat ? 'Change your own plan in My Plans.' : undefined} onClick={() => openDialog({ type: 'change-person-plan', seatId: seat.id })}>Change plan</Button>
+        <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat || !isOwner} title={isOwnerSeat ? 'Change your own plan in My Plans.' : !isOwner ? 'Only the Account Owner changes plans.' : undefined} onClick={() => openDialog({ type: 'change-person-plan', seatId: seat.id })}>Change plan</Button>
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat} title={isOwnerSeat ? 'The Account Owner keeps their own seat.' : undefined} onClick={() => openDialog({ type: 'revoke-seat', seatId: seat.id })}>Revoke</Button>
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat || busyKey !== null} title={isOwnerSeat ? 'The Account Owner keeps their own seat.' : undefined}
           onClick={() => call(`st-${seat.id}`, () => api.setSeatStatus(seat.id, seat.status === 'suspended' ? 'assigned' : 'suspended'))}>{seat.status === 'suspended' ? 'Reactivate' : 'Suspend'}</Button>
