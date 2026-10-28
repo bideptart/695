@@ -1,7 +1,15 @@
 /* Top up credits: the amounts come from the wallet (topUpSteps) or a custom
-   amount. Charged to the card on file. */
+   amount. Charged to the card on file.
+
+   In the real product (not the sample-data driver) the credits are added by the
+   existing Credit & payment page, which takes the money through Stripe: this
+   dialog only points there. Licensing's own card gateway is not switched on, so
+   a top-up here would not be paid for. */
 
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import { usesDemoDriver } from '../driver';
 
 import { MIN_CARD_CENTS, toCents } from '@/lib/licensing/rules';
 import type { DialogProps, LicensingDialog } from '../tab-props';
@@ -9,6 +17,7 @@ import { Actions, DialogFrame, ErrorLine, Note, inputCls, money, useIdempotencyK
 
 export default function TopUpDialog({ s, api, apply, close, dialog }: DialogProps<Extract<LicensingDialog, { type: 'top-up' }>>) {
   const key = useIdempotencyKey();
+  const navigate = useNavigate();
   const steps = s.wallet.topUpSteps;
   const [amount, setAmount] = useState<number>(dialog.amountCents ?? steps[0] ?? 0);
   const [custom, setCustom] = useState('');
@@ -16,6 +25,18 @@ export default function TopUpDialog({ s, api, apply, close, dialog }: DialogProp
   const card = s.cards.find((c) => c.primary) ?? s.cards[0];
   const cents = custom.trim() ? toCents(Number(custom)) : amount;
   const valid = Number.isFinite(cents) && cents >= MIN_CARD_CENTS;
+  if (!usesDemoDriver()) {
+    return (
+      <DialogFrame
+        title="Add credits"
+        desc={`Current balance ${money(s.wallet.balanceCents)}`}
+        close={close}
+        footer={<Actions close={close} busy={false} label="Open Credit & payment" disabled={false} onGo={() => { navigate('/admin-settings/billing/purchase'); close(); }} />}
+      >
+        <Note tone="info">Credits are added on the Credit &amp; payment page, where the payment is taken securely. Come back here afterwards: seats, plan changes and add-ons are then paid from your credits.</Note>
+      </DialogFrame>
+    );
+  }
   return (
     <DialogFrame
       title="Top up credits"
