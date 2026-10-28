@@ -705,3 +705,13 @@
 .cx.cx-cl .cx-ph {
   margin-bottom: 18px;
 }
+/* the stats line stays on one line too */
+.cx.cx-cl .cx-cl-stats {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx.cx-cl .cx-cl-stats > span {
+  display: inline;
+}

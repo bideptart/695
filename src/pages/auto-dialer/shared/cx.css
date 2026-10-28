@@ -1672,3 +1672,13 @@ textarea.cx-inp {
   font-size: 13.5px;
   color: var(--cx-ink-3);
 }
+/* ...always one line: on a narrow screen it ends in "…" rather than wrap */
+.cx .cx-ph > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cx .cx-ph p.cx-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
