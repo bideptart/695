@@ -107,15 +107,21 @@ export default function LicensingPage() {
     driver.api
       .load()
       .then((s) => !cancel && setSnap(s))
-      .catch(async () => {
+      .catch(async (e: unknown) => {
+        const r = (e as { response?: { status?: number; data?: { message?: string; error?: string; code?: string } } }).response;
+        const status = r?.status ?? 0;
+        const serverSays = r?.data?.message || r?.data?.error || (e as { message?: string }).message || '';
         const installed = await licensingServerAnswers();
-        if (!cancel) {
-          setError(
-            installed
-              ? 'Licensing could not be loaded. Check your connection and try again.'
-              : 'Licensing is not switched on for this server yet. Your plan, invoices and payments are still available under Billing.',
-          );
-        }
+        if (cancel) return;
+        /* Say what the server said, so a failure can be read and reported exactly. */
+        const detail = `${status ? `Server answered ${status}` : 'No answer from the server'}${serverSays ? `: ${serverSays}` : ''}.`;
+        setError(
+          !installed && (status === 404 || status === 0)
+            ? `Licensing is not switched on for this server yet. Your plan, invoices and payments are still available under Billing. ${detail}`
+            : status === 401
+              ? 'Your session has ended. Sign in again to open Licensing.'
+              : `Licensing could not be loaded. ${detail}`,
+        );
       });
     return () => {
       cancel = true;
