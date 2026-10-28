@@ -2,7 +2,7 @@
    the pricing page), Status and mode (renewal, cancellation) and History. */
 
 import { useState } from 'react';
-import { Check, Lock, Plus } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
 
 import { formatCents } from '@/lib/licensing/rules';
 import {
@@ -113,10 +113,7 @@ const Overview = (p: TabProps) => {
           <div className="mt-4 flex flex-wrap gap-2">
             {owner ? (
               <>
-                <Button type="button" variant="primary" onClick={() => p.openDialog({ type: 'invite' })}>
-                  <Plus className="size-4" aria-hidden /> Invite people
-                </Button>
-                <Button type="button" variant="outline" onClick={() => p.openDialog({ type: 'buy-seats' })}>
+                <Button type="button" variant="primary" onClick={() => p.openDialog({ type: 'buy-seats' })}>
                   Buy seats
                 </Button>
                 <Button type="button" variant="outline" onClick={() => p.setSub('change-plan')}>

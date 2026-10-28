@@ -24,7 +24,7 @@ export const PayBox = ({
   apply: (r: ActionResult) => void;
   kind: ChargeKind;
   totalCents: number;
-  /* Short words after the amount, e.g. "tax included". */
+  /* Short words after the amount, e.g. "". */
   what?: string;
 }) => {
   const act = useAction(apply);

@@ -401,7 +401,7 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
               )}
               {quote && selSeat && (
                 <div className="flex items-baseline justify-between px-1 text-sm">
-                  <span>Subtotal before tax, per {perWord}</span>
+                  <span>Subtotal, per {perWord}</span>
                   <span className="font-mono text-xl font-bold">{formatCents(quote.subtotalCents)}</span>
                 </div>
               )}
@@ -419,7 +419,7 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
                     <TRow a="Seats" b={`${seats} ${seats === 1 ? 'seat' : 'seats'}`} />
                     <TRow a="Free trial" b={`${days} days, until ${fmtDay(quote.trial?.end)}`} />
                     <TRow a="Due today" b={formatCents(0)} bold />
-                    <TRow a={`First bill on ${fmtDay(quote.firstBill)}`} b={`${formatCents(quote.periodTotalCents)} incl. tax, then every ${perWord}`} />
+                    <TRow a={`First bill on ${fmtDay(quote.firstBill)}`} b={`${formatCents(quote.periodTotalCents)}, then every ${perWord}`} />
                   </>
                 ) : (
                   <>
@@ -427,7 +427,7 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
                     <TRow a="Subtotal" b={formatCents(quote.subtotalCents)} />
                     <TRow a="Tax" b={quote.taxCents ? formatCents(quote.taxCents) : 'Added at checkout where due'} />
                     <TRow a="Total due now" b={formatCents(quote.dueTodayCents)} bold />
-                    <TRow a={`Then every ${perWord}, from ${fmtDay(quote.firstBill)}`} b={`${formatCents(quote.periodTotalCents)} incl. tax`} />
+                    <TRow a={`Then every ${perWord}, from ${fmtDay(quote.firstBill)}`} b={`${formatCents(quote.periodTotalCents)}`} />
                     <TRow a="Billing frequency" b={cycle === 'YEARLY' ? 'Annual' : 'Monthly'} />
                     <TRow a="Effective" b={`Today, ${fmtDay(today)}`} />
                     <TRow a="Renews" b={fmtDay(quote.firstBill)} />

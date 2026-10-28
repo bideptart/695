@@ -50,7 +50,7 @@ export default function LocationsTab({ s, api, apply, go, openDialog }: TabProps
         <Kpi label="Locations" value={all.filter((r) => r.location.active).length} sub={`${all.length} in total · ${owner ? 'all locations' : 'your location'}`} />
         <Kpi label="Subscription" value="Shared" sub="one subscription, a plan per person" />
         <Kpi label="Seats in plan · used" value={`${bought} · ${used}`} sub="in this view" />
-        {totalMonthly !== null && <Kpi label="Monthly estimate" value={money(totalMonthly)} sub={owner ? 'organization total, before tax. Shared pools are counted once.' : 'seats working in these locations, before tax'} />}
+        {totalMonthly !== null && <Kpi label="Monthly estimate" value={money(totalMonthly)} sub={owner ? 'organization total. Shared pools are counted once.' : 'seats working in these locations'} />}
         {owner && <Kpi label="Subscription records" value={s.subscription ? 1 : 0} sub="one organization subscription" />}
       </div>
 
@@ -119,7 +119,7 @@ export default function LocationsTab({ s, api, apply, go, openDialog }: TabProps
         <div className="border-t border-gray-100 px-4 py-3 text-sm text-gray-600">
           {owner && main ? <>{main.plan_name} plan: <b>{bought} seats</b> ({used} used, {Math.max(0, bought - used)} available). </> : null}
           Seats are bought per person when people are invited, wherever they work{owner ? '; your own Account Owner seat is one of them' : ''}. {owner ? '' : 'You see only your own location. '}
-          {owner && totalMonthly !== null ? <>Organization total: {money(totalMonthly)} a month, before tax. </> : null}
+          {owner && totalMonthly !== null ? <>Organization total: {money(totalMonthly)} a month. </> : null}
           Renewal is one day for the whole organization.
         </div>
       </Card>

@@ -231,7 +231,7 @@ export function Reports({ sub, setSub }: { sub: string | null; setSub: (s: strin
             ))}</tbody>
           </Tbl>
         )}
-        {tab === 'revenue' ? <p className="px-4 pb-4 text-xs text-gray-500">Total MRR {formatCents(totalMrr)} (as of {fmtDay(today)}) &middot; run rate {formatCents(totalMrr * 12)} a year &middot; billed in all time: {formatCents(sumCents(mrr.map((r) => r.billedCents)))}. MRR is before tax; billed amounts include tax.</p> : null}
+        {tab === 'revenue' ? <p className="px-4 pb-4 text-xs text-gray-500">Total MRR {formatCents(totalMrr)} (as of {fmtDay(today)}) &middot; run rate {formatCents(totalMrr * 12)} a year &middot; billed in all time: {formatCents(sumCents(mrr.map((r) => r.billedCents)))}. MRR is; billed amounts include tax.</p> : null}
       </Card>
       <div className="mt-4">
         <Card title="Recommendations" right={<span className="text-xs text-gray-500">information only, nothing is changed automatically</span>}>

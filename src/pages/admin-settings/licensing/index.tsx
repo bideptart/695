@@ -19,7 +19,7 @@ import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licens
 import DemoBar from './demo-bar';
 import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
-import { Banner, GetStarted, Header, SideMenu, SummaryCard } from './shell-parts';
+import { Banner, GetStarted, Header, SummaryCard } from './shell-parts';
 import { LICENSING_TABS, type DialogProps, type LicensingDialog, type TabProps } from './tab-props';
 import { SubTabs } from './parts-b/kit';
 
@@ -182,9 +182,9 @@ export default function LicensingPage() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="h-full min-h-0 w-full overflow-y-auto overflow-x-hidden" data-testid="licensing-scroll">
-      <div className="mx-auto w-full max-w-[1240px] p-4 pb-16 md:p-6 md:pb-20" data-testid="licensing-shell">
-        <Header />
+      <section className="mcm-adminpage" data-testid="licensing-shell">
+        <Header title={label || 'Billing and Licensing'} />
+        <div className="mcm-adminpage-body">
         {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
 
         {error ? (
@@ -202,8 +202,7 @@ export default function LicensingPage() {
           <>
             <SummaryCard s={snap} />
             <Banner s={snap} go={go} />
-            <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
-              <SideMenu tabs={tabs} active={tabId} onPick={(id) => go(id)} />
+            <div>
               <main className="min-w-0" aria-label={label}>
                 {showSubRow ? <SubTabs tabs={subTabs} value={activeSub} onChange={setSub} /> : null}
                 {!ready ? (
@@ -241,8 +240,8 @@ export default function LicensingPage() {
             </Dialog>
           )
         ) : null}
-      </div>
-      </div>
+        </div>
+      </section>
     </TooltipProvider>
   );
 }

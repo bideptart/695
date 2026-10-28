@@ -2,10 +2,9 @@
    "get started" state and the left menu. Presentation only. */
 
 import type { ReactNode } from 'react';
-import { BookOpen, ChevronRight, CreditCard, FileText, Info, Layers, ListChecks, MapPin, PieChart, PlayCircle, Tag, Users } from 'lucide-react';
+import { ChevronRight, CreditCard, FileText, Layers, ListChecks, MapPin, PieChart, Tag, Users } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { LicensingSnapshot } from '@/lib/licensing/types';
 import { ROLE_LABEL, fmtDay, mainPlan, personOf, plansInUse, seatSummary, trialLine } from '@/lib/licensing/view';
@@ -14,7 +13,6 @@ import { cn } from '@/lib/utils';
 import { LICENSING_TABS } from './tab-props';
 import { Chip, Note } from './parts/ui';
 
-export const GUIDE_URL = 'https://695.mycountrymobile.com/licensing-guide/';
 
 const ICONS: Record<string, ReactNode> = {
   'my-plans': <Tag className="size-4" />,
@@ -26,73 +24,21 @@ const ICONS: Record<string, ReactNode> = {
   'billing-orders': <CreditCard className="size-4" />,
 };
 
-const LOGIC: string[] = [
-  'An organization has one subscription. Every person uses one seat and every seat has its own plan.',
-  'All seats renew on the same day. A seat bought part-way through the cycle is charged only for the days left.',
-  'The bill is the seats at their plan price, plus add-ons, plus tax.',
-  'An upgrade made today is charged the full price of the new plan, and the plan changes at once.',
-  'An upgrade chosen "from next month" charges nothing today and starts at the renewal.',
-  'A downgrade never takes effect today and never charges: it starts at the next billing.',
-  'On renewal day, scheduled changes are applied first, then the bill is taken the way your payment settings say.',
-];
 
-const KNOW: { t: string; d: string }[] = [
-  { t: 'Seat', d: 'One licence. The organization owns it and one person holds it at a time.' },
-  { t: 'Main plan', d: "The Account Owner's own plan. The add-ons on offer depend on it." },
-  { t: 'Wallet', d: 'A prepaid balance used for small charges made while you work. Auto top-up refills it when a charge is not covered.' },
-  { t: 'Order and payment', d: 'An order is what you bought. A payment is the money that paid for it.' },
-];
 
-const PopButton = ({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) => (
-  <Popover>
-    <PopoverTrigger asChild>
-      <Button type="button" variant="outline" size="sm" className="gap-1.5">
-        {icon}
-        {label}
-      </Button>
-    </PopoverTrigger>
-    <PopoverContent align="end" className="w-[360px] max-w-[92vw] text-sm">
-      {children}
-    </PopoverContent>
-  </Popover>
-);
 
-export function Header() {
+/* The page head every Admin screen has: the area as a small label, the screen's
+   own name as the title, and one line saying what it is for. No guide, logic or
+   "know more" buttons: the screens explain themselves in place. */
+export function Header({ title }: { title: string }) {
   return (
-    <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Admin settings › Billing and Licensing</div>
-        <h1 className="text-2xl font-bold text-gray-900">Billing and Licensing</h1>
-        <p className="text-sm text-gray-500">Plans, seats and who holds them.</p>
+    <div className="mcm-adminpage-head">
+      <div className="mcm-adminpage-title">
+        <div className="mcm-adminpage-eyebrow">Billing and Licensing</div>
+        <h1>{title}</h1>
+        <p>Plans, seats and who holds them.</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="outline" size="sm" className="gap-1.5">
-          <a href={GUIDE_URL} target="_blank" rel="noreferrer">
-            <BookOpen className="size-4" aria-hidden />
-            User guide
-          </a>
-        </Button>
-        <PopButton icon={<PlayCircle className="size-4" aria-hidden />} label="See the logic">
-          <div className="mb-2 font-semibold text-gray-900">The rules behind this screen</div>
-          <ol className="list-decimal space-y-1.5 pl-5 text-gray-700">
-            {LOGIC.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ol>
-        </PopButton>
-        <PopButton icon={<Info className="size-4" aria-hidden />} label="Know more">
-          <div className="mb-2 font-semibold text-gray-900">In plain words</div>
-          <dl className="space-y-2">
-            {KNOW.map((k) => (
-              <div key={k.t}>
-                <dt className="font-semibold text-gray-900">{k.t}</dt>
-                <dd className="text-gray-600">{k.d}</dd>
-              </div>
-            ))}
-          </dl>
-        </PopButton>
-      </div>
-    </header>
+    </div>
   );
 }
 
