@@ -42,7 +42,7 @@ test("the DB store, gateway picker and renewal job load without a database", () 
   for (const m of ["withOrgLock", "listSeats", "debitWallet", "insertPayment", "findOrderByKey", "mirrorBilling", "listGroups"]) assert.equal(typeof s[m], "function", m);
   const { getGateway } = require(path.join(LIB, "gateway.js"));
   assert.equal(getGateway("simulated").simulated, true);
-  assert.throws(() => getGateway("nope"), /not installed/);
+  assert.equal(getGateway("nope").disabled, true, "an unknown gateway is NO gateway (fail closed)");
   const job = require(path.join(LIB, "renewalJob.js"));
   const was = process.env.LICENSING_RENEWAL_CRON;
   delete process.env.LICENSING_RENEWAL_CRON;

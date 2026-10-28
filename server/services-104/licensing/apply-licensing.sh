@@ -57,7 +57,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 PATCHED_FILES="app.js controllers/CronController.js middlewares/AuthMiddleware.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js"
 WALLET_FILES="controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js"
-HELPERS="rules gateway gateway.simulated licensingService store.sequelize licensingRoutes renewalJob backfill billingGuard tax.stripe lifecycle safeExpiry expiryReport"
+HELPERS="rules gateway gateway.simulated gateway.stripe backfillOwnerSeats licensingService store.sequelize licensingRoutes renewalJob backfill billingGuard tax.stripe lifecycle safeExpiry expiryReport"
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
@@ -74,6 +74,7 @@ ROLL BACK (rollback.sh <STAMP> --apply) if ANY of these is seen in the change wi
   * companies.plan_status / plan_expiration_date of a licensing company changes in a way §3.3 does not describe
   * any wallet balance (companies.amount) moves without a matching wallet_entries / billings row, or a top-up
     is credited twice (one Stripe event id, two Account Refill rows)
+  * LICENSING_GATEWAY=simulated on this server, or any wallet top-up row (licensing_payments kind 'topup') with gateway 'simulated'
   * a customer is charged by both an old billing route and Licensing (a 2xx from a guarded route for a licensing company)
   * any user switched to INACTIVE or any number released by planInactive / releaseInactiveDID while SAFE_EXPIRY is on
     (the out log must only say "SAFE_EXPIRY would ...")
@@ -95,6 +96,8 @@ smoke() {
            "POST /api/admin/licensing/organizations/x/lifecycle"; do
     a=$(code ${r% *} ${r#* }); printf '     %-48s %s\n' "$r" "$a"; [ "$a" = "401" ] || BAD=1
   done
+  echo "   card gateway: LICENSING_GATEWAY=$(envv LICENSING_GATEWAY | sed 's/^$/unset (card payments off)/')"
+  [ "$(envv LICENSING_GATEWAY)" = "simulated" ] && { echo "     SIMULATED gateway on a live server - card top-ups would credit wallets for free"; BAD=1; }
   echo "   pm2:"
   pm2 jlist 2>/dev/null | python3 -c 'import sys,json,time
 for p in json.load(sys.stdin):
@@ -126,6 +129,12 @@ fi
 say "1. what would change in the live files"
 python3 "$KIT/patch_dist.py" "$LIVE/dist" --check --diff > "$WORK/live.check" 2> "$WORK/live.err" || { cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for. Nothing was changed."; }
 cat "$WORK/live.check"
+GW=$(envv LICENSING_GATEWAY)
+echo "   CARD GATEWAY (helpers/licensing/gateway.js): fails CLOSED - no LICENSING_GATEWAY = no card payments"
+echo "     (card top-ups and card-paid charges refused: '$(node -e 'process.stdout.write(require(process.argv[1]).CARD_PAYMENTS_OFF)' "$KIT/lib/gateway.js")')"
+echo "     credit-paid actions keep working; 'simulated' only when set explicitly; 'stripe' = gateway.stripe.js (installed, not selected)"
+echo "     this server: LICENSING_GATEWAY=${GW:-unset} -> $(case "${GW:-}" in simulated) echo 'SIMULATED - takes no money: NEVER on production';; stripe) echo 'REAL card payments via the company Stripe';; *) echo 'card payments OFF';; esac)"
+[ "${GW:-}" = "simulated" ] && echo "     WARNING: LICENSING_GATEWAY=simulated on this server credits wallets without taking money. Remove it."
 echo "   (CronController: SAFE_EXPIRY - planInactive / releaseInactiveDID switch nobody off and release nothing for ANY company"
 echo "    while LICENSING_SAFE_EXPIRY is unset or on; =off restores the old behaviour; licensing companies never."
 echo "    AuthMiddleware: a suspended licensing company's admin may open Licensing and pay with the plan-renewal session.)"

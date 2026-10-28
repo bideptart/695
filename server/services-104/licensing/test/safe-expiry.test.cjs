@@ -18,13 +18,13 @@ const SOURCE = process.env.LICENSING_SOURCE_DIST || "/var/www/prod/default-api/d
 const NM = process.env.LICENSING_NODE_MODULES || "/var/www/prod/default-api/node_modules";
 const have = fs.existsSync(path.join(SOURCE, "controllers/CronController.js")) && fs.existsSync(path.join(NM, "moment"));
 const KIT = path.join(__dirname, "..");
+const { copyPristine, pristineText } = require("./pristine.cjs");
 
 function patchedCron() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lic-safe-"));
   for (const f of ["app.js", "controllers/CronController.js", "routers/paymentRoute.js", "routers/userRoute.js", "routers/companyAddonRoute.js", "models/DIDNumber.js",
     "middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js", "services/AdminScopeService.js", "config/database.js"]) {
-    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-    fs.copyFileSync(path.join(SOURCE, f), path.join(dir, f));
+    copyPristine(dir, [f]);
   }
   execFileSync("python3", [path.join(KIT, "patch_dist.py"), dir]);
   const text = fs.readFileSync(path.join(dir, "controllers/CronController.js"), "utf8");
@@ -86,7 +86,7 @@ const withEnv = async (v, fn) => {
 };
 
 test("SAFE_EXPIRY=off with no licensing company: the patched jobs make EXACTLY the live jobs' calls and return the same", { skip: !have && "no source dist" }, async () => {
-  const live = fs.readFileSync(path.join(SOURCE, "controllers/CronController.js"), "utf8");
+  const live = pristineText("controllers/CronController.js");
   const patched = patchedCron();
   await withEnv("off", async () => {
     const a = build(live, world);
@@ -131,8 +131,7 @@ test("patch_dist adds licensing renew/pay routes to the plan-renewal session all
   try {
     for (const f of ["app.js", "controllers/CronController.js", "routers/paymentRoute.js", "routers/userRoute.js", "routers/companyAddonRoute.js", "models/DIDNumber.js",
       "middlewares/AuthMiddleware.js", "middlewares/AdminMiddleware.js", "services/RoleResolverService.js", "services/AdminScopeService.js", "config/database.js"]) {
-      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-      fs.copyFileSync(path.join(SOURCE, f), path.join(dir, f));
+      copyPristine(dir, [f]);
     }
     execFileSync("python3", [path.join(KIT, "patch_dist.py"), dir]);
     const auth = fs.readFileSync(path.join(dir, "middlewares/AuthMiddleware.js"), "utf8");

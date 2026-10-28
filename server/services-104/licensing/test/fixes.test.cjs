@@ -88,12 +88,10 @@ test("B: the billing guard refuses a licensing company (409) and passes every ot
   assert.equal((await call(broken, "x")).res.code, 503, "cannot tell -> do not take money");
 });
 
+const { copyPristine } = require("./pristine.cjs");
 function scratchDist(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lic-dist-"));
-  for (const f of files) {
-    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-    fs.copyFileSync(path.join(SOURCE_DIST, f), path.join(dir, f));
-  }
+  copyPristine(dir, files);
   return dir;
 }
 const haveSource = fs.existsSync(path.join(SOURCE_DIST, "routers/paymentRoute.js"));

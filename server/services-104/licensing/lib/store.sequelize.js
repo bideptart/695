@@ -534,4 +534,4 @@ function createSequelizeStore(options = {}) {
   return store;
 }
 
-module.exports = { createSequelizeStore, resolveSystemRole };
+module.exports = { createSequelizeStore, resolveSystemRole, PEOPLE_SQL };

@@ -25,6 +25,7 @@
      - Super Admin is view only. */
 
 const R = require("./rules");
+const CARD_PAYMENTS_OFF = "Card payments are not switched on yet. Add funds under Billing > Credit & payment, then pay from credits.";
 const LC = require("./lifecycle");
 
 const ROLES = ["owner", "location_admin", "group_admin", "agent", "super_admin"];
@@ -324,6 +325,12 @@ function createLicensingService(deps) {
 
   /* ----------------------------------------------------------- payment */
 
+  /* No card gateway (LICENSING_GATEWAY unset/disabled): any step that needs
+     the card is refused BEFORE anything moves - no credits debited, no
+     payment row, no wallet entry. Credit-only charges go on as normal. */
+  const cardsOff = () => !!gateway.disabled;
+  const cardOff = () => Object.assign(fail("blocked", CARD_PAYMENTS_OFF), { cardOff: true });
+
   async function cardCharge(orgId, card, amountCents, key, note) {
     return gateway.charge({ orgId, amountCents, currency: "usd", cardId: card ? card.id : null, last4: card && card.last4, brand: card && card.brand, idempotencyKey: key, description: note });
   }
@@ -342,6 +349,7 @@ function createLicensingService(deps) {
     if (source === "credits" && balance < amountCents) {
       const auto = st.settings.autoTopUp;
       if (!auto.on) return fail("short_credits", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Top up, or switch on Auto top-up, then try again.`);
+      if (cardsOff()) return Object.assign(fail("blocked", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Auto top-up charges the card, and card payments are not switched on yet. Add funds under Billing > Credit & payment, then pay from credits.`), { cardOff: true });
       const step = Number(auto.addCents) > 0 ? Number(auto.addCents) : amountCents - balance;
       const top = Math.max(step, R.topUpNeeded(amountCents, balance, step));
       const t = await topUpCore(ctx, st, top, `${key}:autotopup`, "Auto top-up");
@@ -350,6 +358,7 @@ function createLicensingService(deps) {
     }
     const plan = R.resolvePayment(amountCents, source, balance);
     if (!plan.ok) return fail("short_credits", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Top up, or switch on Auto top-up, then try again.`);
+    if (plan.cardCents > 0 && cardsOff()) return cardOff();
     if (plan.cardCents > 0 && !card) {
       await store.insertPayment(orgId, { key, at: now(), kind, method: "card", cardLast4: null, amountCents, creditsCents: 0, cardCents: 0, status: "failed", failCode: "declined", note: "No card on file." });
       return fail("declined", "There is no card on file. Add a card, then try again.");
@@ -380,6 +389,7 @@ function createLicensingService(deps) {
     const orgId = st.org.id;
     const prior = await store.findPaymentByKey(orgId, key);
     if (prior) return prior.status === "paid" ? { ok: true, payment: prior, duplicate: true } : fail("declined", prior.note);
+    if (cardsOff()) return cardOff();
     const card = primaryCard(st);
     const g = await cardCharge(orgId, card, amountCents, `${key}:card`, note);
     if (!g.ok) {
@@ -655,6 +665,12 @@ function createLicensingService(deps) {
     const key = `renewal:${orgId}:${billDay}:${attempt}`;
     const note = `Renewal ${billDay} to ${next}${bill.unpriced.length ? ` (${bill.unpriced.length} seat(s) with no price not billed)` : ""}`;
     const pay = await collect(ctx, st, "renewal", bill.totalCents, key, note);
+    /* Card payments switched off is not a decline: nothing is recorded, the
+       state does not change, the company is not made past due. */
+    if (!pay.ok && pay.cardOff) {
+      await activity(ctx, orgId, "Renewal not taken", `${fmt(bill.totalCents)} for ${billDay}: ${pay.message}`, "blocked");
+      return { ok: false, skipped: "card payments off", appliedChanges: applied, bill, message: pay.message };
+    }
     const inv = await store.insertInvoice(orgId, { at: now(), period: `${billDay} to ${next}`, lines: bill.lines.map((l) => ({ label: l.label, qty: l.qty, unitCents: l.unitCents, amountCents: l.amountCents })), subtotalCents: bill.subtotalCents, taxCents: bill.taxCents, totalCents: bill.totalCents, status: pay.ok ? "paid" : "failed" });
     if (!pay.ok) {
       const from = sub.state;
@@ -1042,6 +1058,7 @@ function createLicensingService(deps) {
     }),
 
     topUp: (ctx, i) => act(ctx, "topUp", { roles: OWNER, key: i && i.idempotencyKey, paymentIsTheOrder: true }, async (st) => {
+      if (cardsOff()) return cardOff();
       if (!Number.isInteger(i.amountCents) || i.amountCents < R.MIN_CARD_CENTS) return fail("invalid", `Top up at least ${fmt(R.MIN_CARD_CENTS)}.`);
       if (!primaryCard(st)) return fail("declined", "There is no card on file. Add a card, then try again.");
       const r = await topUpCore(ctx, st, i.amountCents, i.idempotencyKey, "Top-up");
@@ -1127,6 +1144,7 @@ function createLicensingService(deps) {
          e.g. retrying after a hold); never early. */
       if (!gateway.simulated && R.parseDay(st.sub.renewal) > R.parseDay(clock())) return fail("blocked", `Nothing is due before ${st.sub.renewal}. Real renewals are never taken early.`);
       const r = await renewOrg(ctx, st, gateway.simulated ? st.sub.renewal : clock(), true);
+      if (r.skipped === "card payments off") return Object.assign(fail("blocked", r.message), { cardOff: true });
       return { ok: true, message: r.message };
     }),
 
@@ -1334,4 +1352,4 @@ function createLicensingService(deps) {
   return api;
 }
 
-module.exports = { createLicensingService, roleFromSystem, systemFromRole, deriveCompany, DEFAULT_SETTINGS };
+module.exports = { CARD_PAYMENTS_OFF, createLicensingService, roleFromSystem, systemFromRole, deriveCompany, DEFAULT_SETTINGS };

@@ -54,6 +54,9 @@ HELPERS = {
     "helpers/licensing/rules.js": "lib/rules.js",
     "helpers/licensing/gateway.js": "lib/gateway.js",
     "helpers/licensing/gateway.simulated.js": "lib/gateway.simulated.js",
+    # installed, but selected ONLY with LICENSING_GATEWAY=stripe (gateway.js fails closed)
+    "helpers/licensing/gateway.stripe.js": "lib/gateway.stripe.js",
+    "helpers/licensing/backfillOwnerSeats.js": "scripts/backfill-owner-seats.js",
     "helpers/licensing/licensingService.js": "lib/licensingService.js",
     "helpers/licensing/store.sequelize.js": "lib/store.sequelize.js",
     "helpers/licensing/licensingRoutes.js": "lib/licensingRoutes.js",
@@ -245,7 +248,7 @@ def main():
     for path, text, kind in writes:
         rel = os.path.relpath(path, dist)
         print("   would %s %s" % (kind, rel) if check else "   %s %s" % (kind, rel))
-        if "--diff" in sys.argv and kind.startswith("patch"):
+        if "--diff" in sys.argv and (kind.startswith("patch") or (kind == "update" and rel.endswith("helpers/licensing/gateway.js"))):
             old = open(path, encoding="utf-8").read().splitlines()
             for line in difflib.unified_diff(old, text.splitlines(), "live/" + rel, "patched/" + rel, n=1, lineterm=""):
                 print("      | " + line[:200])
