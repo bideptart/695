@@ -1665,20 +1665,3 @@ textarea.cx-inp {
   max-width: 300px;
   line-height: 1.45;
 }
-
-/* the short line under a page title */
-.cx .cx-ph p.cx-desc {
-  margin-top: 4px;
-  font-size: 13.5px;
-  color: var(--cx-ink-3);
-}
-/* ...always one line: on a narrow screen it ends in "…" rather than wrap */
-.cx .cx-ph > div:first-child {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.cx .cx-ph p.cx-desc {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}

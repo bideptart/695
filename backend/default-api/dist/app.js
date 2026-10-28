@@ -295,6 +295,10 @@ const startServer = () => __awaiter(void 0, void 0, void 0, function* () {
     app.use("/api/fax", faxRoute_1.default);
     app.use("/api/company-license", companyLicenseRoute_1.default);
     app.use("/api/company-addon", companyAddonRoute_1.default);
+    /*MCM_LICENSING_V1 per-seat licensing (helpers/licensing, docs/LICENSING-CONTRACT.md).
+      Company and role come from the session only; Super Admin is read only. */
+    app.use("/api/licensing", require("./middlewares/AuthMiddleware").default, require("./helpers/licensing/licensingRoutes").licensingRouter);
+    app.use("/api/admin/licensing", require("./middlewares/AdminMiddleware").default, require("./helpers/licensing/licensingRoutes").adminLicensingRouter);
     app.use("/api/card", cardRoute_1.default);
     app.use("/api/zapier/v1", ZapierRoute_1.default);
     app.use("/api/billing", billingRoute_1.default);
@@ -370,6 +374,30 @@ const startServer = () => __awaiter(void 0, void 0, void 0, function* () {
             yield cronHandle.azureTtsVoices();
             yield cronHandle.renewZohoWebhookSubscriptionsCron();
         }), cronOptions);
+        /*MCM_LICENSING_V1 licensing renewal at 00:15 UTC - registered ONLY when
+          LICENSING_RENEWAL_CRON=on. Automatic renewal was switched off on the
+          owner's instruction (6 Oct 2026); turning this on needs the owner's yes. */
+        if (require("./helpers/licensing/renewalJob").cronEnabled()) {
+            node_cron_1.default.schedule("15 0 * * *", () => __awaiter(void 0, void 0, void 0, function* () {
+                try {
+                    yield require("./helpers/licensing/renewalJob").runLicensingRenewals();
+                }
+                catch (licensingRenewalError) {
+                    console.error("licensing renewal failed:", (licensingRenewalError === null || licensingRenewalError === void 0 ? void 0 : licensingRenewalError.message) || licensingRenewalError);
+                }
+            }), cronOptions);
+        }
+        /*MCM_LICENSING_V1 plan-expiry lifecycle at 00:20 UTC - ONLY when LICENSING_LIFECYCLE_CRON=on. */
+        if (require("./helpers/licensing/renewalJob").lifecycleCronEnabled()) {
+            node_cron_1.default.schedule("20 0 * * *", () => __awaiter(void 0, void 0, void 0, function* () {
+                try {
+                    yield require("./helpers/licensing/renewalJob").runLicensingLifecycle();
+                }
+                catch (licensingLifecycleError) {
+                    console.error("licensing lifecycle failed:", (licensingLifecycleError === null || licensingLifecycleError === void 0 ? void 0 : licensingLifecycleError.message) || licensingLifecycleError);
+                }
+            }), cronOptions);
+        }
         /* Runs once per day at 01:20 UTC */
         node_cron_1.default.schedule("20 1 * * *", () => __awaiter(void 0, void 0, void 0, function* () {
             const cronHandle = new CronController_1.default();

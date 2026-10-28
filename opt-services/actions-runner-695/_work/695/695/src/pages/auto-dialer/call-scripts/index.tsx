@@ -618,7 +618,6 @@ const CallScripts = () => {
     <CxPage className="cx-scr-page">
       <PageHead
         title="Call scripts"
-        desc="What agents say and ask on a call."
         info="What the agent says and asks. Answers are saved to the person's record, so the next call — and the reports — can use them."
         actions={
           <>

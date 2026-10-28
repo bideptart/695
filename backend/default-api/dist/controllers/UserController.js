@@ -277,6 +277,10 @@ class UserController extends BaseController_1.default {
                     user_data.role_data.plan_role_feature.permission;
                 delete user_data.role_data.plan_role_feature;
             }
+            /*MCM_LICENSING_SEAT_FEATURES_V1 the person's own trees (company_info is unchanged) */
+            if (require("../helpers/licensing/seatPlan").mode() !== "off") {
+                yield require("../helpers/licensing/seatPlan").userInfoOverlay(req.auth, user_data);
+            }
             const response = {
                 uuid,
                 status,

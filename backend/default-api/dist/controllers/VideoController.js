@@ -198,6 +198,10 @@ class VideoController extends BaseController_1.default {
                         videoApiResponse.data.data.result.videoFeatures =
                             (_g = (_f = getCompany === null || getCompany === void 0 ? void 0 : getCompany.plan_features) === null || _f === void 0 ? void 0 : _f.plan_features) === null || _g === void 0 ? void 0 : _g.video;
                     }
+                    /*MCM_LICENSING_SEAT_FEATURES_V1 a member of this company gets their seat plan's video */
+                    if (getCompany && require("../helpers/licensing/seatPlan").mode() !== "off") {
+                        videoApiResponse.data.data.result.videoFeatures = yield require("../helpers/licensing/seatPlan").videoFeatures(request.auth || requestedData.userDetail, company_id, videoApiResponse.data.data.result.videoFeatures);
+                    }
                 }
                 return response.status(200).json(videoApiResponse.data);
             }
@@ -292,6 +296,10 @@ class VideoController extends BaseController_1.default {
                     if (getCompany) {
                         videoApiResponse.data.data.result.videoFeatures =
                             (_g = (_f = getCompany === null || getCompany === void 0 ? void 0 : getCompany.plan_features) === null || _f === void 0 ? void 0 : _f.plan_features) === null || _g === void 0 ? void 0 : _g.video;
+                    }
+                    /*MCM_LICENSING_SEAT_FEATURES_V1 a member of this company gets their seat plan's video */
+                    if (getCompany && require("../helpers/licensing/seatPlan").mode() !== "off") {
+                        videoApiResponse.data.data.result.videoFeatures = yield require("../helpers/licensing/seatPlan").videoFeatures(request.auth || requestedData.userDetail, company_id, videoApiResponse.data.data.result.videoFeatures);
                     }
                 }
                 return response.status(200).json(videoApiResponse.data);

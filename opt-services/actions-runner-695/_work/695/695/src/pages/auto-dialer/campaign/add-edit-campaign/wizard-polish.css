@@ -1844,3 +1844,25 @@
 .mcm-campaign-area .mcm-campaign-wizard > [data-slot='tabs'] {
   order: -1;
 }
+
+/* Pacing: Adaptive / Fixed ratio as cards that carry their own sentence
+   (MCM_CAMPAIGN_PACING_V2). Same look as the one-line radio cards, but the
+   height follows the text. */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-cards--described {
+  display: grid;
+  align-items: stretch;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card--described {
+  height: auto;
+  min-height: 40px;
+  padding: 10px 14px 10px 12px;
+  align-items: flex-start;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card--described .mcm-cw-radio-card-help {
+  color: var(--ink-3, #6b7280);
+  line-height: 1.4;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-cards--described[data-disabled] .mcm-cw-radio-card--described {
+  cursor: not-allowed;
+  opacity: 0.7;
+}

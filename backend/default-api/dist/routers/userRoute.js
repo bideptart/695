@@ -50,7 +50,7 @@ userRoute.delete("/delete/:uuid", AuthMiddleware_1.default, RoleGuard_1.RequireA
 userRoute.post("/list-deleted", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, responseHelper_1.catchErrors)(Main.listDeleted));
 userRoute.post("/restore/:uuid", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequireInScope)(`${PEOPLE}.restore`, (req) => { var _a; return (_a = req.params) === null || _a === void 0 ? void 0 : _a.uuid; }), (0, responseHelper_1.catchErrors)(Main.restore));
 userRoute.get("/cards", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.cardListing));
-userRoute.post("/add-member", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)(`${PEOPLE}.add`), (0, responseHelper_1.catchErrors)(Main.addMember));
+userRoute.post("/add-member", AuthMiddleware_1.default, require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)(`${PEOPLE}.add`), (0, responseHelper_1.catchErrors)(Main.addMember));
 userRoute.put("/update-settings/", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.upateNotificationSettings));
 /* No uuid means "myself"; editing yourself never needs the edit box. */
 userRoute.post("/update/:uuid?", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)(`${PEOPLE}.edit`, { target: (req) => { var _a, _b; return ((_a = req.params) === null || _a === void 0 ? void 0 : _a.uuid) || ((_b = req.auth) === null || _b === void 0 ? void 0 : _b.uuid); } }), CompanyPolicyLock_1.CompanyPolicyLock, VoicemailPinPolicy_1.VoicemailPinPolicy, (0, responseHelper_1.catchErrors)(Main.update));
@@ -72,8 +72,8 @@ userRoute.post("/update-status", AuthMiddleware_1.default, (0, responseHelper_1.
 userRoute.post("/campaign-session", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(require("../mcm-campaign-session").campaignSession));
 userRoute.post("/update-caller-id", (0, validator_1.validate)(UserValidator_1.updateCallerId), AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.updateCallerId));
 userRoute.post("/licenses", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.companyLicenseList));
-userRoute.post("/revoke-license", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.revokeCompanyLicense));
-userRoute.post("/buy-license", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.buyCompanyLicense));
+userRoute.post("/revoke-license", AuthMiddleware_1.default, require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, (0, responseHelper_1.catchErrors)(Main.revokeCompanyLicense));
+userRoute.post("/buy-license", AuthMiddleware_1.default, require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, (0, responseHelper_1.catchErrors)(Main.buyCompanyLicense));
 userRoute.post("/device-securities", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.getDeviceSecurities));
 userRoute.post("/current-plan-detail", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.userCurrentPlanDetail));
 userRoute.post("/sms-info", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.smsInfo));

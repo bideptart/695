@@ -386,7 +386,7 @@ class DidwwController extends BaseController_1.default {
                                     where: { uuid: company_uuid },
                                     attributes: ["amount"],
                                 });
-                                yield Company_1.default.update({ amount: ((_e = companyAmount === null || companyAmount === void 0 ? void 0 : companyAmount.amount) !== null && _e !== void 0 ? _e : 0) + addCost }, { where: { uuid: company_uuid } });
+                                /*MCM_WALLET_ATOMIC_V1*/ yield Company_1.default.increment({ amount: addCost }, { where: { uuid: company_uuid } });
                                 if (successCount > 0) {
                                     return _super.sendSuccess.call(this, res, globalResponse_1.default.SUCCESS, {
                                         errorCount,

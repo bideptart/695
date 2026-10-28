@@ -2781,8 +2781,10 @@ class PaymentController extends BaseController_1.default {
                                     const updatedWalletAmount = Number((_193 = paymentIntent.metadata) === null || _193 === void 0 ? void 0 : _193.amount) || 0;
                                     const previousWalletAmount = updatedWalletAmount - Number(amount);
                                     const billingMode = 'Credit Card';
-                                    company.amount = updatedWalletAmount;
-                                    yield company.save();
+                                    /*MCM_WALLET_ATOMIC_V1 add the top-up to the balance as it is NOW; setting the
+                                      balance computed at intent time erased anything spent since. */
+                                    yield company.increment({ amount: Number(amount) || 0 });
+                                    yield company.reload();
                                     yield this.resetLowBalanceEmailFlag(user === null || user === void 0 ? void 0 : user.uuid);
                                     try {
                                         const companyDomain = (company === null || company === void 0 ? void 0 : company.db_name)
@@ -2830,8 +2832,10 @@ class PaymentController extends BaseController_1.default {
                                 }
                                 else if (((_197 = paymentIntent.metadata) === null || _197 === void 0 ? void 0 : _197.purpose) === 'auto_recharge') {
                                     // Optionally update company's wallet amount
-                                    const totalAmount = (Number(company.amount) + Number(amount));
-                                    yield company.update({ amount: totalAmount });
+                                    /*MCM_WALLET_ATOMIC_V1 atomic add, not read-then-write. */
+                                    yield company.increment({ amount: Number(amount) || 0 });
+                                    yield company.reload();
+                                    const totalAmount = Number(company.amount);
                                     yield this.resetLowBalanceEmailFlag(user === null || user === void 0 ? void 0 : user.uuid);
                                     // Billing payload
                                     billingPayload = {

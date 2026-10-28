@@ -86,8 +86,14 @@ function dialTierGuard(deps) {
             /* The company's own entitlement map first (it can differ from the plan's after
                an admin edit), the plan's when the company carries none. */
             const companyTree = unwrap(auth.plan_features);
-            const features = Object.keys(companyTree).length ? companyTree : unwrap(plan && plan.features);
-            const line = plan && plan.product_line;
+            let features = Object.keys(companyTree).length ? companyTree : unwrap(plan && plan.features);
+            let line = plan && plan.product_line;
+            /*MCM_LICENSING_SEAT_FEATURES_V1 Sell tiers follow the campaign creator's seat plan */
+            if (require("../helpers/licensing/seatPlan").mode() !== "off") {
+                const seatInputs = await require("../helpers/licensing/seatPlan").dialTierInputs(auth, { features, line }, (u) => planRow(Plan, u), (f, l) => decideDialMode({ line: l, features: f, mode, storedMode: null }));
+                features = seatInputs.features;
+                line = seatInputs.line;
+            }
             let verdict = decideDialMode({ line, features, mode, storedMode: null });
             const campaignId = body.campaignId || body.uuid;
             if (!verdict.ok && campaignId) {

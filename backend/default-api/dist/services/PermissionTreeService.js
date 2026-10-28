@@ -65,6 +65,10 @@ function cached(company_uuid_1, key_1, load_1) {
 class PermissionTreeService {
     /** Forget every cached tree, or only one company's. */
     static clearCache(company_uuid) {
+        /*MCM_LICENSING_SEAT_FEATURES_V1 seat plans are forgotten with the trees */
+        if (require("../helpers/licensing/seatPlan").mode() !== "off") {
+            require("../helpers/licensing/seatPlan").clearCache(company_uuid);
+        }
         if (company_uuid)
             cache.delete(company_uuid);
         else
@@ -162,6 +166,12 @@ class PermissionTreeService {
             }
             if (roleUuid) {
                 const plan_uuid = String((_d = auth.plan_uuid) !== null && _d !== void 0 ? _d : "").trim();
+                /*MCM_LICENSING_SEAT_FEATURES_V1 the seat plan's role tree first; the company
+                  plan's stays next, so a seat plan without a tree for this role falls back. */
+                const seatPlanUuid = String(auth.seat_plan_uuid || "").trim();
+                if (seatPlanUuid && seatPlanUuid !== plan_uuid) {
+                    candidates.push({ source: "plan_role_feature", tree: yield this.planRoleTree(seatPlanUuid, roleUuid, company_uuid) });
+                }
                 if (plan_uuid) {
                     candidates.push({ source: "plan_role_feature", tree: yield this.planRoleTree(plan_uuid, roleUuid, company_uuid) });
                 }
@@ -171,7 +181,12 @@ class PermissionTreeService {
             if (roleUuid) {
                 candidates.push({ source: "default_plan", tree: yield this.defaultPlanRoleTree(roleUuid, company_uuid) });
             }
-            return { systemRole: identity.systemRole, roleUuid, customRoleUuid, chosen: (0, permissionTree_1.selectTree)(candidates) };
+            /*MCM_LICENSING_SEAT_FEATURES_V1 custom role clamped to the seat plan (on); report logging. */
+            let chosen = (0, permissionTree_1.selectTree)(candidates);
+            if (require("../helpers/licensing/seatPlan").mode() !== "off") {
+                chosen = yield require("../helpers/licensing/seatPlan").adjustChosen(this, auth, { systemRole: identity.systemRole, roleUuid, customRoleUuid, company_uuid, chosen });
+            }
+            return { systemRole: identity.systemRole, roleUuid, customRoleUuid, chosen };
         });
     }
     /** The whole question in one call: may this caller do `key`? */

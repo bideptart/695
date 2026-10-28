@@ -72,6 +72,10 @@ const PLAN_RENEW_ALLOWED_ROUTES = new Set([
        it is made with must be let through to it. */
     "POST:/api/plan/calculate-tax",
     "POST:/api/payment/upgrade-trial-plan",
+    /*MCM_LICENSING_V1 a suspended licensing company's admin may see Licensing and pay */
+    "GET:/api/licensing/snapshot",
+    "POST:/api/licensing/renewal/simulate",
+    "POST:/api/licensing/wallet/top-up",
 ]);
 const auth = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
@@ -286,6 +290,12 @@ const auth = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () 
             response.current_device_uuid = deviceTokenExist.uuid;
             delete response["company"];
             req.auth = response;
+            /*MCM_LICENSING_SEAT_FEATURES_V1 the person's seat plan (helpers/licensing/seatPlan).
+              Adds req.auth.seat_plan_uuid (on) or seat_plan_report_uuid (report).
+              req.auth.plan_uuid stays the company's. Never throws, never blocks. */
+            if (require("../helpers/licensing/seatPlan").mode() !== "off") {
+                yield require("../helpers/licensing/seatPlan").attachSeatPlan(req.auth);
+            }
             // req.auth = {
             //     ...user.toJSON(),
             //     token,

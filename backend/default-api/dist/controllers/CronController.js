@@ -876,6 +876,18 @@ class CronController extends BaseController_1.default {
                     },
                     attributes: ['uuid', 'db_name']
                 });
+                /*MCM_SAFE_EXPIRY_V1*/
+                /* A licensing company is never touched here (its lifecycle is).
+                   LICENSING_SAFE_EXPIRY=on (the default) touches nobody and logs
+                   what it would have done; =off is the old behaviour, exactly. */
+                const safeExpiry = require("../helpers/licensing/safeExpiry");
+                const licensingCompanyUuids = yield safeExpiry.licensingCompanies();
+                const oldJobCompanies = expiredCompanies.filter((company) => !licensingCompanyUuids.has(company.uuid));
+                if (safeExpiry.on()) {
+                    yield safeExpiry.wouldRelease(DIDNumber_1.default, oldJobCompanies);
+                    return expiredCompanies.length > 0 ? "Success" : "No records found";
+                }
+                expiredCompanies.splice(0, expiredCompanies.length, ...oldJobCompanies);
                 if (expiredCompanies.length > 0) {
                     for (const company of expiredCompanies) {
                         const getCompanyDid = yield DIDNumber_1.default.findAll({ where: { company_uuid: company === null || company === void 0 ? void 0 : company.uuid }, attributes: ['uuid', 'did_number'] });
@@ -1351,6 +1363,18 @@ class CronController extends BaseController_1.default {
                     },
                     attributes: ['uuid', 'db_name']
                 });
+                /*MCM_SAFE_EXPIRY_V1*/
+                /* A licensing company is never touched here (its lifecycle is).
+                   LICENSING_SAFE_EXPIRY=on (the default) touches nobody and logs
+                   what it would have done; =off is the old behaviour, exactly. */
+                const safeExpiry = require("../helpers/licensing/safeExpiry");
+                const licensingCompanyUuids = yield safeExpiry.licensingCompanies();
+                const oldJobCompanies = expiredCompanies.filter((company) => !licensingCompanyUuids.has(company.uuid));
+                if (safeExpiry.on()) {
+                    yield safeExpiry.wouldDeactivate(User_1.default, oldJobCompanies);
+                    return expiredCompanies.length > 0 ? "Success" : "No records found";
+                }
+                expiredCompanies.splice(0, expiredCompanies.length, ...oldJobCompanies);
                 let processedCount = 0;
                 let failedCount = 0;
                 for (const company of expiredCompanies) {
@@ -1906,6 +1930,9 @@ class CronController extends BaseController_1.default {
                         [(0, sequelize_1.literal)('DATEDIFF(CURDATE(), plan_expiration_date)'), 'DiffDate']
                     ],
                     where: {
+                        /*MCM_LICENSING_V1 a company on per-seat licensing is renewed by
+                          helpers/licensing/renewalJob, never here as well. */
+                        uuid: { [sequelize_1.Op.notIn]: (0, sequelize_1.literal)("(SELECT company_uuid FROM licensing_subscriptions)") },
                         plan_status: {
                             [sequelize_1.Op.in]: ['ACTIVE', 'EXPIRED']
                         },

@@ -1,0 +1,2499 @@
+﻿2026-10-28T09:59:59.6935304Z ##[group]Run node --test server/services-104/fax-purchase-rules/test/rules.test.cjs
+2026-10-28T09:59:59.6936912Z [36;1mnode --test server/services-104/fax-purchase-rules/test/rules.test.cjs[0m
+2026-10-28T09:59:59.6938252Z [36;1mnode --test server/services-104/fax-settlement/test/settlement.test.cjs[0m
+2026-10-28T09:59:59.6939587Z [36;1mnode --test server/services-104/fax-settlement/test/redaction.test.cjs[0m
+2026-10-28T09:59:59.6940899Z [36;1mnode --test server/services-104/fax-licence/test/licence.test.cjs[0m
+2026-10-28T09:59:59.6942322Z [36;1mnode --test server/services-104/fax-licence/test/scripts.test.cjs[0m
+2026-10-28T09:59:59.6943932Z [36;1mnode --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts[0m
+2026-10-28T09:59:59.6945422Z [36;1mnode --test server/services-104/numbers-round-3/test/rules.test.cjs[0m
+2026-10-28T09:59:59.6946780Z [36;1mnode --test server/services-104/numbers-round-3/test/exposure-rules.test.cjs[0m
+2026-10-28T09:59:59.6948161Z [36;1mnode --test server/services-104/numbers-round-3/test/retire-stock.test.cjs[0m
+2026-10-28T09:59:59.6949697Z [36;1mnode --test server/services-104/plan-id-fix/test/plan-id.test.cjs[0m
+2026-10-28T09:59:59.6950918Z [36;1mnode --test server/services-104/plan-wiring/test/rules.test.cjs[0m
+2026-10-28T09:59:59.6952542Z [36;1mnode --experimental-strip-types server/services-104/sms-api-fax/src/helpers/requestLogRedaction.test.ts[0m
+2026-10-28T09:59:59.6985858Z shell: /usr/bin/bash -e {0}
+2026-10-28T09:59:59.6986736Z ##[endgroup]
+2026-10-28T09:59:59.7988006Z TAP version 13
+2026-10-28T09:59:59.8719508Z # Subtest: the offer is United States, local
+2026-10-28T09:59:59.8727133Z ok 1 - the offer is United States, local
+2026-10-28T09:59:59.8728564Z   ---
+2026-10-28T09:59:59.8729573Z   duration_ms: 2.721702
+2026-10-28T09:59:59.8730606Z   type: 'test'
+2026-10-28T09:59:59.8731810Z   ...
+2026-10-28T09:59:59.8733781Z # Subtest: toll-free is refused however it is asked for
+2026-10-28T09:59:59.8735620Z ok 2 - toll-free is refused however it is asked for
+2026-10-28T09:59:59.8737001Z   ---
+2026-10-28T09:59:59.8737910Z   duration_ms: 0.467969
+2026-10-28T09:59:59.8738913Z   type: 'test'
+2026-10-28T09:59:59.8739902Z   ...
+2026-10-28T09:59:59.8741402Z # Subtest: another country is refused, including the one that shares +1
+2026-10-28T09:59:59.8743741Z ok 3 - another country is refused, including the one that shares +1
+2026-10-28T09:59:59.8745175Z   ---
+2026-10-28T09:59:59.8746080Z   duration_ms: 0.21999
+2026-10-28T09:59:59.8747162Z   type: 'test'
+2026-10-28T09:59:59.8748060Z   ...
+2026-10-28T09:59:59.8749386Z # Subtest: a field the request does not carry is not judged
+2026-10-28T09:59:59.8751954Z ok 4 - a field the request does not carry is not judged
+2026-10-28T09:59:59.8753228Z   ---
+2026-10-28T09:59:59.8754203Z   duration_ms: 0.32225
+2026-10-28T09:59:59.8755343Z   type: 'test'
+2026-10-28T09:59:59.8756582Z   ...
+2026-10-28T09:59:59.8757791Z # Subtest: a US local number is +1 and ten digits
+2026-10-28T09:59:59.8759423Z ok 5 - a US local number is +1 and ten digits
+2026-10-28T09:59:59.8760627Z   ---
+2026-10-28T09:59:59.8761517Z   duration_ms: 1.607847
+2026-10-28T09:59:59.8762994Z   type: 'test'
+2026-10-28T09:59:59.8764509Z   ...
+2026-10-28T09:59:59.8766317Z # Subtest: a number that cannot be a US local number is refused
+2026-10-28T09:59:59.8768113Z ok 6 - a number that cannot be a US local number is refused
+2026-10-28T09:59:59.8769408Z   ---
+2026-10-28T09:59:59.8770605Z   duration_ms: 0.275634
+2026-10-28T09:59:59.8771780Z   type: 'test'
+2026-10-28T09:59:59.8772696Z   ...
+2026-10-28T09:59:59.8774059Z # Subtest: a trial company cannot buy, in the portal's own words
+2026-10-28T09:59:59.8775888Z ok 7 - a trial company cannot buy, in the portal's own words
+2026-10-28T09:59:59.8777191Z   ---
+2026-10-28T09:59:59.8778178Z   duration_ms: 0.356514
+2026-10-28T09:59:59.8779171Z   type: 'test'
+2026-10-28T09:59:59.8780067Z   ...
+2026-10-28T09:59:59.8781178Z # Subtest: an expired plan cannot buy
+2026-10-28T09:59:59.8782579Z ok 8 - an expired plan cannot buy
+2026-10-28T09:59:59.8784392Z   ---
+2026-10-28T09:59:59.8785286Z   duration_ms: 0.218778
+2026-10-28T09:59:59.8786371Z   type: 'test'
+2026-10-28T09:59:59.8787255Z   ...
+2026-10-28T09:59:59.8788991Z # Subtest: an active paid plan can buy; a company with no plan status recorded is not blocked
+2026-10-28T09:59:59.8791468Z ok 9 - an active paid plan can buy; a company with no plan status recorded is not blocked
+2026-10-28T09:59:59.8793169Z   ---
+2026-10-28T09:59:59.8794161Z   duration_ms: 0.578788
+2026-10-28T09:59:59.8795151Z   type: 'test'
+2026-10-28T09:59:59.8796044Z   ...
+2026-10-28T09:59:59.8797299Z # Subtest: a company that does not exist cannot buy
+2026-10-28T09:59:59.8798878Z ok 10 - a company that does not exist cannot buy
+2026-10-28T09:59:59.8800186Z   ---
+2026-10-28T09:59:59.8801183Z   duration_ms: 0.630248
+2026-10-28T09:59:59.8802274Z   type: 'test'
+2026-10-28T09:59:59.8803180Z   ...
+2026-10-28T09:59:59.8804556Z # Subtest: the person a line is for must be in the buyer's company
+2026-10-28T09:59:59.8806418Z ok 11 - the person a line is for must be in the buyer's company
+2026-10-28T09:59:59.8807800Z   ---
+2026-10-28T09:59:59.8808792Z   duration_ms: 0.377723
+2026-10-28T09:59:59.8809788Z   type: 'test'
+2026-10-28T09:59:59.8810681Z   ...
+2026-10-28T09:59:59.8812114Z # Subtest: a stranger and a missing person get the same answer
+2026-10-28T09:59:59.8813962Z ok 12 - a stranger and a missing person get the same answer
+2026-10-28T09:59:59.8815254Z   ---
+2026-10-28T09:59:59.8816231Z   duration_ms: 0.175498
+2026-10-28T09:59:59.8817466Z   type: 'test'
+2026-10-28T09:59:59.8818717Z   ...
+2026-10-28T09:59:59.8820649Z # Subtest: the number goes to the named person, else to the buyer
+2026-10-28T09:59:59.8822652Z ok 13 - the number goes to the named person, else to the buyer
+2026-10-28T09:59:59.8823969Z   ---
+2026-10-28T09:59:59.8824942Z   duration_ms: 0.16378
+2026-10-28T09:59:59.8825929Z   type: 'test'
+2026-10-28T09:59:59.8826823Z   ...
+2026-10-28T09:59:59.8904952Z 1..13
+2026-10-28T09:59:59.8905981Z # tests 13
+2026-10-28T09:59:59.8906901Z # suites 0
+2026-10-28T09:59:59.8907866Z # pass 13
+2026-10-28T09:59:59.8908729Z # fail 0
+2026-10-28T09:59:59.8909632Z # cancelled 0
+2026-10-28T09:59:59.8910558Z # skipped 0
+2026-10-28T09:59:59.8911437Z # todo 0
+2026-10-28T09:59:59.8912607Z # duration_ms 114.250539
+2026-10-28T09:59:59.9735583Z TAP version 13
+2026-10-28T10:00:00.0632262Z # Subtest: a send the SMS service marks duplicate: true is a duplicate
+2026-10-28T10:00:00.0642660Z ok 1 - a send the SMS service marks duplicate: true is a duplicate
+2026-10-28T10:00:00.0644233Z   ---
+2026-10-28T10:00:00.0645182Z   duration_ms: 4.344488
+2026-10-28T10:00:00.0647060Z   type: 'test'
+2026-10-28T10:00:00.0647970Z   ...
+2026-10-28T10:00:00.0649136Z # Subtest: an ordinary send is not a duplicate
+2026-10-28T10:00:00.0650625Z ok 2 - an ordinary send is not a duplicate
+2026-10-28T10:00:00.0651868Z   ---
+2026-10-28T10:00:00.0652948Z   duration_ms: 0.325647
+2026-10-28T10:00:00.0653944Z   type: 'test'
+2026-10-28T10:00:00.0654841Z   ...
+2026-10-28T10:00:00.0656558Z # Subtest: only the boolean true refunds - not a word, a number or a field one level out
+2026-10-28T10:00:00.0658996Z ok 3 - only the boolean true refunds - not a word, a number or a field one level out
+2026-10-28T10:00:00.0660698Z   ---
+2026-10-28T10:00:00.0661684Z   duration_ms: 0.38737
+2026-10-28T10:00:00.0662684Z   type: 'test'
+2026-10-28T10:00:00.0663574Z   ...
+2026-10-28T10:00:00.0665367Z # Subtest: an answer with no result, or no answer, is not a duplicate and does not throw
+2026-10-28T10:00:00.0667658Z ok 4 - an answer with no result, or no answer, is not a duplicate and does not throw
+2026-10-28T10:00:00.0669237Z   ---
+2026-10-28T10:00:00.0670124Z   duration_ms: 0.290852
+2026-10-28T10:00:00.0671102Z   type: 'test'
+2026-10-28T10:00:00.0672082Z   ...
+2026-10-28T10:00:00.0673634Z # Subtest: a duplicate's fax_details is exactly what the contract states
+2026-10-28T10:00:00.0675623Z ok 5 - a duplicate's fax_details is exactly what the contract states
+2026-10-28T10:00:00.0677004Z   ---
+2026-10-28T10:00:00.0678333Z   duration_ms: 0.30212
+2026-10-28T10:00:00.0679316Z   type: 'test'
+2026-10-28T10:00:00.0680309Z   ...
+2026-10-28T10:00:00.0685109Z # Subtest: a refund that failed is one line naming what is still held
+2026-10-28T10:00:00.0687052Z ok 6 - a refund that failed is one line naming what is still held
+2026-10-28T10:00:00.0688390Z   ---
+2026-10-28T10:00:00.0689269Z   duration_ms: 0.681953
+2026-10-28T10:00:00.0690262Z   type: 'test'
+2026-10-28T10:00:00.0691215Z   ...
+2026-10-28T10:00:00.0693135Z # Subtest: more pages than were charged for is an extra charge of the stated amount
+2026-10-28T10:00:00.0695401Z ok 7 - more pages than were charged for is an extra charge of the stated amount
+2026-10-28T10:00:00.0696900Z   ---
+2026-10-28T10:00:00.0697782Z   duration_ms: 0.453988
+2026-10-28T10:00:00.0698772Z   type: 'test'
+2026-10-28T10:00:00.0699654Z   ...
+2026-10-28T10:00:00.0701163Z # Subtest: the amount is rounded to four places and may arrive as text
+2026-10-28T10:00:00.0703508Z ok 8 - the amount is rounded to four places and may arrive as text
+2026-10-28T10:00:00.0705466Z   ---
+2026-10-28T10:00:00.0706369Z   duration_ms: 0.247214
+2026-10-28T10:00:00.0707356Z   type: 'test'
+2026-10-28T10:00:00.0708239Z   ...
+2026-10-28T10:00:00.0709565Z # Subtest: nothing is charged for any other action
+2026-10-28T10:00:00.0711062Z ok 9 - nothing is charged for any other action
+2026-10-28T10:00:00.0712395Z   ---
+2026-10-28T10:00:00.0713282Z   duration_ms: 0.609963
+2026-10-28T10:00:00.0714257Z   type: 'test'
+2026-10-28T10:00:00.0715234Z   ...
+2026-10-28T10:00:00.0716742Z # Subtest: nothing is charged for an amount that is not a positive number
+2026-10-28T10:00:00.0718764Z ok 10 - nothing is charged for an amount that is not a positive number
+2026-10-28T10:00:00.0720169Z   ---
+2026-10-28T10:00:00.0721068Z   duration_ms: 0.689482
+2026-10-28T10:00:00.0722256Z   type: 'test'
+2026-10-28T10:00:00.0723233Z   ...
+2026-10-28T10:00:00.0724922Z # Subtest: page counts that are missing or not whole numbers are left out, not invented
+2026-10-28T10:00:00.0727250Z ok 11 - page counts that are missing or not whole numbers are left out, not invented
+2026-10-28T10:00:00.0728964Z   ---
+2026-10-28T10:00:00.0729854Z   duration_ms: 0.317506
+2026-10-28T10:00:00.0730836Z   type: 'test'
+2026-10-28T10:00:00.0731894Z   ...
+2026-10-28T10:00:00.0733847Z # Subtest: the shortfall line starts as the contract says and carries company, fax id and amount
+2026-10-28T10:00:00.0737048Z ok 12 - the shortfall line starts as the contract says and carries company, fax id and amount
+2026-10-28T10:00:00.0738685Z   ---
+2026-10-28T10:00:00.0739567Z   duration_ms: 0.315796
+2026-10-28T10:00:00.0741110Z   type: 'test'
+2026-10-28T10:00:00.0742109Z   ...
+2026-10-28T10:00:00.0743578Z # Subtest: the shortfall line is always one line, whatever the error says
+2026-10-28T10:00:00.0745605Z ok 13 - the shortfall line is always one line, whatever the error says
+2026-10-28T10:00:00.0746999Z   ---
+2026-10-28T10:00:00.0747885Z   duration_ms: 0.290282
+2026-10-28T10:00:00.0748961Z   type: 'test'
+2026-10-28T10:00:00.0749861Z   ...
+2026-10-28T10:00:00.0751128Z # Subtest: money is four decimal places and never negative
+2026-10-28T10:00:00.0752923Z ok 14 - money is four decimal places and never negative
+2026-10-28T10:00:00.0754164Z   ---
+2026-10-28T10:00:00.0755040Z   duration_ms: 0.159258
+2026-10-28T10:00:00.0756024Z   type: 'test'
+2026-10-28T10:00:00.0756998Z   ...
+2026-10-28T10:00:00.0758376Z # Subtest: a number that is not a fax number takes the existing path
+2026-10-28T10:00:00.0760269Z ok 15 - a number that is not a fax number takes the existing path
+2026-10-28T10:00:00.0761723Z   ---
+2026-10-28T10:00:00.0762632Z   duration_ms: 0.482413
+2026-10-28T10:00:00.0763615Z   type: 'test'
+2026-10-28T10:00:00.0764587Z   ...
+2026-10-28T10:00:00.0766633Z # Subtest: a fax number goes back to Telnyx, however the flag is stored - with the row's own id carried for the log only
+2026-10-28T10:00:00.0769661Z ok 16 - a fax number goes back to Telnyx, however the flag is stored - with the row's own id carried for the log only
+2026-10-28T10:00:00.0771938Z   ---
+2026-10-28T10:00:00.0772835Z   duration_ms: 0.251484
+2026-10-28T10:00:00.0773937Z   type: 'test'
+2026-10-28T10:00:00.0774815Z   ...
+2026-10-28T10:00:00.0777006Z # Subtest: a fax number with no id on its row is still Telnyx's to release - it is found by its number, never sent to the voice carrier
+2026-10-28T10:00:00.0780854Z ok 17 - a fax number with no id on its row is still Telnyx's to release - it is found by its number, never sent to the voice carrier
+2026-10-28T10:00:00.0782912Z   ---
+2026-10-28T10:00:00.0783809Z   duration_ms: 0.205933
+2026-10-28T10:00:00.0784959Z   type: 'test'
+2026-10-28T10:00:00.0785843Z   ...
+2026-10-28T10:00:00.0787300Z # Subtest: FAX_NUMBER_RELEASE_MODE=report keeps a fax number and says so
+2026-10-28T10:00:00.0789302Z ok 18 - FAX_NUMBER_RELEASE_MODE=report keeps a fax number and says so
+2026-10-28T10:00:00.0790686Z   ---
+2026-10-28T10:00:00.0791562Z   duration_ms: 1.844847
+2026-10-28T10:00:00.0792765Z   type: 'test'
+2026-10-28T10:00:00.0793662Z   ...
+2026-10-28T10:00:00.0795206Z # Subtest: a number the carrier lists is known by the carrier's own id for it
+2026-10-28T10:00:00.0797280Z ok 19 - a number the carrier lists is known by the carrier's own id for it
+2026-10-28T10:00:00.0798709Z   ---
+2026-10-28T10:00:00.0799587Z   duration_ms: 0.433613
+2026-10-28T10:00:00.0800678Z   type: 'test'
+2026-10-28T10:00:00.0801547Z   ...
+2026-10-28T10:00:00.0803790Z # Subtest: only an exact match is the number: the carrier's filter also answers numbers that merely contain the digits
+2026-10-28T10:00:00.0806829Z ok 20 - only an exact match is the number: the carrier's filter also answers numbers that merely contain the digits
+2026-10-28T10:00:00.0808753Z   ---
+2026-10-28T10:00:00.0809626Z   duration_ms: 0.219572
+2026-10-28T10:00:00.0810607Z   type: 'test'
+2026-10-28T10:00:00.0811586Z   ...
+2026-10-28T10:00:00.0813629Z # Subtest: the carrier answering with an empty list is the one thing that means the number is not on the account
+2026-10-28T10:00:00.0816481Z ok 21 - the carrier answering with an empty list is the one thing that means the number is not on the account
+2026-10-28T10:00:00.0818389Z   ---
+2026-10-28T10:00:00.0819256Z   duration_ms: 0.18107
+2026-10-28T10:00:00.0820302Z   type: 'test'
+2026-10-28T10:00:00.0821192Z   ...
+2026-10-28T10:00:00.0823144Z # Subtest: an answer that cannot be read is never taken for 'not there' - it is thrown
+2026-10-28T10:00:00.0825501Z ok 22 - an answer that cannot be read is never taken for 'not there' - it is thrown
+2026-10-28T10:00:00.0827018Z   ---
+2026-10-28T10:00:00.0827894Z   duration_ms: 1.107352
+2026-10-28T10:00:00.0829271Z   type: 'test'
+2026-10-28T10:00:00.0830272Z   ...
+2026-10-28T10:00:00.0831831Z # Subtest: the number as the carrier writes it: a plus and its digits
+2026-10-28T10:00:00.0833755Z ok 23 - the number as the carrier writes it: a plus and its digits
+2026-10-28T10:00:00.0835103Z   ---
+2026-10-28T10:00:00.0836078Z   duration_ms: 0.179715
+2026-10-28T10:00:00.0837056Z   type: 'test'
+2026-10-28T10:00:00.0838139Z   ...
+2026-10-28T10:00:00.0839717Z # Subtest: a refusal from the carrier is one line with its status and its own words
+2026-10-28T10:00:00.0842030Z ok 24 - a refusal from the carrier is one line with its status and its own words
+2026-10-28T10:00:00.0843522Z   ---
+2026-10-28T10:00:00.0844407Z   duration_ms: 0.500081
+2026-10-28T10:00:00.0845390Z   type: 'test'
+2026-10-28T10:00:00.0846352Z   ...
+2026-10-28T10:00:00.0848007Z # Subtest: a refusal in the shape the carrier's current library throws is read the same way
+2026-10-28T10:00:00.0850396Z ok 25 - a refusal in the shape the carrier's current library throws is read the same way
+2026-10-28T10:00:00.0852088Z   ---
+2026-10-28T10:00:00.0852978Z   duration_ms: 0.197483
+2026-10-28T10:00:00.0854032Z   type: 'test'
+2026-10-28T10:00:00.0854995Z   ...
+2026-10-28T10:00:00.0856711Z # Subtest: a 404 is recognised - but it is no longer what tells the nightly job a number is gone
+2026-10-28T10:00:00.0859136Z ok 26 - a 404 is recognised - but it is no longer what tells the nightly job a number is gone
+2026-10-28T10:00:00.0861128Z   ---
+2026-10-28T10:00:00.0862275Z   duration_ms: 0.294475
+2026-10-28T10:00:00.0863253Z   type: 'test'
+2026-10-28T10:00:00.0864228Z   ...
+2026-10-28T10:00:00.0865850Z # Subtest: the already-released line is one line naming the number and the carrier id
+2026-10-28T10:00:00.0868186Z ok 27 - the already-released line is one line naming the number and the carrier id
+2026-10-28T10:00:00.0869598Z   ---
+2026-10-28T10:00:00.0870413Z   duration_ms: 0.251956
+2026-10-28T10:00:00.0871436Z   type: 'test'
+2026-10-28T10:00:00.0872446Z   ...
+2026-10-28T10:00:00.0873682Z # Subtest: a number is looked for in both forms it is stored in
+2026-10-28T10:00:00.0875306Z ok 28 - a number is looked for in both forms it is stored in
+2026-10-28T10:00:00.0876486Z   ---
+2026-10-28T10:00:00.0877298Z   duration_ms: 0.308597
+2026-10-28T10:00:00.0878201Z   type: 'test'
+2026-10-28T10:00:00.0879325Z   ...
+2026-10-28T10:00:00.0880571Z # Subtest: nothing to look for finds nothing - never every number
+2026-10-28T10:00:00.0882384Z ok 29 - nothing to look for finds nothing - never every number
+2026-10-28T10:00:00.0883696Z   ---
+2026-10-28T10:00:00.0884515Z   duration_ms: 0.20877
+2026-10-28T10:00:00.0885421Z   type: 'test'
+2026-10-28T10:00:00.0886322Z   ...
+2026-10-28T10:00:00.0887683Z # Subtest: a row is a fax number by its flag, however the flag is stored
+2026-10-28T10:00:00.0889468Z ok 30 - a row is a fax number by its flag, however the flag is stored
+2026-10-28T10:00:00.0890729Z   ---
+2026-10-28T10:00:00.0891545Z   duration_ms: 0.228229
+2026-10-28T10:00:00.0892611Z   type: 'test'
+2026-10-28T10:00:00.0893538Z   ...
+2026-10-28T10:00:00.0895050Z # Subtest: what the release routes say
+2026-10-28T10:00:00.0896279Z ok 31 - what the release routes say
+2026-10-28T10:00:00.0897264Z   ---
+2026-10-28T10:00:00.0898072Z   duration_ms: 0.162411
+2026-10-28T10:00:00.0898977Z   type: 'test'
+2026-10-28T10:00:00.0899793Z   ...
+2026-10-28T10:00:00.1010798Z 1..31
+2026-10-28T10:00:00.1012058Z # tests 31
+2026-10-28T10:00:00.1013156Z # suites 0
+2026-10-28T10:00:00.1014032Z # pass 31
+2026-10-28T10:00:00.1014884Z # fail 0
+2026-10-28T10:00:00.1015751Z # cancelled 0
+2026-10-28T10:00:00.1016694Z # skipped 0
+2026-10-28T10:00:00.1017554Z # todo 0
+2026-10-28T10:00:00.1018496Z # duration_ms 147.699825
+2026-10-28T10:00:00.1893430Z TAP version 13
+2026-10-28T10:00:00.4284368Z # Subtest: a payment's client secret is hidden under any field name; the payment id stays
+2026-10-28T10:00:00.4290120Z ok 1 - a payment's client secret is hidden under any field name; the payment id stays
+2026-10-28T10:00:00.4292197Z   ---
+2026-10-28T10:00:00.4293979Z   duration_ms: 5.47647
+2026-10-28T10:00:00.4294982Z   type: 'test'
+2026-10-28T10:00:00.4295870Z   ...
+2026-10-28T10:00:00.4297317Z # Subtest: a saved-card setup's client secret is hidden the same way
+2026-10-28T10:00:00.4299554Z ok 2 - a saved-card setup's client secret is hidden the same way
+2026-10-28T10:00:00.4301059Z   ---
+2026-10-28T10:00:00.4302120Z   duration_ms: 0.357923
+2026-10-28T10:00:00.4303148Z   type: 'test'
+2026-10-28T10:00:00.4304028Z   ...
+2026-10-28T10:00:00.4305816Z # Subtest: a client secret is hidden in the address line, in plain text and when it appears twice
+2026-10-28T10:00:00.4308508Z ok 3 - a client secret is hidden in the address line, in plain text and when it appears twice
+2026-10-28T10:00:00.4310409Z   ---
+2026-10-28T10:00:00.4311301Z   duration_ms: 0.383083
+2026-10-28T10:00:00.4312473Z   type: 'test'
+2026-10-28T10:00:00.4313401Z   ...
+2026-10-28T10:00:00.4315044Z # Subtest: a payment id on its own is not a secret and is left readable
+2026-10-28T10:00:00.4317103Z ok 4 - a payment id on its own is not a secret and is left readable
+2026-10-28T10:00:00.4318845Z   ---
+2026-10-28T10:00:00.4320133Z   duration_ms: 0.265851
+2026-10-28T10:00:00.4321134Z   type: 'test'
+2026-10-28T10:00:00.4322188Z   ...
+2026-10-28T10:00:00.4324426Z # Subtest: Stripe API keys and webhook signing secrets are hidden wherever they turn up
+2026-10-28T10:00:00.4327012Z ok 5 - Stripe API keys and webhook signing secrets are hidden wherever they turn up
+2026-10-28T10:00:00.4329043Z   ---
+2026-10-28T10:00:00.4330024Z   duration_ms: 0.429506
+2026-10-28T10:00:00.4331010Z   type: 'test'
+2026-10-28T10:00:00.4332435Z   ...
+2026-10-28T10:00:00.4334246Z # Subtest: the names the brief lists are secret, in any spelling
+2026-10-28T10:00:00.4336890Z ok 6 - the names the brief lists are secret, in any spelling
+2026-10-28T10:00:00.4339239Z   ---
+2026-10-28T10:00:00.4340810Z   duration_ms: 0.600979
+2026-10-28T10:00:00.4342752Z   type: 'test'
+2026-10-28T10:00:00.4344418Z   ...
+2026-10-28T10:00:00.4347483Z # Subtest: ordinary names are not secret, including ones that merely contain 'otp'
+2026-10-28T10:00:00.4352323Z ok 7 - ordinary names are not secret, including ones that merely contain 'otp'
+2026-10-28T10:00:00.4355244Z   ---
+2026-10-28T10:00:00.4356820Z   duration_ms: 0.482326
+2026-10-28T10:00:00.4358627Z   type: 'test'
+2026-10-28T10:00:00.4360135Z   ...
+2026-10-28T10:00:00.4363271Z # Subtest: a secret name's value is hidden in JSON text, as text or as a number
+2026-10-28T10:00:00.4367505Z ok 8 - a secret name's value is hidden in JSON text, as text or as a number
+2026-10-28T10:00:00.4370227Z   ---
+2026-10-28T10:00:00.4371957Z   duration_ms: 0.327742
+2026-10-28T10:00:00.4373733Z   type: 'test'
+2026-10-28T10:00:00.4375231Z   ...
+2026-10-28T10:00:00.4378607Z # Subtest: a value already hidden stays as it is, and running twice changes nothing more
+2026-10-28T10:00:00.4383523Z ok 9 - a value already hidden stays as it is, and running twice changes nothing more
+2026-10-28T10:00:00.4386493Z   ---
+2026-10-28T10:00:00.4388298Z   duration_ms: 0.868327
+2026-10-28T10:00:00.4390115Z   type: 'test'
+2026-10-28T10:00:00.4391969Z   ...
+2026-10-28T10:00:00.4395348Z # Subtest: a secret name in the address line or a form body is hidden; other parameters are not
+2026-10-28T10:00:00.4400366Z ok 10 - a secret name in the address line or a form body is hidden; other parameters are not
+2026-10-28T10:00:00.4403856Z   ---
+2026-10-28T10:00:00.4405466Z   duration_ms: 0.679341
+2026-10-28T10:00:00.4407307Z   type: 'test'
+2026-10-28T10:00:00.4409000Z   ...
+2026-10-28T10:00:00.4412702Z # Subtest: the code the log viewer is opened with is hidden in the address line, however it is spelt
+2026-10-28T10:00:00.4418018Z ok 11 - the code the log viewer is opened with is hidden in the address line, however it is spelt
+2026-10-28T10:00:00.4421378Z   ---
+2026-10-28T10:00:00.4423010Z   duration_ms: 0.592848
+2026-10-28T10:00:00.4424127Z   type: 'test'
+2026-10-28T10:00:00.4425498Z   ...
+2026-10-28T10:00:00.4427666Z # Subtest: the carrier's API key is hidden wherever it turns up: by its name, by its shape, and inside text that was escaped
+2026-10-28T10:00:00.4433182Z ok 12 - the carrier's API key is hidden wherever it turns up: by its name, by its shape, and inside text that was escaped
+2026-10-28T10:00:00.4436512Z   ---
+2026-10-28T10:00:00.4438002Z   duration_ms: 0.445119
+2026-10-28T10:00:00.4439633Z   type: 'test'
+2026-10-28T10:00:00.4441226Z   ...
+2026-10-28T10:00:00.4443916Z # Subtest: a signed address keeps its address and loses what makes it work
+2026-10-28T10:00:00.4550777Z ok 13 - a signed address keeps its address and loses what makes it work
+2026-10-28T10:00:00.4552634Z   ---
+2026-10-28T10:00:00.4553369Z   duration_ms: 0.562025
+2026-10-28T10:00:00.4554183Z   type: 'test'
+2026-10-28T10:00:00.4554854Z   ...
+2026-10-28T10:00:00.4556244Z # Subtest: a card number is hidden down to its last four digits, however it is spaced
+2026-10-28T10:00:00.4558279Z ok 14 - a card number is hidden down to its last four digits, however it is spaced
+2026-10-28T10:00:00.4559568Z   ---
+2026-10-28T10:00:00.4560275Z   duration_ms: 0.300561
+2026-10-28T10:00:00.4561059Z   type: 'test'
+2026-10-28T10:00:00.4561817Z   ...
+2026-10-28T10:00:00.4563241Z # Subtest: card numbers are told from other long numbers by scheme and check digit
+2026-10-28T10:00:00.4565210Z ok 15 - card numbers are told from other long numbers by scheme and check digit
+2026-10-28T10:00:00.4566465Z   ---
+2026-10-28T10:00:00.4567136Z   duration_ms: 0.350769
+2026-10-28T10:00:00.4568590Z   type: 'test'
+2026-10-28T10:00:00.4569250Z   ...
+2026-10-28T10:00:00.4570467Z # Subtest: phone numbers, ids, timestamps and amounts are left readable
+2026-10-28T10:00:00.4572335Z ok 16 - phone numbers, ids, timestamps and amounts are left readable
+2026-10-28T10:00:00.4573498Z   ---
+2026-10-28T10:00:00.4574145Z   duration_ms: 0.293269
+2026-10-28T10:00:00.4574959Z   type: 'test'
+2026-10-28T10:00:00.4575608Z   ...
+2026-10-28T10:00:00.4576880Z # Subtest: a parsed body is handed back as it is - the same object, unchanged
+2026-10-28T10:00:00.4578721Z ok 17 - a parsed body is handed back as it is - the same object, unchanged
+2026-10-28T10:00:00.4579940Z   ---
+2026-10-28T10:00:00.4580595Z   duration_ms: 1.279978
+2026-10-28T10:00:00.4581371Z   type: 'test'
+2026-10-28T10:00:00.4582142Z   ...
+2026-10-28T10:00:00.4583804Z # Subtest: a raw body is described from a copy: parsed when it is JSON, by size when it is not
+2026-10-28T10:00:00.4586027Z ok 18 - a raw body is described from a copy: parsed when it is JSON, by size when it is not
+2026-10-28T10:00:00.4587401Z   ---
+2026-10-28T10:00:00.4588063Z   duration_ms: 1.283946
+2026-10-28T10:00:00.4588818Z   type: 'test'
+2026-10-28T10:00:00.4589457Z   ...
+2026-10-28T10:00:00.4591574Z # Subtest: NEGATIVE CONTROL: a fax document's address - the only thing protecting the document - does not reach a log, wherever it turns up
+2026-10-28T10:00:00.4594970Z ok 19 - NEGATIVE CONTROL: a fax document's address - the only thing protecting the document - does not reach a log, wherever it turns up
+2026-10-28T10:00:00.4596818Z   ---
+2026-10-28T10:00:00.4597518Z   duration_ms: 0.461478
+2026-10-28T10:00:00.4598356Z   type: 'test'
+2026-10-28T10:00:00.4599013Z   ...
+2026-10-28T10:00:00.4600748Z # Subtest: the fields that carry a document's address - ours and the carrier's - are hidden whole, by name
+2026-10-28T10:00:00.4603354Z ok 20 - the fields that carry a document's address - ours and the carrier's - are hidden whole, by name
+2026-10-28T10:00:00.4604904Z   ---
+2026-10-28T10:00:00.4605815Z   duration_ms: 0.407799
+2026-10-28T10:00:00.4606787Z   type: 'test'
+2026-10-28T10:00:00.4607705Z   ...
+2026-10-28T10:00:00.4609391Z # Subtest: NEGATIVE CONTROL: what is not a document served without sign-in is left to be read
+2026-10-28T10:00:00.4611995Z ok 21 - NEGATIVE CONTROL: what is not a document served without sign-in is left to be read
+2026-10-28T10:00:00.4614093Z   ---
+2026-10-28T10:00:00.4615072Z   duration_ms: 0.342129
+2026-10-28T10:00:00.4616259Z   type: 'test'
+2026-10-28T10:00:00.4617124Z   ...
+2026-10-28T10:00:00.4618577Z # Subtest: anything that is not text is logged as text, and nothing throws
+2026-10-28T10:00:00.4621060Z ok 22 - anything that is not text is logged as text, and nothing throws
+2026-10-28T10:00:00.4622715Z   ---
+2026-10-28T10:00:00.4623587Z   duration_ms: 0.269291
+2026-10-28T10:00:00.4624557Z   type: 'test'
+2026-10-28T10:00:00.4625402Z   ...
+2026-10-28T10:00:00.4627055Z # Subtest: an entry that cannot be checked is withheld, not written as it is
+2026-10-28T10:00:00.4629928Z ok 23 - an entry that cannot be checked is withheld, not written as it is
+2026-10-28T10:00:00.4631535Z   ---
+2026-10-28T10:00:00.4632551Z   duration_ms: 0.326759
+2026-10-28T10:00:00.4633539Z   type: 'test'
+2026-10-28T10:00:00.4634626Z   ...
+2026-10-28T10:00:00.4636430Z # Subtest: a large body is handled in a time that does not grow out of hand
+2026-10-28T10:00:00.4638841Z ok 24 - a large body is handled in a time that does not grow out of hand
+2026-10-28T10:00:00.4640549Z   ---
+2026-10-28T10:00:00.4641821Z   duration_ms: 145.347988
+2026-10-28T10:00:00.4643028Z   type: 'test'
+2026-10-28T10:00:00.4644141Z   ...
+2026-10-28T10:00:00.4724114Z 1..24
+2026-10-28T10:00:00.4725162Z # tests 24
+2026-10-28T10:00:00.4726080Z # suites 0
+2026-10-28T10:00:00.4726924Z # pass 24
+2026-10-28T10:00:00.4728217Z # fail 0
+2026-10-28T10:00:00.4729267Z # cancelled 0
+2026-10-28T10:00:00.4730229Z # skipped 0
+2026-10-28T10:00:00.4731078Z # todo 0
+2026-10-28T10:00:00.4732199Z # duration_ms 304.13479
+2026-10-28T10:00:00.5565861Z TAP version 13
+2026-10-28T10:00:00.6679814Z # Subtest: with no override the answer is the catalogue row's own figures
+2026-10-28T10:00:00.6689336Z ok 1 - with no override the answer is the catalogue row's own figures
+2026-10-28T10:00:00.6690600Z   ---
+2026-10-28T10:00:00.6691362Z   duration_ms: 5.06155
+2026-10-28T10:00:00.6692523Z   type: 'test'
+2026-10-28T10:00:00.6693406Z   ...
+2026-10-28T10:00:00.6694907Z # Subtest: no fax row at all: not on sale, and every figure is null - not 0, not a default
+2026-10-28T10:00:00.6697176Z ok 2 - no fax row at all: not on sale, and every figure is null - not 0, not a default
+2026-10-28T10:00:00.6698480Z   ---
+2026-10-28T10:00:00.6699197Z   duration_ms: 0.357587
+2026-10-28T10:00:00.6700037Z   type: 'test'
+2026-10-28T10:00:00.6700860Z   ...
+2026-10-28T10:00:00.6703266Z # Subtest: status D, or not purchasable: not on sale, with the row's own reason when it has one
+2026-10-28T10:00:00.6705784Z ok 3 - status D, or not purchasable: not on sale, with the row's own reason when it has one
+2026-10-28T10:00:00.6707163Z   ---
+2026-10-28T10:00:00.6707974Z   duration_ms: 0.484101
+2026-10-28T10:00:00.6708911Z   type: 'test'
+2026-10-28T10:00:00.6709652Z   ...
+2026-10-28T10:00:00.6711462Z # Subtest: a row that is not on sale still states the allowance and the page limit: lines that exist keep working under them
+2026-10-28T10:00:00.6714559Z ok 4 - a row that is not on sale still states the allowance and the page limit: lines that exist keep working under them
+2026-10-28T10:00:00.6716196Z   ---
+2026-10-28T10:00:00.6716956Z   duration_ms: 0.554685
+2026-10-28T10:00:00.6717756Z   type: 'test'
+2026-10-28T10:00:00.6718455Z   ...
+2026-10-28T10:00:00.6719793Z # Subtest: NOT_AVAILABLE on the plan: not on sale, and the reason says it is the plan
+2026-10-28T10:00:00.6721591Z ok 5 - NOT_AVAILABLE on the plan: not on sale, and the reason says it is the plan
+2026-10-28T10:00:00.6722908Z   ---
+2026-10-28T10:00:00.6723676Z   duration_ms: 0.27484
+2026-10-28T10:00:00.6724542Z   type: 'test'
+2026-10-28T10:00:00.6725480Z   ...
+2026-10-28T10:00:00.6727055Z # Subtest: INCLUDED on the plan: on sale at price 0 with no one-off fee; max_lines still applies
+2026-10-28T10:00:00.6729005Z ok 6 - INCLUDED on the plan: on sale at price 0 with no one-off fee; max_lines still applies
+2026-10-28T10:00:00.6730329Z   ---
+2026-10-28T10:00:00.6731240Z   duration_ms: 0.328934
+2026-10-28T10:00:00.6732165Z   type: 'test'
+2026-10-28T10:00:00.6732997Z   ...
+2026-10-28T10:00:00.6734375Z # Subtest: ADD_ON with an override price: that price; with none: the catalogue's
+2026-10-28T10:00:00.6736246Z ok 7 - ADD_ON with an override price: that price; with none: the catalogue's
+2026-10-28T10:00:00.6738067Z   ---
+2026-10-28T10:00:00.6738746Z   duration_ms: 0.244186
+2026-10-28T10:00:00.6739469Z   type: 'test'
+2026-10-28T10:00:00.6740111Z   ...
+2026-10-28T10:00:00.6741370Z # Subtest: an override price that is not a price is not replaced by one from the code
+2026-10-28T10:00:00.6743379Z ok 8 - an override price that is not a price is not replaced by one from the code
+2026-10-28T10:00:00.6744901Z   ---
+2026-10-28T10:00:00.6745890Z   duration_ms: 0.313243
+2026-10-28T10:00:00.6746731Z   type: 'test'
+2026-10-28T10:00:00.6747603Z   ...
+2026-10-28T10:00:00.6749215Z # Subtest: an override price that cannot be read is not on sale even with a one-off fee: the quote could not price it either
+2026-10-28T10:00:00.6752053Z ok 9 - an override price that cannot be read is not on sale even with a one-off fee: the quote could not price it either
+2026-10-28T10:00:00.6753446Z   ---
+2026-10-28T10:00:00.6754108Z   duration_ms: 0.77091
+2026-10-28T10:00:00.6754755Z   type: 'test'
+2026-10-28T10:00:00.6755385Z   ...
+2026-10-28T10:00:00.6756735Z # Subtest: a licence nobody has priced is not on sale - price 0 is free only when the plan says INCLUDED
+2026-10-28T10:00:00.6759061Z ok 10 - a licence nobody has priced is not on sale - price 0 is free only when the plan says INCLUDED
+2026-10-28T10:00:00.6760363Z   ---
+2026-10-28T10:00:00.6761020Z   duration_ms: 0.684819
+2026-10-28T10:00:00.6762271Z   type: 'test'
+2026-10-28T10:00:00.6762922Z   ...
+2026-10-28T10:00:00.6764334Z # Subtest: grants: absent, empty or not a whole number is null; they are read from an object or from JSON text
+2026-10-28T10:00:00.6766509Z ok 11 - grants: absent, empty or not a whole number is null; they are read from an object or from JSON text
+2026-10-28T10:00:00.6767784Z   ---
+2026-10-28T10:00:00.6768408Z   duration_ms: 0.559453
+2026-10-28T10:00:00.6769266Z   type: 'test'
+2026-10-28T10:00:00.6769975Z   ...
+2026-10-28T10:00:00.6770936Z # Subtest: max_qty 0 means no limit, said as null - never as a limit of 0
+2026-10-28T10:00:00.6772389Z ok 12 - max_qty 0 means no limit, said as null - never as a limit of 0
+2026-10-28T10:00:00.6773245Z   ---
+2026-10-28T10:00:00.6773739Z   duration_ms: 0.199189
+2026-10-28T10:00:00.6774301Z   type: 'test'
+2026-10-28T10:00:00.6774794Z   ...
+2026-10-28T10:00:00.6776124Z # Subtest: the helper carries no figure of its own: nothing but 0, 1 and the two decimals of money appears as a number
+2026-10-28T10:00:00.6778264Z ok 13 - the helper carries no figure of its own: nothing but 0, 1 and the two decimals of money appears as a number
+2026-10-28T10:00:00.6779633Z   ---
+2026-10-28T10:00:00.6780139Z   duration_ms: 0.631101
+2026-10-28T10:00:00.6780827Z   type: 'test'
+2026-10-28T10:00:00.6781322Z   ...
+2026-10-28T10:00:00.6782918Z # Subtest: a plan with no fax rate card is a plan the licence is not sold on - the same shape as NOT_AVAILABLE, its own sentence
+2026-10-28T10:00:00.6785126Z ok 14 - a plan with no fax rate card is a plan the licence is not sold on - the same shape as NOT_AVAILABLE, its own sentence
+2026-10-28T10:00:00.6786592Z   ---
+2026-10-28T10:00:00.6787062Z   duration_ms: 0.417502
+2026-10-28T10:00:00.6787591Z   type: 'test'
+2026-10-28T10:00:00.6788147Z   ...
+2026-10-28T10:00:00.6789462Z # Subtest: the add-on card for fax says the same on a plan with no fax rate card; other add-ons are not touched by it
+2026-10-28T10:00:00.6791469Z ok 15 - the add-on card for fax says the same on a plan with no fax rate card; other add-ons are not touched by it
+2026-10-28T10:00:00.6792750Z   ---
+2026-10-28T10:00:00.6793219Z   duration_ms: 0.421504
+2026-10-28T10:00:00.6793749Z   type: 'test'
+2026-10-28T10:00:00.6794207Z   ...
+2026-10-28T10:00:00.6795227Z # Subtest: what is known of a plan: a rate card is a uuid that is there; no plan row has none
+2026-10-28T10:00:00.6796757Z ok 16 - what is known of a plan: a rate card is a uuid that is there; no plan row has none
+2026-10-28T10:00:00.6797707Z   ---
+2026-10-28T10:00:00.6798166Z   duration_ms: 0.294244
+2026-10-28T10:00:00.6798727Z   type: 'test'
+2026-10-28T10:00:00.6799473Z   ...
+2026-10-28T10:00:00.6800471Z # Subtest: an add-on with no override quotes exactly as it always did on a one-month plan
+2026-10-28T10:00:00.6802150Z ok 17 - an add-on with no override quotes exactly as it always did on a one-month plan
+2026-10-28T10:00:00.6803207Z   ---
+2026-10-28T10:00:00.6803677Z   duration_ms: 0.467349
+2026-10-28T10:00:00.6804210Z   type: 'test'
+2026-10-28T10:00:00.6804710Z   ...
+2026-10-28T10:00:00.6805767Z # Subtest: NOT_AVAILABLE refuses the quote; the same add-on on a plan with no override is sold
+2026-10-28T10:00:00.6807374Z ok 18 - NOT_AVAILABLE refuses the quote; the same add-on on a plan with no override is sold
+2026-10-28T10:00:00.6808359Z   ---
+2026-10-28T10:00:00.6808821Z   duration_ms: 0.210262
+2026-10-28T10:00:00.6809354Z   type: 'test'
+2026-10-28T10:00:00.6809908Z   ...
+2026-10-28T10:00:00.6811208Z # Subtest: an override price is the price quoted, and the price the monthly total is worked from
+2026-10-28T10:00:00.6813008Z ok 19 - an override price is the price quoted, and the price the monthly total is worked from
+2026-10-28T10:00:00.6814186Z   ---
+2026-10-28T10:00:00.6814667Z   duration_ms: 0.249221
+2026-10-28T10:00:00.6815201Z   type: 'test'
+2026-10-28T10:00:00.6815665Z   ...
+2026-10-28T10:00:00.6816648Z # Subtest: INCLUDED is free: nothing due, no one-off fee, and it says so
+2026-10-28T10:00:00.6818113Z ok 20 - INCLUDED is free: nothing due, no one-off fee, and it says so
+2026-10-28T10:00:00.6819308Z   ---
+2026-10-28T10:00:00.6819879Z   duration_ms: 0.377439
+2026-10-28T10:00:00.6820537Z   type: 'test'
+2026-10-28T10:00:00.6821021Z   ...
+2026-10-28T10:00:00.6822405Z # Subtest: free is only ever said by INCLUDED: a price of 0, or an override of 0, is refused as before
+2026-10-28T10:00:00.6824421Z ok 21 - free is only ever said by INCLUDED: a price of 0, or an override of 0, is refused as before
+2026-10-28T10:00:00.6825632Z   ---
+2026-10-28T10:00:00.6826219Z   duration_ms: 0.219856
+2026-10-28T10:00:00.6826849Z   type: 'test'
+2026-10-28T10:00:00.6827350Z   ...
+2026-10-28T10:00:00.6828516Z # Subtest: INCLUDED does not lift the other rules: not purchasable, a bad quantity, more than max_qty
+2026-10-28T10:00:00.6830226Z ok 22 - INCLUDED does not lift the other rules: not purchasable, a bad quantity, more than max_qty
+2026-10-28T10:00:00.6831267Z   ---
+2026-10-28T10:00:00.6831840Z   duration_ms: 0.438291
+2026-10-28T10:00:00.6832382Z   type: 'test'
+2026-10-28T10:00:00.6832859Z   ...
+2026-10-28T10:00:00.6833996Z # Subtest: an override that names a state nobody defined is treated as no override
+2026-10-28T10:00:00.6835428Z ok 23 - an override that names a state nobody defined is treated as no override
+2026-10-28T10:00:00.6836440Z   ---
+2026-10-28T10:00:00.6836991Z   duration_ms: 0.178275
+2026-10-28T10:00:00.6837514Z   type: 'test'
+2026-10-28T10:00:00.6838066Z   ...
+2026-10-28T10:00:00.6839141Z # Subtest: a card: the catalogue row as the plan sells it, with every field it always had and `included`
+2026-10-28T10:00:00.6840755Z ok 24 - a card: the catalogue row as the plan sells it, with every field it always had and `included`
+2026-10-28T10:00:00.6841913Z   ---
+2026-10-28T10:00:00.6842369Z   duration_ms: 0.455008
+2026-10-28T10:00:00.6842876Z   type: 'test'
+2026-10-28T10:00:00.6843316Z   ...
+2026-10-28T10:00:00.6844505Z # Subtest: a card for something not purchasable stays not purchasable, with its own reason, whatever the plan says
+2026-10-28T10:00:00.6846354Z ok 25 - a card for something not purchasable stays not purchasable, with its own reason, whatever the plan says
+2026-10-28T10:00:00.6847461Z   ---
+2026-10-28T10:00:00.6848023Z   duration_ms: 0.231839
+2026-10-28T10:00:00.6848630Z   type: 'test'
+2026-10-28T10:00:00.6849083Z   ...
+2026-10-28T10:00:00.6849894Z # Subtest: the fax card is on sale exactly when the licence answer says so
+2026-10-28T10:00:00.6851070Z ok 26 - the fax card is on sale exactly when the licence answer says so
+2026-10-28T10:00:00.6851960Z   ---
+2026-10-28T10:00:00.6852426Z   duration_ms: 0.433643
+2026-10-28T10:00:00.6852929Z   type: 'test'
+2026-10-28T10:00:00.6853617Z   ...
+2026-10-28T10:00:00.6854472Z # Subtest: the line for a purchase that was paid for and could not be recorded
+2026-10-28T10:00:00.6855706Z ok 27 - the line for a purchase that was paid for and could not be recorded
+2026-10-28T10:00:00.6856527Z   ---
+2026-10-28T10:00:00.6856960Z   duration_ms: 0.445206
+2026-10-28T10:00:00.6857464Z   type: 'test'
+2026-10-28T10:00:00.6857945Z   ...
+2026-10-28T10:00:00.6859211Z # Subtest: a whole period bought today costs what the renewal will charge for it - on every plan length
+2026-10-28T10:00:00.6860992Z ok 28 - a whole period bought today costs what the renewal will charge for it - on every plan length
+2026-10-28T10:00:00.6862135Z   ---
+2026-10-28T10:00:00.6862575Z   duration_ms: 0.27898
+2026-10-28T10:00:00.6863073Z   type: 'test'
+2026-10-28T10:00:00.6863859Z   ...
+2026-10-28T10:00:00.6864930Z # Subtest: the finding: on a twelve-month plan the purchase charged one month's price for twelve months
+2026-10-28T10:00:00.6866514Z ok 29 - the finding: on a twelve-month plan the purchase charged one month's price for twelve months
+2026-10-28T10:00:00.6867526Z   ---
+2026-10-28T10:00:00.6867946Z   duration_ms: 0.18139
+2026-10-28T10:00:00.6868423Z   type: 'test'
+2026-10-28T10:00:00.6868838Z   ...
+2026-10-28T10:00:00.6869979Z # Subtest: on a one-month plan nothing changes: the new sum is the old sum for every day of the month
+2026-10-28T10:00:00.6871977Z ok 30 - on a one-month plan nothing changes: the new sum is the old sum for every day of the month
+2026-10-28T10:00:00.6872935Z   ---
+2026-10-28T10:00:00.6873354Z   duration_ms: 0.215129
+2026-10-28T10:00:00.6873825Z   type: 'test'
+2026-10-28T10:00:00.6874241Z   ...
+2026-10-28T10:00:00.6875434Z # Subtest: proration never charges for more than the period, never less than the processor's floor, and nothing for nothing
+2026-10-28T10:00:00.6877324Z ok 31 - proration never charges for more than the period, never less than the processor's floor, and nothing for nothing
+2026-10-28T10:00:00.6878380Z   ---
+2026-10-28T10:00:00.6878809Z   duration_ms: 0.195357
+2026-10-28T10:00:00.6879286Z   type: 'test'
+2026-10-28T10:00:00.6879701Z   ...
+2026-10-28T10:00:00.6880944Z # Subtest: a quote on an annual plan carries the period's price, and the one-off fee is added once per unit
+2026-10-28T10:00:00.6882743Z ok 32 - a quote on an annual plan carries the period's price, and the one-off fee is added once per unit
+2026-10-28T10:00:00.6883704Z   ---
+2026-10-28T10:00:00.6884122Z   duration_ms: 0.249986
+2026-10-28T10:00:00.6884601Z   type: 'test'
+2026-10-28T10:00:00.6885019Z   ...
+2026-10-28T10:00:00.6885981Z # Subtest: the months of a period are read the way the renewal reads them
+2026-10-28T10:00:00.6887138Z ok 33 - the months of a period are read the way the renewal reads them
+2026-10-28T10:00:00.6887874Z   ---
+2026-10-28T10:00:00.6888295Z   duration_ms: 0.165466
+2026-10-28T10:00:00.6888777Z   type: 'test'
+2026-10-28T10:00:00.6889307Z   ...
+2026-10-28T10:00:00.6890403Z # Subtest: a held row is recorded at the price the payment carried, and at the catalogue's when it carried none
+2026-10-28T10:00:00.6892458Z ok 34 - a held row is recorded at the price the payment carried, and at the catalogue's when it carried none
+2026-10-28T10:00:00.6893443Z   ---
+2026-10-28T10:00:00.6893864Z   duration_ms: 0.233971
+2026-10-28T10:00:00.6894346Z   type: 'test'
+2026-10-28T10:00:00.6894762Z   ...
+2026-10-28T10:00:00.6895791Z # Subtest: at renewal an add-on the plan includes is charged nothing; every other row keeps its price
+2026-10-28T10:00:00.6897394Z ok 35 - at renewal an add-on the plan includes is charged nothing; every other row keeps its price
+2026-10-28T10:00:00.6898309Z   ---
+2026-10-28T10:00:00.6898707Z   duration_ms: 0.52295
+2026-10-28T10:00:00.6899160Z   type: 'test'
+2026-10-28T10:00:00.6899557Z   ...
+2026-10-28T10:00:00.6900494Z # Subtest: the switches put back at renewal are those of ACTIVE rows the plan includes, once each
+2026-10-28T10:00:00.6902081Z ok 36 - the switches put back at renewal are those of ACTIVE rows the plan includes, once each
+2026-10-28T10:00:00.6903279Z   ---
+2026-10-28T10:00:00.6903688Z   duration_ms: 0.262544
+2026-10-28T10:00:00.6904144Z   type: 'test'
+2026-10-28T10:00:00.6904540Z   ...
+2026-10-28T10:00:00.6905402Z # Subtest: held counts ACTIVE rows and CANCELLED rows not yet at their end, by quantity
+2026-10-28T10:00:00.6906655Z ok 37 - held counts ACTIVE rows and CANCELLED rows not yet at their end, by quantity
+2026-10-28T10:00:00.6907456Z   ---
+2026-10-28T10:00:00.6907859Z   duration_ms: 0.381755
+2026-10-28T10:00:00.6908314Z   type: 'test'
+2026-10-28T10:00:00.6908710Z   ...
+2026-10-28T10:00:00.6909937Z # Subtest: held does not count an ENDED row, a CANCELLED row whose end has come, or another add-on's rows
+2026-10-28T10:00:00.6911428Z ok 38 - held does not count an ENDED row, a CANCELLED row whose end has come, or another add-on's rows
+2026-10-28T10:00:00.6912458Z   ---
+2026-10-28T10:00:00.6912993Z   duration_ms: 0.232421
+2026-10-28T10:00:00.6913458Z   type: 'test'
+2026-10-28T10:00:00.6913878Z   ...
+2026-10-28T10:00:00.6914756Z # Subtest: spare is the licences that are staying less the lines in use, and never below 0
+2026-10-28T10:00:00.6916042Z ok 39 - spare is the licences that are staying less the lines in use, and never below 0
+2026-10-28T10:00:00.6916856Z   ---
+2026-10-28T10:00:00.6917258Z   duration_ms: 0.220813
+2026-10-28T10:00:00.6917715Z   type: 'test'
+2026-10-28T10:00:00.6918137Z   ...
+2026-10-28T10:00:00.6919447Z # Subtest: a licence that has been stopped and is running out its period is held, and is not spare (MCM_FAX_LICENCE_V2)
+2026-10-28T10:00:00.6921131Z ok 40 - a licence that has been stopped and is running out its period is held, and is not spare (MCM_FAX_LICENCE_V2)
+2026-10-28T10:00:00.6922173Z   ---
+2026-10-28T10:00:00.6922573Z   duration_ms: 0.351122
+2026-10-28T10:00:00.6923035Z   type: 'test'
+2026-10-28T10:00:00.6923456Z   ...
+2026-10-28T10:00:00.6924141Z # Subtest: a quantity that is not a whole number counts for nothing
+2026-10-28T10:00:00.6925131Z ok 41 - a quantity that is not a whole number counts for nothing
+2026-10-28T10:00:00.6925837Z   ---
+2026-10-28T10:00:00.6926364Z   duration_ms: 0.176071
+2026-10-28T10:00:00.6926826Z   type: 'test'
+2026-10-28T10:00:00.6927245Z   ...
+2026-10-28T10:00:00.6927958Z # Subtest: held may not pass max_lines; with no limit set there is none
+2026-10-28T10:00:00.6928976Z ok 42 - held may not pass max_lines; with no limit set there is none
+2026-10-28T10:00:00.6929666Z   ---
+2026-10-28T10:00:00.6930063Z   duration_ms: 0.583027
+2026-10-28T10:00:00.6930517Z   type: 'test'
+2026-10-28T10:00:00.6930929Z   ...
+2026-10-28T10:00:00.6931907Z # Subtest: removing a fax licence is refused while it would leave fewer licences than lines
+2026-10-28T10:00:00.6933213Z ok 43 - removing a fax licence is refused while it would leave fewer licences than lines
+2026-10-28T10:00:00.6934023Z   ---
+2026-10-28T10:00:00.6934549Z   duration_ms: 0.262921
+2026-10-28T10:00:00.6935170Z   type: 'test'
+2026-10-28T10:00:00.6935736Z   ...
+2026-10-28T10:00:00.6936683Z # Subtest: a licence already cancelled does not make room to cancel another: it ends with the period too
+2026-10-28T10:00:00.6938124Z ok 44 - a licence already cancelled does not make room to cancel another: it ends with the period too
+2026-10-28T10:00:00.6938976Z   ---
+2026-10-28T10:00:00.6939355Z   duration_ms: 0.191709
+2026-10-28T10:00:00.6939789Z   type: 'test'
+2026-10-28T10:00:00.6940187Z   ...
+2026-10-28T10:00:00.6940867Z # Subtest: cancelling any other add-on is never asked about fax lines
+2026-10-28T10:00:00.6941991Z ok 45 - cancelling any other add-on is never asked about fax lines
+2026-10-28T10:00:00.6942676Z   ---
+2026-10-28T10:00:00.6943057Z   duration_ms: 0.137914
+2026-10-28T10:00:00.6943498Z   type: 'test'
+2026-10-28T10:00:00.6943904Z   ...
+2026-10-28T10:00:00.6944659Z # Subtest: there is an allowance to claim only when a whole number above 0 is set
+2026-10-28T10:00:00.6945770Z ok 46 - there is an allowance to claim only when a whole number above 0 is set
+2026-10-28T10:00:00.6946988Z   ---
+2026-10-28T10:00:00.6947387Z   duration_ms: 0.194751
+2026-10-28T10:00:00.6948105Z   type: 'test'
+2026-10-28T10:00:00.6948584Z   ...
+2026-10-28T10:00:00.6949387Z # Subtest: a claim is read as the document states it: free + charged = pages
+2026-10-28T10:00:00.6950424Z ok 47 - a claim is read as the document states it: free + charged = pages
+2026-10-28T10:00:00.6951108Z   ---
+2026-10-28T10:00:00.6951538Z   duration_ms: 0.464893
+2026-10-28T10:00:00.6952366Z   type: 'test'
+2026-10-28T10:00:00.6953010Z   ...
+2026-10-28T10:00:00.6953856Z # Subtest: a claim answer that does not add up is not believed - no money is decided from it
+2026-10-28T10:00:00.6955120Z ok 48 - a claim answer that does not add up is not believed - no money is decided from it
+2026-10-28T10:00:00.6955937Z   ---
+2026-10-28T10:00:00.6956338Z   duration_ms: 0.348605
+2026-10-28T10:00:00.6956773Z   type: 'test'
+2026-10-28T10:00:00.6957159Z   ...
+2026-10-28T10:00:00.6958099Z # Subtest: remaining comes from the answer, and from included less used when the answer does not state it
+2026-10-28T10:00:00.6959564Z ok 49 - remaining comes from the answer, and from included less used when the answer does not state it
+2026-10-28T10:00:00.6960419Z   ---
+2026-10-28T10:00:00.6960817Z   duration_ms: 0.301045
+2026-10-28T10:00:00.6961259Z   type: 'test'
+2026-10-28T10:00:00.6961719Z   ...
+2026-10-28T10:00:00.6962433Z # Subtest: with no allowance every page is charged and nothing is claimed
+2026-10-28T10:00:00.6963683Z ok 50 - with no allowance every page is charged and nothing is claimed
+2026-10-28T10:00:00.6964355Z   ---
+2026-10-28T10:00:00.6964756Z   duration_ms: 0.273492
+2026-10-28T10:00:00.6965196Z   type: 'test'
+2026-10-28T10:00:00.6965575Z   ...
+2026-10-28T10:00:00.6966489Z # Subtest: more pages than max_pages_per_fax is refused; at the limit, or with no limit set, it is not
+2026-10-28T10:00:00.6967867Z ok 51 - more pages than max_pages_per_fax is refused; at the limit, or with no limit set, it is not
+2026-10-28T10:00:00.6968695Z   ---
+2026-10-28T10:00:00.6969163Z   duration_ms: 0.234934
+2026-10-28T10:00:00.6969621Z   type: 'test'
+2026-10-28T10:00:00.6969998Z   ...
+2026-10-28T10:00:00.6970670Z # Subtest: fax_details: the old fields, and how the pages were split
+2026-10-28T10:00:00.6971690Z ok 52 - fax_details: the old fields, and how the pages were split
+2026-10-28T10:00:00.6972338Z   ---
+2026-10-28T10:00:00.6972736Z   duration_ms: 0.404912
+2026-10-28T10:00:00.6973171Z   type: 'test'
+2026-10-28T10:00:00.6973564Z   ...
+2026-10-28T10:00:00.6974602Z # Subtest: remaining pages: included less used, never below 0, null when the line has no allowance
+2026-10-28T10:00:00.6975891Z ok 53 - remaining pages: included less used, never below 0, null when the line has no allowance
+2026-10-28T10:00:00.6976675Z   ---
+2026-10-28T10:00:00.6977073Z   duration_ms: 0.218511
+2026-10-28T10:00:00.6977501Z   type: 'test'
+2026-10-28T10:00:00.6977868Z   ...
+2026-10-28T10:00:00.6978487Z # Subtest: the log lines name the company, the line and the pages
+2026-10-28T10:00:00.6979360Z ok 54 - the log lines name the company, the line and the pages
+2026-10-28T10:00:00.6979971Z   ---
+2026-10-28T10:00:00.6980431Z   duration_ms: 0.424632
+2026-10-28T10:00:00.6980852Z   type: 'test'
+2026-10-28T10:00:00.6981222Z   ...
+2026-10-28T10:00:00.6982193Z # Subtest: usage: one line per fax number, in the order given, with remaining worked out from the allowance
+2026-10-28T10:00:00.6983567Z ok 55 - usage: one line per fax number, in the order given, with remaining worked out from the allowance
+2026-10-28T10:00:00.6984388Z   ---
+2026-10-28T10:00:00.6984767Z   duration_ms: 0.461265
+2026-10-28T10:00:00.6985185Z   type: 'test'
+2026-10-28T10:00:00.6985590Z   ...
+2026-10-28T10:00:00.6986294Z # Subtest: usage with no allowance set: remaining is null on every line, not 0
+2026-10-28T10:00:00.6987322Z ok 56 - usage with no allowance set: remaining is null on every line, not 0
+2026-10-28T10:00:00.6987993Z   ---
+2026-10-28T10:00:00.6988477Z   duration_ms: 0.18115
+2026-10-28T10:00:00.6988894Z   type: 'test'
+2026-10-28T10:00:00.6989335Z   ...
+2026-10-28T10:00:00.6990127Z # Subtest: the SMS service's usage answer is read, and an answer with no lines in it is not
+2026-10-28T10:00:00.6991495Z ok 57 - the SMS service's usage answer is read, and an answer with no lines in it is not
+2026-10-28T10:00:00.6992305Z   ---
+2026-10-28T10:00:00.6992690Z   duration_ms: 0.259944
+2026-10-28T10:00:00.6993109Z   type: 'test'
+2026-10-28T10:00:00.6993473Z   ...
+2026-10-28T10:00:00.6993974Z # Subtest: a period is a month written YYYY-MM
+2026-10-28T10:00:00.6994655Z ok 58 - a period is a month written YYYY-MM
+2026-10-28T10:00:00.6995165Z   ---
+2026-10-28T10:00:00.6995530Z   duration_ms: 0.56542
+2026-10-28T10:00:00.6995961Z   type: 'test'
+2026-10-28T10:00:00.6996326Z   ...
+2026-10-28T10:00:00.6997210Z # Subtest: the row of a line added with a licence: the licence carries the number, so its own costs are 0
+2026-10-28T10:00:00.6998549Z ok 59 - the row of a line added with a licence: the licence carries the number, so its own costs are 0
+2026-10-28T10:00:00.6999346Z   ---
+2026-10-28T10:00:00.6999726Z   duration_ms: 0.305384
+2026-10-28T10:00:00.7000160Z   type: 'test'
+2026-10-28T10:00:00.7000601Z   ...
+2026-10-28T10:00:00.7001784Z # Subtest: with nobody named the line is the caller's; the order's own ids are never stored as the number's
+2026-10-28T10:00:00.7003173Z ok 60 - with nobody named the line is the caller's; the order's own ids are never stored as the number's
+2026-10-28T10:00:00.7003993Z   ---
+2026-10-28T10:00:00.7004573Z   duration_ms: 0.278691
+2026-10-28T10:00:00.7004998Z   type: 'test'
+2026-10-28T10:00:00.7005367Z   ...
+2026-10-28T10:00:00.7006294Z # Subtest: what was asked for: the three fields of the document, and a reservation id of a sane length
+2026-10-28T10:00:00.7007768Z ok 61 - what was asked for: the three fields of the document, and a reservation id of a sane length
+2026-10-28T10:00:00.7008738Z   ---
+2026-10-28T10:00:00.7009119Z   duration_ms: 0.283707
+2026-10-28T10:00:00.7009630Z   type: 'test'
+2026-10-28T10:00:00.7010002Z   ...
+2026-10-28T10:00:00.7010862Z # Subtest: what the person is told when the carrier will not supply the number
+2026-10-28T10:00:00.7012292Z ok 62 - what the person is told when the carrier will not supply the number
+2026-10-28T10:00:00.7013090Z   ---
+2026-10-28T10:00:00.7013552Z   duration_ms: 0.415148
+2026-10-28T10:00:00.7013977Z   type: 'test'
+2026-10-28T10:00:00.7014346Z   ...
+2026-10-28T10:00:00.7015416Z # Subtest: a number that could not be recorded is one line, and one more if it could not be given back
+2026-10-28T10:00:00.7016853Z ok 63 - a number that could not be recorded is one line, and one more if it could not be given back
+2026-10-28T10:00:00.7017846Z   ---
+2026-10-28T10:00:00.7018164Z   duration_ms: 0.381807
+2026-10-28T10:00:00.7018680Z   type: 'test'
+2026-10-28T10:00:00.7019075Z   ...
+2026-10-28T10:00:00.7019726Z # Subtest: reassign: who the line is for must be said - a uuid, or null for nobody
+2026-10-28T10:00:00.7020672Z ok 64 - reassign: who the line is for must be said - a uuid, or null for nobody
+2026-10-28T10:00:00.7021307Z   ---
+2026-10-28T10:00:00.7021739Z   duration_ms: 0.519364
+2026-10-28T10:00:00.7022129Z   type: 'test'
+2026-10-28T10:00:00.7022461Z   ...
+2026-10-28T10:00:00.7023187Z # Subtest: reassign: only a fax line of the account can be given to somebody
+2026-10-28T10:00:00.7024183Z ok 65 - reassign: only a fax line of the account can be given to somebody
+2026-10-28T10:00:00.7024793Z   ---
+2026-10-28T10:00:00.7025121Z   duration_ms: 0.291665
+2026-10-28T10:00:00.7025505Z   type: 'test'
+2026-10-28T10:00:00.7025835Z   ...
+2026-10-28T10:00:00.7027067Z # Subtest: a fax line is refused as a call number: the account's own in so many words, another company's as a number that is not there
+2026-10-28T10:00:00.7028452Z ok 66 - a fax line is refused as a call number: the account's own in so many words, another company's as a number that is not there
+2026-10-28T10:00:00.7029253Z   ---
+2026-10-28T10:00:00.7029560Z   duration_ms: 0.25546
+2026-10-28T10:00:00.7029912Z   type: 'test'
+2026-10-28T10:00:00.7030217Z   ...
+2026-10-28T10:00:00.7031025Z # Subtest: a claim the SMS service refused as malformed is known not to have been taken; anything else is not known
+2026-10-28T10:00:00.7032777Z ok 67 - a claim the SMS service refused as malformed is known not to have been taken; anything else is not known
+2026-10-28T10:00:00.7033568Z   ---
+2026-10-28T10:00:00.7033901Z   duration_ms: 0.405098
+2026-10-28T10:00:00.7034402Z   type: 'test'
+2026-10-28T10:00:00.7035411Z   ...
+2026-10-28T10:00:00.7035936Z # Subtest: the sentences the document fixes are the document's
+2026-10-28T10:00:00.7036637Z ok 68 - the sentences the document fixes are the document's
+2026-10-28T10:00:00.7037273Z   ---
+2026-10-28T10:00:00.7037565Z   duration_ms: 0.141495
+2026-10-28T10:00:00.7037891Z   type: 'test'
+2026-10-28T10:00:00.7038173Z   ...
+2026-10-28T10:00:00.7167024Z 1..68
+2026-10-28T10:00:00.7168048Z # tests 68
+2026-10-28T10:00:00.7168711Z # suites 0
+2026-10-28T10:00:00.7169416Z # pass 68
+2026-10-28T10:00:00.7170384Z # fail 0
+2026-10-28T10:00:00.7170997Z # cancelled 0
+2026-10-28T10:00:00.7171849Z # skipped 0
+2026-10-28T10:00:00.7172477Z # todo 0
+2026-10-28T10:00:00.7173120Z # duration_ms 179.985704
+2026-10-28T10:00:00.7954362Z TAP version 13
+2026-10-28T10:00:00.8967475Z # Subtest: config: with no flags there is nothing to write - the script only reports
+2026-10-28T10:00:00.8979878Z ok 1 - config: with no flags there is nothing to write - the script only reports
+2026-10-28T10:00:00.8981376Z   ---
+2026-10-28T10:00:00.8982849Z   duration_ms: 3.347549
+2026-10-28T10:00:00.8983626Z   type: 'test'
+2026-10-28T10:00:00.8984287Z   ...
+2026-10-28T10:00:00.8985968Z # Subtest: config: only the settings named are written - nothing else is touched, and nothing is defaulted
+2026-10-28T10:00:00.8988623Z ok 2 - config: only the settings named are written - nothing else is touched, and nothing is defaulted
+2026-10-28T10:00:00.8990250Z   ---
+2026-10-28T10:00:00.8990906Z   duration_ms: 0.760802
+2026-10-28T10:00:00.8992114Z   type: 'test'
+2026-10-28T10:00:00.8992790Z   ...
+2026-10-28T10:00:00.8993913Z # Subtest: config: every flag, read and written exactly as given
+2026-10-28T10:00:00.8995493Z ok 3 - config: every flag, read and written exactly as given
+2026-10-28T10:00:00.8996566Z   ---
+2026-10-28T10:00:00.8997210Z   duration_ms: 0.852368
+2026-10-28T10:00:00.8997948Z   type: 'test'
+2026-10-28T10:00:00.8998595Z   ...
+2026-10-28T10:00:00.9000402Z # Subtest: config: a value that is not one is refused, and so is a flag with no value, a flag twice, or anything unknown
+2026-10-28T10:00:00.9003351Z ok 4 - config: a value that is not one is refused, and so is a flag with no value, a flag twice, or anything unknown
+2026-10-28T10:00:00.9005244Z   ---
+2026-10-28T10:00:00.9005898Z   duration_ms: 0.751643
+2026-10-28T10:00:00.9006648Z   type: 'test'
+2026-10-28T10:00:00.9007290Z   ...
+2026-10-28T10:00:00.9008749Z # Subtest: config: --apply with nothing to write is refused - there is no default to apply
+2026-10-28T10:00:00.9010961Z ok 5 - config: --apply with nothing to write is refused - there is no default to apply
+2026-10-28T10:00:00.9012448Z   ---
+2026-10-28T10:00:00.9013090Z   duration_ms: 0.297578
+2026-10-28T10:00:00.9013834Z   type: 'test'
+2026-10-28T10:00:00.9014476Z   ...
+2026-10-28T10:00:00.9015744Z # Subtest: config: 'none' takes a setting away; it is never written as a number
+2026-10-28T10:00:00.9017640Z ok 6 - config: 'none' takes a setting away; it is never written as a number
+2026-10-28T10:00:00.9018837Z   ---
+2026-10-28T10:00:00.9019494Z   duration_ms: 0.50297
+2026-10-28T10:00:00.9020226Z   type: 'test'
+2026-10-28T10:00:00.9020868Z   ...
+2026-10-28T10:00:00.9025765Z # Subtest: config: a grants key this script does not own is left exactly as it was
+2026-10-28T10:00:00.9027802Z ok 7 - config: a grants key this script does not own is left exactly as it was
+2026-10-28T10:00:00.9029044Z   ---
+2026-10-28T10:00:00.9029695Z   duration_ms: 0.418332
+2026-10-28T10:00:00.9030439Z   type: 'test'
+2026-10-28T10:00:00.9031133Z   ...
+2026-10-28T10:00:00.9036517Z # Subtest: config: 0 pages included is a value (no allowance), and is written as 0
+2026-10-28T10:00:00.9038980Z ok 8 - config: 0 pages included is a value (no allowance), and is written as 0
+2026-10-28T10:00:00.9040224Z   ---
+2026-10-28T10:00:00.9040944Z   duration_ms: 0.266044
+2026-10-28T10:00:00.9041818Z   type: 'test'
+2026-10-28T10:00:00.9042491Z   ...
+2026-10-28T10:00:00.9043968Z # Subtest: config: switching on lifts a deactivation; switching off leaves the status alone
+2026-10-28T10:00:00.9046180Z ok 9 - config: switching on lifts a deactivation; switching off leaves the status alone
+2026-10-28T10:00:00.9047839Z   ---
+2026-10-28T10:00:00.9048496Z   duration_ms: 0.786368
+2026-10-28T10:00:00.9049246Z   type: 'test'
+2026-10-28T10:00:00.9049885Z   ...
+2026-10-28T10:00:00.9051126Z # Subtest: config: values that are already there are reported as no change
+2026-10-28T10:00:00.9053286Z ok 10 - config: values that are already there are reported as no change
+2026-10-28T10:00:00.9054464Z   ---
+2026-10-28T10:00:00.9055113Z   duration_ms: 0.916939
+2026-10-28T10:00:00.9055869Z   type: 'test'
+2026-10-28T10:00:00.9056550Z   ...
+2026-10-28T10:00:00.9058953Z # Subtest: config: what the person is warned about - on sale with nothing to sell it for, and an allowance the SMS service must be ready for
+2026-10-28T10:00:00.9062468Z ok 11 - config: what the person is warned about - on sale with nothing to sell it for, and an allowance the SMS service must be ready for
+2026-10-28T10:00:00.9064536Z   ---
+2026-10-28T10:00:00.9065643Z   duration_ms: 1.119025
+2026-10-28T10:00:00.9066393Z   type: 'test'
+2026-10-28T10:00:00.9067054Z   ...
+2026-10-28T10:00:00.9069225Z # Subtest: backfill: a fax number with no licence gets one, priced at what the number was paying, and the number's own cost goes to 0
+2026-10-28T10:00:00.9072634Z ok 12 - backfill: a fax number with no licence gets one, priced at what the number was paying, and the number's own cost goes to 0
+2026-10-28T10:00:00.9074427Z   ---
+2026-10-28T10:00:00.9075098Z   duration_ms: 1.000865
+2026-10-28T10:00:00.9075841Z   type: 'test'
+2026-10-28T10:00:00.9076722Z   ...
+2026-10-28T10:00:00.9078594Z # Subtest: backfill: the licence's price is the number's own - never the catalogue's, never a figure from here
+2026-10-28T10:00:00.9081519Z ok 13 - backfill: the licence's price is the number's own - never the catalogue's, never a figure from here
+2026-10-28T10:00:00.9083193Z   ---
+2026-10-28T10:00:00.9083860Z   duration_ms: 0.287316
+2026-10-28T10:00:00.9084606Z   type: 'test'
+2026-10-28T10:00:00.9085266Z   ...
+2026-10-28T10:00:00.9087224Z # Subtest: backfill: the line on 695 today pays nothing - its licence is recorded at 0, the number is not touched, and it says so
+2026-10-28T10:00:00.9090346Z ok 14 - backfill: the line on 695 today pays nothing - its licence is recorded at 0, the number is not touched, and it says so
+2026-10-28T10:00:00.9092838Z   ---
+2026-10-28T10:00:00.9093887Z   duration_ms: 0.287672
+2026-10-28T10:00:00.9095271Z   type: 'test'
+2026-10-28T10:00:00.9096270Z   ...
+2026-10-28T10:00:00.9098266Z # Subtest: backfill: a company that already holds a licence for every line gets nothing
+2026-10-28T10:00:00.9100664Z ok 15 - backfill: a company that already holds a licence for every line gets nothing
+2026-10-28T10:00:00.9102578Z   ---
+2026-10-28T10:00:00.9103946Z   duration_ms: 0.534491
+2026-10-28T10:00:00.9104991Z   type: 'test'
+2026-10-28T10:00:00.9166851Z   ...
+2026-10-28T10:00:00.9169258Z # Subtest: backfill: run twice it writes once - a number it has given a licence to is not given another
+2026-10-28T10:00:00.9172126Z ok 16 - backfill: run twice it writes once - a number it has given a licence to is not given another
+2026-10-28T10:00:00.9173604Z   ---
+2026-10-28T10:00:00.9174281Z   duration_ms: 0.678065
+2026-10-28T10:00:00.9175059Z   type: 'test'
+2026-10-28T10:00:00.9175784Z   ...
+2026-10-28T10:00:00.9177701Z # Subtest: backfill: with some licences held, only the lines beyond them get one - the ones still paying for themselves first
+2026-10-28T10:00:00.9181115Z ok 17 - backfill: with some licences held, only the lines beyond them get one - the ones still paying for themselves first
+2026-10-28T10:00:00.9183439Z   ---
+2026-10-28T10:00:00.9184112Z   duration_ms: 14.741346
+2026-10-28T10:00:00.9184998Z   type: 'test'
+2026-10-28T10:00:00.9185719Z   ...
+2026-10-28T10:00:00.9187692Z # Subtest: backfill: a number the pool already covers that still carries a monthly cost is reported and left alone
+2026-10-28T10:00:00.9190600Z ok 18 - backfill: a number the pool already covers that still carries a monthly cost is reported and left alone
+2026-10-28T10:00:00.9192573Z   ---
+2026-10-28T10:00:00.9193230Z   duration_ms: 0.294995
+2026-10-28T10:00:00.9193990Z   type: 'test'
+2026-10-28T10:00:00.9194870Z   ...
+2026-10-28T10:00:00.9196349Z # Subtest: backfill: licences are counted the way the licence rules count them
+2026-10-28T10:00:00.9198250Z ok 19 - backfill: licences are counted the way the licence rules count them
+2026-10-28T10:00:00.9199469Z   ---
+2026-10-28T10:00:00.9200136Z   duration_ms: 0.44669
+2026-10-28T10:00:00.9200886Z   type: 'test'
+2026-10-28T10:00:00.9201828Z   ...
+2026-10-28T10:00:00.9203248Z # Subtest: backfill: each company is worked out by itself
+2026-10-28T10:00:00.9204694Z ok 20 - backfill: each company is worked out by itself
+2026-10-28T10:00:00.9205687Z   ---
+2026-10-28T10:00:00.9206364Z   duration_ms: 0.347007
+2026-10-28T10:00:00.9207106Z   type: 'test'
+2026-10-28T10:00:00.9207749Z   ...
+2026-10-28T10:00:00.9209083Z # Subtest: backfill: with no fax row it refuses rather than make up a name and a unit
+2026-10-28T10:00:00.9212149Z ok 21 - backfill: with no fax row it refuses rather than make up a name and a unit
+2026-10-28T10:00:00.9213663Z   ---
+2026-10-28T10:00:00.9214494Z   duration_ms: 0.179051
+2026-10-28T10:00:00.9215264Z   type: 'test'
+2026-10-28T10:00:00.9215906Z   ...
+2026-10-28T10:00:00.9217562Z # Subtest: backfill: the licence is recorded for whoever bought the number, and starts when the number did
+2026-10-28T10:00:00.9220088Z ok 22 - backfill: the licence is recorded for whoever bought the number, and starts when the number did
+2026-10-28T10:00:00.9221584Z   ---
+2026-10-28T10:00:00.9222599Z   duration_ms: 0.194653
+2026-10-28T10:00:00.9223367Z   type: 'test'
+2026-10-28T10:00:00.9224249Z   ...
+2026-10-28T10:00:00.9225933Z # Subtest: backfill: how to back out is exact - the rows by their token, the costs to what they were
+2026-10-28T10:00:00.9228213Z ok 23 - backfill: how to back out is exact - the rows by their token, the costs to what they were
+2026-10-28T10:00:00.9229582Z   ---
+2026-10-28T10:00:00.9230213Z   duration_ms: 0.325575
+2026-10-28T10:00:00.9230925Z   type: 'test'
+2026-10-28T10:00:00.9231538Z   ...
+2026-10-28T10:00:00.9233110Z # Subtest: config: the statement writes the named columns to the fax row and to nothing else
+2026-10-28T10:00:00.9235297Z ok 24 - config: the statement writes the named columns to the fax row and to nothing else
+2026-10-28T10:00:00.9236628Z   ---
+2026-10-28T10:00:00.9237262Z   duration_ms: 0.431184
+2026-10-28T10:00:00.9238006Z   type: 'test'
+2026-10-28T10:00:00.9238733Z   ...
+2026-10-28T10:00:00.9240231Z # Subtest: config: the back-out command names the same settings with the values they had
+2026-10-28T10:00:00.9242529Z ok 25 - config: the back-out command names the same settings with the values they had
+2026-10-28T10:00:00.9243853Z   ---
+2026-10-28T10:00:00.9244494Z   duration_ms: 0.490861
+2026-10-28T10:00:00.9245238Z   type: 'test'
+2026-10-28T10:00:00.9245880Z   ...
+2026-10-28T10:00:00.9247619Z # Subtest: backfill: the statements are one insert per licence and one guarded update per number that was paying
+2026-10-28T10:00:00.9250333Z ok 26 - backfill: the statements are one insert per licence and one guarded update per number that was paying
+2026-10-28T10:00:00.9252017Z   ---
+2026-10-28T10:00:00.9252665Z   duration_ms: 0.538648
+2026-10-28T10:00:00.9253402Z   type: 'test'
+2026-10-28T10:00:00.9254043Z   ...
+2026-10-28T10:00:00.9255482Z # Subtest: backfill: a plan made from rows that changed in the meantime is not the same plan
+2026-10-28T10:00:00.9257653Z ok 27 - backfill: a plan made from rows that changed in the meantime is not the same plan
+2026-10-28T10:00:00.9259365Z   ---
+2026-10-28T10:00:00.9260016Z   duration_ms: 0.457283
+2026-10-28T10:00:00.9260755Z   type: 'test'
+2026-10-28T10:00:00.9261395Z   ...
+2026-10-28T10:00:00.9262125Z 1..27
+2026-10-28T10:00:00.9262722Z # tests 27
+2026-10-28T10:00:00.9263368Z # suites 0
+2026-10-28T10:00:00.9264074Z # pass 27
+2026-10-28T10:00:00.9264982Z # fail 0
+2026-10-28T10:00:00.9265635Z # cancelled 0
+2026-10-28T10:00:00.9266317Z # skipped 0
+2026-10-28T10:00:00.9266930Z # todo 0
+2026-10-28T10:00:00.9267620Z # duration_ms 148.832392
+2026-10-28T10:00:01.1432442Z TAP version 13
+2026-10-28T10:00:01.1480870Z # Subtest: numbers are compared on digits and stored with a plus
+2026-10-28T10:00:01.1489745Z ok 1 - numbers are compared on digits and stored with a plus
+2026-10-28T10:00:01.1492210Z   ---
+2026-10-28T10:00:01.1493426Z   duration_ms: 4.064245
+2026-10-28T10:00:01.1494819Z   type: 'test'
+2026-10-28T10:00:01.1496157Z   ...
+2026-10-28T10:00:01.1498241Z # Subtest: a thread id is our number then theirs, digits only
+2026-10-28T10:00:01.1501335Z ok 2 - a thread id is our number then theirs, digits only
+2026-10-28T10:00:01.1503673Z   ---
+2026-10-28T10:00:01.1504896Z   duration_ms: 0.272573
+2026-10-28T10:00:01.1506292Z   type: 'test'
+2026-10-28T10:00:01.1507526Z   ...
+2026-10-28T10:00:01.1509244Z # Subtest: carrier events map to one word each
+2026-10-28T10:00:01.1511850Z ok 3 - carrier events map to one word each
+2026-10-28T10:00:01.1514514Z   ---
+2026-10-28T10:00:01.1515745Z   duration_ms: 0.266013
+2026-10-28T10:00:01.1517180Z   type: 'test'
+2026-10-28T10:00:01.1518364Z   ...
+2026-10-28T10:00:01.1520654Z # Subtest: an event that says nothing about progress has no status
+2026-10-28T10:00:01.1524188Z ok 4 - an event that says nothing about progress has no status
+2026-10-28T10:00:01.1526319Z   ---
+2026-10-28T10:00:01.1527518Z   duration_ms: 0.196193
+2026-10-28T10:00:01.1528920Z   type: 'test'
+2026-10-28T10:00:01.1530118Z   ...
+2026-10-28T10:00:01.1531579Z # Subtest: a fax moves forward
+2026-10-28T10:00:01.1533542Z ok 5 - a fax moves forward
+2026-10-28T10:00:01.1535042Z   ---
+2026-10-28T10:00:01.1536278Z   duration_ms: 0.402511
+2026-10-28T10:00:01.1537667Z   type: 'test'
+2026-10-28T10:00:01.1538894Z   ...
+2026-10-28T10:00:01.1540624Z # Subtest: a late event never moves a fax backwards
+2026-10-28T10:00:01.1542119Z ok 6 - a late event never moves a fax backwards
+2026-10-28T10:00:01.1543152Z   ---
+2026-10-28T10:00:01.1543807Z   duration_ms: 0.207391
+2026-10-28T10:00:01.1544588Z   type: 'test'
+2026-10-28T10:00:01.1545243Z   ...
+2026-10-28T10:00:01.1546067Z # Subtest: a finished fax stays finished
+2026-10-28T10:00:01.1547245Z ok 7 - a finished fax stays finished
+2026-10-28T10:00:01.1548102Z   ---
+2026-10-28T10:00:01.1548734Z   duration_ms: 0.306172
+2026-10-28T10:00:01.1549474Z   type: 'test'
+2026-10-28T10:00:01.1550110Z   ...
+2026-10-28T10:00:01.1551404Z # Subtest: a charged outbound fax that fails is refunded exactly what was taken
+2026-10-28T10:00:01.1553437Z ok 8 - a charged outbound fax that fails is refunded exactly what was taken
+2026-10-28T10:00:01.1554746Z   ---
+2026-10-28T10:00:01.1555413Z   duration_ms: 1.104388
+2026-10-28T10:00:01.1556151Z   type: 'test'
+2026-10-28T10:00:01.1556794Z   ...
+2026-10-28T10:00:01.1557734Z # Subtest: nothing is refunded unless the fax failed
+2026-10-28T10:00:01.1559032Z ok 9 - nothing is refunded unless the fax failed
+2026-10-28T10:00:01.1560045Z   ---
+2026-10-28T10:00:01.1560702Z   duration_ms: 0.579308
+2026-10-28T10:00:01.1561456Z   type: 'test'
+2026-10-28T10:00:01.1562206Z   ...
+2026-10-28T10:00:01.1563518Z # Subtest: a fax is never refunded twice, and never refunded what was not charged
+2026-10-28T10:00:01.1565445Z ok 10 - a fax is never refunded twice, and never refunded what was not charged
+2026-10-28T10:00:01.1566668Z   ---
+2026-10-28T10:00:01.1567322Z   duration_ms: 0.70942
+2026-10-28T10:00:01.1568140Z   type: 'test'
+2026-10-28T10:00:01.1568771Z   ...
+2026-10-28T10:00:01.1569953Z # Subtest: an inbound fax that fails refunds nobody - nobody was charged
+2026-10-28T10:00:01.1571759Z ok 11 - an inbound fax that fails refunds nobody - nobody was charged
+2026-10-28T10:00:01.1573400Z   ---
+2026-10-28T10:00:01.1574057Z   duration_ms: 0.297205
+2026-10-28T10:00:01.1574794Z   type: 'test'
+2026-10-28T10:00:01.1575430Z   ...
+2026-10-28T10:00:01.1576447Z # Subtest: a negative or junk amount is treated as nothing
+2026-10-28T10:00:01.1577874Z ok 12 - a negative or junk amount is treated as nothing
+2026-10-28T10:00:01.1578890Z   ---
+2026-10-28T10:00:01.1579540Z   duration_ms: 0.262807
+2026-10-28T10:00:01.1580272Z   type: 'test'
+2026-10-28T10:00:01.1580913Z   ...
+2026-10-28T10:00:01.1582491Z # Subtest: a failed fax settles exactly as it always refunded: everything, from where it came
+2026-10-28T10:00:01.1584726Z ok 13 - a failed fax settles exactly as it always refunded: everything, from where it came
+2026-10-28T10:00:01.1586089Z   ---
+2026-10-28T10:00:01.1586743Z   duration_ms: 0.475621
+2026-10-28T10:00:01.1587479Z   type: 'test'
+2026-10-28T10:00:01.1588125Z   ...
+2026-10-28T10:00:01.1589423Z # Subtest: a delivered fax with the pages that were charged for keeps its charge
+2026-10-28T10:00:01.1591380Z ok 14 - a delivered fax with the pages that were charged for keeps its charge
+2026-10-28T10:00:01.1592703Z   ---
+2026-10-28T10:00:01.1593404Z   duration_ms: 0.241098
+2026-10-28T10:00:01.1594137Z   type: 'test'
+2026-10-28T10:00:01.1594772Z   ...
+2026-10-28T10:00:01.1596034Z # Subtest: a delivered fax the carrier gave no page count for keeps its charge
+2026-10-28T10:00:01.1600110Z ok 15 - a delivered fax the carrier gave no page count for keeps its charge
+2026-10-28T10:00:01.1602742Z   ---
+2026-10-28T10:00:01.1603938Z   duration_ms: 0.324293
+2026-10-28T10:00:01.1605315Z   type: 'test'
+2026-10-28T10:00:01.1606632Z   ...
+2026-10-28T10:00:01.1609329Z # Subtest: fewer pages than charged: the difference goes back, to the wallet first
+2026-10-28T10:00:01.1613733Z ok 16 - fewer pages than charged: the difference goes back, to the wallet first
+2026-10-28T10:00:01.1616301Z   ---
+2026-10-28T10:00:01.1617521Z   duration_ms: 0.195783
+2026-10-28T10:00:01.1618952Z   type: 'test'
+2026-10-28T10:00:01.1620147Z   ...
+2026-10-28T10:00:01.1623147Z # Subtest: fewer pages: once the wallet's share is given back the rest comes from credits
+2026-10-28T10:00:01.1627466Z ok 17 - fewer pages: once the wallet's share is given back the rest comes from credits
+2026-10-28T10:00:01.1630133Z   ---
+2026-10-28T10:00:01.1631341Z   duration_ms: 0.282071
+2026-10-28T10:00:01.1632975Z   type: 'test'
+2026-10-28T10:00:01.1634168Z   ...
+2026-10-28T10:00:01.1636671Z # Subtest: fewer pages: never more goes back than was taken, from either pot
+2026-10-28T10:00:01.1640467Z ok 18 - fewer pages: never more goes back than was taken, from either pot
+2026-10-28T10:00:01.1643189Z   ---
+2026-10-28T10:00:01.1644406Z   duration_ms: 0.437194
+2026-10-28T10:00:01.1645807Z   type: 'test'
+2026-10-28T10:00:01.1646995Z   ...
+2026-10-28T10:00:01.1649172Z # Subtest: more pages than charged: the difference is still owed
+2026-10-28T10:00:01.1652236Z ok 19 - more pages than charged: the difference is still owed
+2026-10-28T10:00:01.1653944Z   ---
+2026-10-28T10:00:01.1654633Z   duration_ms: 0.210518
+2026-10-28T10:00:01.1655387Z   type: 'test'
+2026-10-28T10:00:01.1656033Z   ...
+2026-10-28T10:00:01.1657157Z # Subtest: settlement amounts are rounded to four decimal places
+2026-10-28T10:00:01.1658785Z ok 20 - settlement amounts are rounded to four decimal places
+2026-10-28T10:00:01.1659858Z   ---
+2026-10-28T10:00:01.1660517Z   duration_ms: 0.332894
+2026-10-28T10:00:01.1661259Z   type: 'test'
+2026-10-28T10:00:01.1662015Z   ...
+2026-10-28T10:00:01.1663159Z # Subtest: a page difference that is worth nothing moves no money
+2026-10-28T10:00:01.1664760Z ok 21 - a page difference that is worth nothing moves no money
+2026-10-28T10:00:01.1665831Z   ---
+2026-10-28T10:00:01.1666461Z   duration_ms: 0.19728
+2026-10-28T10:00:01.1667191Z   type: 'test'
+2026-10-28T10:00:01.1667824Z   ...
+2026-10-28T10:00:01.1669205Z # Subtest: only an outbound, charged, unsettled fax that has finished is settled at all
+2026-10-28T10:00:01.1671921Z ok 22 - only an outbound, charged, unsettled fax that has finished is settled at all
+2026-10-28T10:00:01.1673244Z   ---
+2026-10-28T10:00:01.1673888Z   duration_ms: 0.276024
+2026-10-28T10:00:01.1674625Z   type: 'test'
+2026-10-28T10:00:01.1675262Z   ...
+2026-10-28T10:00:01.1676164Z # Subtest: no settlement amount is ever negative
+2026-10-28T10:00:01.1677423Z ok 23 - no settlement amount is ever negative
+2026-10-28T10:00:01.1678364Z   ---
+2026-10-28T10:00:01.1678998Z   duration_ms: 1.314468
+2026-10-28T10:00:01.1679733Z   type: 'test'
+2026-10-28T10:00:01.1680372Z   ...
+2026-10-28T10:00:01.1681836Z # Subtest: a failed fax gives back every allowance page, and the money as it always did
+2026-10-28T10:00:01.1683951Z ok 24 - a failed fax gives back every allowance page, and the money as it always did
+2026-10-28T10:00:01.1685252Z   ---
+2026-10-28T10:00:01.1685884Z   duration_ms: 0.256645
+2026-10-28T10:00:01.1686615Z   type: 'test'
+2026-10-28T10:00:01.1687248Z   ...
+2026-10-28T10:00:01.1688562Z # Subtest: a fax wholly inside the allowance is settled too, though no money moves
+2026-10-28T10:00:01.1690585Z ok 25 - a fax wholly inside the allowance is settled too, though no money moves
+2026-10-28T10:00:01.1691915Z   ---
+2026-10-28T10:00:01.1692550Z   duration_ms: 0.343993
+2026-10-28T10:00:01.1693285Z   type: 'test'
+2026-10-28T10:00:01.1693923Z   ...
+2026-10-28T10:00:01.1695560Z # Subtest: a delivered fax with the pages that were asked for keeps its charge and its allowance pages
+2026-10-28T10:00:01.1698337Z ok 26 - a delivered fax with the pages that were asked for keeps its charge and its allowance pages
+2026-10-28T10:00:01.1699801Z   ---
+2026-10-28T10:00:01.1700435Z   duration_ms: 0.192947
+2026-10-28T10:00:01.1701173Z   type: 'test'
+2026-10-28T10:00:01.1701908Z   ...
+2026-10-28T10:00:01.1703122Z # Subtest: fewer pages: the missing ones come off the charged pages first
+2026-10-28T10:00:01.1704947Z ok 27 - fewer pages: the missing ones come off the charged pages first
+2026-10-28T10:00:01.1706110Z   ---
+2026-10-28T10:00:01.1706765Z   duration_ms: 0.201721
+2026-10-28T10:00:01.1707499Z   type: 'test'
+2026-10-28T10:00:01.1708131Z   ...
+2026-10-28T10:00:01.1709744Z # Subtest: fewer pages: what is still missing once the charged pages are gone goes back to the allowance
+2026-10-28T10:00:01.1712346Z ok 28 - fewer pages: what is still missing once the charged pages are gone goes back to the allowance
+2026-10-28T10:00:01.1713825Z   ---
+2026-10-28T10:00:01.1714472Z   duration_ms: 0.189965
+2026-10-28T10:00:01.1715206Z   type: 'test'
+2026-10-28T10:00:01.1715839Z   ...
+2026-10-28T10:00:01.1717201Z # Subtest: fewer pages: when no charged page is left, exactly what was taken goes back
+2026-10-28T10:00:01.1719271Z ok 29 - fewer pages: when no charged page is left, exactly what was taken goes back
+2026-10-28T10:00:01.1720548Z   ---
+2026-10-28T10:00:01.1721180Z   duration_ms: 0.226432
+2026-10-28T10:00:01.1722003Z   type: 'test'
+2026-10-28T10:00:01.1722641Z   ...
+2026-10-28T10:00:01.1724081Z # Subtest: more pages: the extra ones are charged, and none of them is put on the allowance
+2026-10-28T10:00:01.1726570Z ok 30 - more pages: the extra ones are charged, and none of them is put on the allowance
+2026-10-28T10:00:01.1729266Z   ---
+2026-10-28T10:00:01.1730445Z   duration_ms: 0.23738
+2026-10-28T10:00:01.1732115Z   type: 'test'
+2026-10-28T10:00:01.1733307Z   ...
+2026-10-28T10:00:01.1735673Z # Subtest: a fax that is already settled gives no page back, whoever asks
+2026-10-28T10:00:01.1739359Z ok 31 - a fax that is already settled gives no page back, whoever asks
+2026-10-28T10:00:01.1740651Z   ---
+2026-10-28T10:00:01.1741302Z   duration_ms: 0.228362
+2026-10-28T10:00:01.1742298Z   type: 'test'
+2026-10-28T10:00:01.1742940Z   ...
+2026-10-28T10:00:01.1744310Z # Subtest: allowance pages are a whole number, and never more than the fax has pages
+2026-10-28T10:00:01.1746372Z ok 32 - allowance pages are a whole number, and never more than the fax has pages
+2026-10-28T10:00:01.1747647Z   ---
+2026-10-28T10:00:01.1748282Z   duration_ms: 0.311179
+2026-10-28T10:00:01.1749485Z   type: 'test'
+2026-10-28T10:00:01.1750123Z   ...
+2026-10-28T10:00:01.1751413Z # Subtest: whatever the carrier counted, pages and money add up
+2026-10-28T10:00:01.1753109Z ok 33 - whatever the carrier counted, pages and money add up
+2026-10-28T10:00:01.1754189Z   ---
+2026-10-28T10:00:01.1754830Z   duration_ms: 5.324268
+2026-10-28T10:00:01.1755570Z   type: 'test'
+2026-10-28T10:00:01.1756211Z   ...
+2026-10-28T10:00:01.1757712Z # Subtest: the carrier's own account of a failure is kept as plain text, 200 characters at most
+2026-10-28T10:00:01.1759967Z ok 34 - the carrier's own account of a failure is kept as plain text, 200 characters at most
+2026-10-28T10:00:01.1761331Z   ---
+2026-10-28T10:00:01.1762060Z   duration_ms: 0.565487
+2026-10-28T10:00:01.1762806Z   type: 'test'
+2026-10-28T10:00:01.1763442Z   ...
+2026-10-28T10:00:01.1764864Z # Subtest: anything that is not text, or has nothing left once cleaned, is no detail at all
+2026-10-28T10:00:01.1767017Z ok 35 - anything that is not text, or has nothing left once cleaned, is no detail at all
+2026-10-28T10:00:01.1768360Z   ---
+2026-10-28T10:00:01.1769006Z   duration_ms: 0.324119
+2026-10-28T10:00:01.1770018Z   type: 'test'
+2026-10-28T10:00:01.1770656Z   ...
+2026-10-28T10:00:01.1771944Z # Subtest: the name of the attached file is kept as a label, and ends .pdf
+2026-10-28T10:00:01.1773769Z ok 36 - the name of the attached file is kept as a label, and ends .pdf
+2026-10-28T10:00:01.1775227Z   ---
+2026-10-28T10:00:01.1775865Z   duration_ms: 1.268844
+2026-10-28T10:00:01.1776603Z   type: 'test'
+2026-10-28T10:00:01.1777241Z   ...
+2026-10-28T10:00:01.1779028Z # Subtest: a hostile name is made harmless to keep and to show: no path, nothing unseen, no leading dot, 120 characters
+2026-10-28T10:00:01.1781947Z ok 37 - a hostile name is made harmless to keep and to show: no path, nothing unseen, no leading dot, 120 characters
+2026-10-28T10:00:01.1783562Z   ---
+2026-10-28T10:00:01.1784200Z   duration_ms: 0.796658
+2026-10-28T10:00:01.1784940Z   type: 'test'
+2026-10-28T10:00:01.1785593Z   ...
+2026-10-28T10:00:01.1786999Z # Subtest: cutting a name to 120 characters keeps .pdf and never leaves half a character
+2026-10-28T10:00:01.1789086Z ok 38 - cutting a name to 120 characters keeps .pdf and never leaves half a character
+2026-10-28T10:00:01.1790387Z   ---
+2026-10-28T10:00:01.1791023Z   duration_ms: 0.251617
+2026-10-28T10:00:01.1791870Z   type: 'test'
+2026-10-28T10:00:01.1792521Z   ...
+2026-10-28T10:00:01.1793646Z # Subtest: only the boolean true asks the carrier for a preview
+2026-10-28T10:00:01.1795192Z ok 39 - only the boolean true asks the carrier for a preview
+2026-10-28T10:00:01.1796277Z   ---
+2026-10-28T10:00:01.1796916Z   duration_ms: 0.218607
+2026-10-28T10:00:01.1797660Z   type: 'test'
+2026-10-28T10:00:01.1798296Z   ...
+2026-10-28T10:00:01.1799599Z # Subtest: a preview link is kept for a fax we sent only if the send asked for one
+2026-10-28T10:00:01.1801559Z ok 40 - a preview link is kept for a fax we sent only if the send asked for one
+2026-10-28T10:00:01.1802872Z   ---
+2026-10-28T10:00:01.1803522Z   duration_ms: 0.209221
+2026-10-28T10:00:01.1804269Z   type: 'test'
+2026-10-28T10:00:01.1804908Z   ...
+2026-10-28T10:00:01.1806426Z # Subtest: the whole charge went back only for a fax that failed, was charged, and had money taken
+2026-10-28T10:00:01.1808769Z ok 41 - the whole charge went back only for a fax that failed, was charged, and had money taken
+2026-10-28T10:00:01.1810174Z   ---
+2026-10-28T10:00:01.1810835Z   duration_ms: 0.473549
+2026-10-28T10:00:01.1811579Z   type: 'test'
+2026-10-28T10:00:01.1812298Z   ...
+2026-10-28T10:00:01.1814868Z # Subtest: the carrier's credentials come in the x-fax-carrier header, and are put with a copy of the body
+2026-10-28T10:00:01.1819740Z ok 42 - the carrier's credentials come in the x-fax-carrier header, and are put with a copy of the body
+2026-10-28T10:00:01.1822660Z   ---
+2026-10-28T10:00:01.1823784Z   duration_ms: 0.398042
+2026-10-28T10:00:01.1825098Z   type: 'test'
+2026-10-28T10:00:01.1826201Z   ...
+2026-10-28T10:00:01.1829487Z # Subtest: sent both ways, the header's credentials are the ones used - and the body's own are not written over
+2026-10-28T10:00:01.1835332Z ok 43 - sent both ways, the header's credentials are the ones used - and the body's own are not written over
+2026-10-28T10:00:01.1838278Z   ---
+2026-10-28T10:00:01.1839428Z   duration_ms: 0.199097
+2026-10-28T10:00:01.1840761Z   type: 'test'
+2026-10-28T10:00:01.1842006Z   ...
+2026-10-28T10:00:01.1845294Z # Subtest: with no header the body is used as it arrived, for a default-api that still sends credentials there
+2026-10-28T10:00:01.1850327Z ok 44 - with no header the body is used as it arrived, for a default-api that still sends credentials there
+2026-10-28T10:00:01.1853330Z   ---
+2026-10-28T10:00:01.1854473Z   duration_ms: 0.192048
+2026-10-28T10:00:01.1855812Z   type: 'test'
+2026-10-28T10:00:01.1856945Z   ...
+2026-10-28T10:00:01.1860785Z # Subtest: a header that cannot be read is refused in the words a send with no credentials gets, and never passed over for the body
+2026-10-28T10:00:01.1867250Z ok 45 - a header that cannot be read is refused in the words a send with no credentials gets, and never passed over for the body
+2026-10-28T10:00:01.1870400Z   ---
+2026-10-28T10:00:01.1871580Z   duration_ms: 0.667086
+2026-10-28T10:00:01.1873064Z   type: 'test'
+2026-10-28T10:00:01.1874243Z   ...
+2026-10-28T10:00:01.1876860Z # Subtest: a body that is not an object is not spread into the one the repository reads
+2026-10-28T10:00:01.1881255Z ok 46 - a body that is not an object is not spread into the one the repository reads
+2026-10-28T10:00:01.1883603Z   ---
+2026-10-28T10:00:01.1884276Z   duration_ms: 0.284561
+2026-10-28T10:00:01.1885027Z   type: 'test'
+2026-10-28T10:00:01.1885675Z   ...
+2026-10-28T10:00:01.1887035Z # Subtest: an idempotency key is 16 to 64 of letters, digits, hyphen and underscore
+2026-10-28T10:00:01.1889013Z ok 47 - an idempotency key is 16 to 64 of letters, digits, hyphen and underscore
+2026-10-28T10:00:01.1890313Z   ---
+2026-10-28T10:00:01.1890959Z   duration_ms: 0.293978
+2026-10-28T10:00:01.1891914Z   type: 'test'
+2026-10-28T10:00:01.1892631Z   ...
+2026-10-28T10:00:01.1893612Z # Subtest: a key whose fax went answers with that fax
+2026-10-28T10:00:01.1894984Z ok 48 - a key whose fax went answers with that fax
+2026-10-28T10:00:01.1896040Z   ---
+2026-10-28T10:00:01.1896742Z   duration_ms: 0.302209
+2026-10-28T10:00:01.1897482Z   type: 'test'
+2026-10-28T10:00:01.1898121Z   ...
+2026-10-28T10:00:01.1899329Z # Subtest: a key that is being sent right now is refused, for two minutes
+2026-10-28T10:00:01.1901085Z ok 49 - a key that is being sent right now is refused, for two minutes
+2026-10-28T10:00:01.1903100Z   ---
+2026-10-28T10:00:01.1904222Z   duration_ms: 0.159309
+2026-10-28T10:00:01.1905587Z   type: 'test'
+2026-10-28T10:00:01.1906930Z   ...
+2026-10-28T10:00:01.1909129Z # Subtest: a key held for two minutes with no fax to show is abandoned
+2026-10-28T10:00:01.1912408Z ok 50 - a key held for two minutes with no fax to show is abandoned
+2026-10-28T10:00:01.1913577Z   ---
+2026-10-28T10:00:01.1914194Z   duration_ms: 0.212103
+2026-10-28T10:00:01.1914878Z   type: 'test'
+2026-10-28T10:00:01.1915468Z   ...
+2026-10-28T10:00:01.1916721Z # Subtest: a key is forgotten after a day, whether or not the database has dropped it
+2026-10-28T10:00:01.1918613Z ok 51 - a key is forgotten after a day, whether or not the database has dropped it
+2026-10-28T10:00:01.1919786Z   ---
+2026-10-28T10:00:01.1920377Z   duration_ms: 0.191716
+2026-10-28T10:00:01.1921082Z   type: 'test'
+2026-10-28T10:00:01.1921763Z   ...
+2026-10-28T10:00:01.1922987Z # Subtest: a key that was used between other numbers is not a duplicate of this fax
+2026-10-28T10:00:01.1924841Z ok 52 - a key that was used between other numbers is not a duplicate of this fax
+2026-10-28T10:00:01.1925988Z   ---
+2026-10-28T10:00:01.1926577Z   duration_ms: 0.186464
+2026-10-28T10:00:01.1927259Z   type: 'test'
+2026-10-28T10:00:01.1927844Z   ...
+2026-10-28T10:00:01.1928866Z # Subtest: an unread count is a whole number, 0 when there is none
+2026-10-28T10:00:01.1932252Z ok 53 - an unread count is a whole number, 0 when there is none
+2026-10-28T10:00:01.1934190Z   ---
+2026-10-28T10:00:01.1935319Z   duration_ms: 0.184222
+2026-10-28T10:00:01.1936618Z   type: 'test'
+2026-10-28T10:00:01.1937715Z   ...
+2026-10-28T10:00:01.1940271Z # Subtest: the first page of a conversation reads it, unless the caller is only peeking
+2026-10-28T10:00:01.1944499Z ok 54 - the first page of a conversation reads it, unless the caller is only peeking
+2026-10-28T10:00:01.1947016Z   ---
+2026-10-28T10:00:01.1948068Z   duration_ms: 0.189035
+2026-10-28T10:00:01.1949263Z   type: 'test'
+2026-10-28T10:00:01.1950273Z   ...
+2026-10-28T10:00:01.1951756Z # Subtest: no filter asks for everything
+2026-10-28T10:00:01.1953803Z ok 55 - no filter asks for everything
+2026-10-28T10:00:01.1955216Z   ---
+2026-10-28T10:00:01.1956235Z   duration_ms: 0.259014
+2026-10-28T10:00:01.1957519Z   type: 'test'
+2026-10-28T10:00:01.1958541Z   ...
+2026-10-28T10:00:01.1960393Z # Subtest: direction and status filters become query conditions
+2026-10-28T10:00:01.1963297Z ok 56 - direction and status filters become query conditions
+2026-10-28T10:00:01.1965082Z   ---
+2026-10-28T10:00:01.1966122Z   duration_ms: 0.222687
+2026-10-28T10:00:01.1967327Z   type: 'test'
+2026-10-28T10:00:01.1968349Z   ...
+2026-10-28T10:00:01.1969969Z # Subtest: pending is every status that is not final
+2026-10-28T10:00:01.1972300Z ok 57 - pending is every status that is not final
+2026-10-28T10:00:01.1973632Z   ---
+2026-10-28T10:00:01.1974202Z   duration_ms: 0.218879
+2026-10-28T10:00:01.1974852Z   type: 'test'
+2026-10-28T10:00:01.1975409Z   ...
+2026-10-28T10:00:01.1976158Z # Subtest: any other filter value is refused
+2026-10-28T10:00:01.1977154Z ok 58 - any other filter value is refused
+2026-10-28T10:00:01.1977941Z   ---
+2026-10-28T10:00:01.1978501Z   duration_ms: 0.357615
+2026-10-28T10:00:01.1979135Z   type: 'test'
+2026-10-28T10:00:01.1979687Z   ...
+2026-10-28T10:00:01.1980597Z # Subtest: this company's own uploaded document may be sent
+2026-10-28T10:00:01.1981994Z ok 59 - this company's own uploaded document may be sent
+2026-10-28T10:00:01.1982916Z   ---
+2026-10-28T10:00:01.1983465Z   duration_ms: 0.51567
+2026-10-28T10:00:01.1984095Z   type: 'test'
+2026-10-28T10:00:01.1984653Z   ...
+2026-10-28T10:00:01.1985402Z # Subtest: another company's document may not
+2026-10-28T10:00:01.1986490Z ok 60 - another company's document may not
+2026-10-28T10:00:01.1987216Z   ---
+2026-10-28T10:00:01.1987773Z   duration_ms: 0.212138
+2026-10-28T10:00:01.1988377Z   type: 'test'
+2026-10-28T10:00:01.1988902Z   ...
+2026-10-28T10:00:01.1989631Z # Subtest: a document from anywhere else may not
+2026-10-28T10:00:01.1990620Z ok 61 - a document from anywhere else may not
+2026-10-28T10:00:01.1991434Z   ---
+2026-10-28T10:00:01.1992039Z   duration_ms: 0.331541
+2026-10-28T10:00:01.1992638Z   type: 'test'
+2026-10-28T10:00:01.1993159Z   ...
+2026-10-28T10:00:01.1994001Z # Subtest: a path that climbs out of the fax folder may not
+2026-10-28T10:00:01.1995180Z ok 62 - a path that climbs out of the fax folder may not
+2026-10-28T10:00:01.1996024Z   ---
+2026-10-28T10:00:01.1996559Z   duration_ms: 0.262264
+2026-10-28T10:00:01.1997156Z   type: 'test'
+2026-10-28T10:00:01.1997677Z   ...
+2026-10-28T10:00:01.1998560Z # Subtest: with no origin configured the folder rule still holds
+2026-10-28T10:00:01.1999819Z ok 63 - with no origin configured the folder rule still holds
+2026-10-28T10:00:01.2000683Z   ---
+2026-10-28T10:00:01.2001271Z   duration_ms: 0.257313
+2026-10-28T10:00:01.2001966Z   type: 'test'
+2026-10-28T10:00:01.2002490Z   ...
+2026-10-28T10:00:01.2003496Z # Subtest: the public origin comes from the settings the service already has
+2026-10-28T10:00:01.2004984Z ok 64 - the public origin comes from the settings the service already has
+2026-10-28T10:00:01.2005952Z   ---
+2026-10-28T10:00:01.2006468Z   duration_ms: 0.333625
+2026-10-28T10:00:01.2007087Z   type: 'test'
+2026-10-28T10:00:01.2007605Z   ...
+2026-10-28T10:00:01.2008573Z # Subtest: the carrier's page count is a positive whole number or nothing
+2026-10-28T10:00:01.2010293Z ok 65 - the carrier's page count is a positive whole number or nothing
+2026-10-28T10:00:01.2011231Z   ---
+2026-10-28T10:00:01.2011825Z   duration_ms: 0.155254
+2026-10-28T10:00:01.2012459Z   type: 'test'
+2026-10-28T10:00:01.2012980Z   ...
+2026-10-28T10:00:01.2014195Z # Subtest: a fax's pages are the carrier's count when it gave one, else the record's, else nothing
+2026-10-28T10:00:01.2016070Z ok 66 - a fax's pages are the carrier's count when it gave one, else the record's, else nothing
+2026-10-28T10:00:01.2017208Z   ---
+2026-10-28T10:00:01.2017723Z   duration_ms: 0.388943
+2026-10-28T10:00:01.2018346Z   type: 'test'
+2026-10-28T10:00:01.2018864Z   ...
+2026-10-28T10:00:01.2019575Z # Subtest: a period is a calendar month in UTC
+2026-10-28T10:00:01.2020544Z ok 67 - a period is a calendar month in UTC
+2026-10-28T10:00:01.2021283Z   ---
+2026-10-28T10:00:01.2021896Z   duration_ms: 0.674859
+2026-10-28T10:00:01.2022521Z   type: 'test'
+2026-10-28T10:00:01.2023036Z   ...
+2026-10-28T10:00:01.2024179Z # Subtest: a period runs from the first moment of its month to the first of the next
+2026-10-28T10:00:01.2025702Z ok 68 - a period runs from the first moment of its month to the first of the next
+2026-10-28T10:00:01.2027167Z   ---
+2026-10-28T10:00:01.2027820Z   duration_ms: 0.32422
+2026-10-28T10:00:01.2028785Z   type: 'test'
+2026-10-28T10:00:01.2029284Z   ...
+2026-10-28T10:00:01.2030189Z # Subtest: a line is named by its number, with or without the plus
+2026-10-28T10:00:01.2031962Z ok 69 - a line is named by its number, with or without the plus
+2026-10-28T10:00:01.2032876Z   ---
+2026-10-28T10:00:01.2033603Z   duration_ms: 0.358949
+2026-10-28T10:00:01.2034199Z   type: 'test'
+2026-10-28T10:00:01.2034685Z   ...
+2026-10-28T10:00:01.2035648Z # Subtest: a count's id is its company, line and month, and no two can share one
+2026-10-28T10:00:01.2037056Z ok 70 - a count's id is its company, line and month, and no two can share one
+2026-10-28T10:00:01.2038050Z   ---
+2026-10-28T10:00:01.2038594Z   duration_ms: 0.21798
+2026-10-28T10:00:01.2039187Z   type: 'test'
+2026-10-28T10:00:01.2039773Z   ...
+2026-10-28T10:00:01.2040732Z # Subtest: a claim takes free pages while there is room, and the rest is charged
+2026-10-28T10:00:01.2042394Z ok 71 - a claim takes free pages while there is room, and the rest is charged
+2026-10-28T10:00:01.2043321Z   ---
+2026-10-28T10:00:01.2043808Z   duration_ms: 0.323956
+2026-10-28T10:00:01.2044392Z   type: 'test'
+2026-10-28T10:00:01.2044891Z   ...
+2026-10-28T10:00:01.2045587Z # Subtest: with no allowance every page is charged
+2026-10-28T10:00:01.2046558Z ok 72 - with no allowance every page is charged
+2026-10-28T10:00:01.2047274Z   ---
+2026-10-28T10:00:01.2047759Z   duration_ms: 0.192606
+2026-10-28T10:00:01.2048321Z   type: 'test'
+2026-10-28T10:00:01.2048827Z   ...
+2026-10-28T10:00:01.2049820Z # Subtest: a line already over its allowance gets nothing free and keeps its count
+2026-10-28T10:00:01.2051312Z ok 73 - a line already over its allowance gets nothing free and keeps its count
+2026-10-28T10:00:01.2052534Z   ---
+2026-10-28T10:00:01.2053130Z   duration_ms: 0.423272
+2026-10-28T10:00:01.2054014Z   type: 'test'
+2026-10-28T10:00:01.2054512Z   ...
+2026-10-28T10:00:01.2055304Z # Subtest: a claim never hands out a page the line does not have
+2026-10-28T10:00:01.2056426Z ok 74 - a claim never hands out a page the line does not have
+2026-10-28T10:00:01.2057187Z   ---
+2026-10-28T10:00:01.2057653Z   duration_ms: 2.278223
+2026-10-28T10:00:01.2058207Z   type: 'test'
+2026-10-28T10:00:01.2058690Z   ...
+2026-10-28T10:00:01.2059596Z # Subtest: a claim names a line, 1 to 1000 pages and how many the line includes
+2026-10-28T10:00:01.2060934Z ok 75 - a claim names a line, 1 to 1000 pages and how many the line includes
+2026-10-28T10:00:01.2061909Z   ---
+2026-10-28T10:00:01.2062374Z   duration_ms: 0.545496
+2026-10-28T10:00:01.2062976Z   type: 'test'
+2026-10-28T10:00:01.2063471Z   ...
+2026-10-28T10:00:01.2064292Z # Subtest: a claim with no `included` is for a line with no allowance
+2026-10-28T10:00:01.2065533Z ok 76 - a claim with no `included` is for a line with no allowance
+2026-10-28T10:00:01.2066606Z   ---
+2026-10-28T10:00:01.2067066Z   duration_ms: 0.393844
+2026-10-28T10:00:01.2067598Z   type: 'test'
+2026-10-28T10:00:01.2068075Z   ...
+2026-10-28T10:00:01.2068942Z # Subtest: a claim that is not well formed is refused, with the field named
+2026-10-28T10:00:01.2070208Z ok 77 - a claim that is not well formed is refused, with the field named
+2026-10-28T10:00:01.2071051Z   ---
+2026-10-28T10:00:01.2071507Z   duration_ms: 0.663406
+2026-10-28T10:00:01.2072182Z   type: 'test'
+2026-10-28T10:00:01.2072665Z   ...
+2026-10-28T10:00:01.2073726Z # Subtest: a give-back must say which month it gives back to, and takes no notice of `included`
+2026-10-28T10:00:01.2075326Z ok 78 - a give-back must say which month it gives back to, and takes no notice of `included`
+2026-10-28T10:00:01.2076303Z   ---
+2026-10-28T10:00:01.2076836Z   duration_ms: 0.214196
+2026-10-28T10:00:01.2077464Z   type: 'test'
+2026-10-28T10:00:01.2077951Z   ...
+2026-10-28T10:00:01.2078975Z # Subtest: a send says how many of its pages came out of the allowance, and for which month
+2026-10-28T10:00:01.2080486Z ok 79 - a send says how many of its pages came out of the allowance, and for which month
+2026-10-28T10:00:01.2081430Z   ---
+2026-10-28T10:00:01.2082001Z   duration_ms: 0.349561
+2026-10-28T10:00:01.2082540Z   type: 'test'
+2026-10-28T10:00:01.2083024Z   ...
+2026-10-28T10:00:01.2083952Z # Subtest: a send that says nothing about the allowance has nothing to do with it
+2026-10-28T10:00:01.2085624Z ok 80 - a send that says nothing about the allowance has nothing to do with it
+2026-10-28T10:00:01.2086510Z   ---
+2026-10-28T10:00:01.2086971Z   duration_ms: 0.186202
+2026-10-28T10:00:01.2087510Z   type: 'test'
+2026-10-28T10:00:01.2087998Z   ...
+2026-10-28T10:00:01.2089091Z # Subtest: a send cannot claim more allowance pages than it has pages, or a month that is not one
+2026-10-28T10:00:01.2090749Z ok 81 - a send cannot claim more allowance pages than it has pages, or a month that is not one
+2026-10-28T10:00:01.2091989Z   ---
+2026-10-28T10:00:01.2092454Z   duration_ms: 0.424636
+2026-10-28T10:00:01.2092992Z   type: 'test'
+2026-10-28T10:00:01.2093482Z   ...
+2026-10-28T10:00:01.2094391Z # Subtest: a usage question names its lines, and this month when it names none
+2026-10-28T10:00:01.2095920Z ok 82 - a usage question names its lines, and this month when it names none
+2026-10-28T10:00:01.2096746Z   ---
+2026-10-28T10:00:01.2097203Z   duration_ms: 0.353643
+2026-10-28T10:00:01.2097714Z   type: 'test'
+2026-10-28T10:00:01.2098179Z   ...
+2026-10-28T10:00:01.2098907Z # Subtest: a usage question that is not well formed is refused
+2026-10-28T10:00:01.2099926Z ok 83 - a usage question that is not well formed is refused
+2026-10-28T10:00:01.2100628Z   ---
+2026-10-28T10:00:01.2101060Z   duration_ms: 0.777569
+2026-10-28T10:00:01.2101562Z   type: 'test'
+2026-10-28T10:00:01.2102152Z   ...
+2026-10-28T10:00:01.2103168Z # Subtest: the usage question to the database is one, about this company's faxes and counts only
+2026-10-28T10:00:01.2104722Z ok 84 - the usage question to the database is one, about this company's faxes and counts only
+2026-10-28T10:00:01.2105666Z   ---
+2026-10-28T10:00:01.2106107Z   duration_ms: 0.524985
+2026-10-28T10:00:01.2106649Z   type: 'test'
+2026-10-28T10:00:01.2107143Z   ...
+2026-10-28T10:00:01.2108318Z # Subtest: a usage answer has a row for every line asked about, in that order, with zeros for one that sent nothing
+2026-10-28T10:00:01.2110133Z ok 85 - a usage answer has a row for every line asked about, in that order, with zeros for one that sent nothing
+2026-10-28T10:00:01.2111184Z   ---
+2026-10-28T10:00:01.2111699Z   duration_ms: 0.517187
+2026-10-28T10:00:01.2112220Z   type: 'test'
+2026-10-28T10:00:01.2112686Z   ...
+2026-10-28T10:00:01.2113439Z # Subtest: a day is a date that exists, written YYYY-MM-DD
+2026-10-28T10:00:01.2114407Z ok 86 - a day is a date that exists, written YYYY-MM-DD
+2026-10-28T10:00:01.2134856Z   ---
+2026-10-28T10:00:01.2135428Z   duration_ms: 0.431055
+2026-10-28T10:00:01.2135952Z   type: 'test'
+2026-10-28T10:00:01.2136702Z   ...
+2026-10-28T10:00:01.2137547Z # Subtest: a history question with no dates is for the current month, in UTC
+2026-10-28T10:00:01.2138749Z ok 87 - a history question with no dates is for the current month, in UTC
+2026-10-28T10:00:01.2139526Z   ---
+2026-10-28T10:00:01.2139970Z   duration_ms: 0.8659
+2026-10-28T10:00:01.2140449Z   type: 'test'
+2026-10-28T10:00:01.2140889Z   ...
+2026-10-28T10:00:01.2141727Z # Subtest: from and to are whole days in UTC, and both are included
+2026-10-28T10:00:01.2142789Z ok 88 - from and to are whole days in UTC, and both are included
+2026-10-28T10:00:01.2143493Z   ---
+2026-10-28T10:00:01.2143932Z   duration_ms: 0.39979
+2026-10-28T10:00:01.2144411Z   type: 'test'
+2026-10-28T10:00:01.2144827Z   ...
+2026-10-28T10:00:01.2145799Z # Subtest: a date that is malformed or does not exist, or a range that runs backwards, is refused
+2026-10-28T10:00:01.2147254Z ok 89 - a date that is malformed or does not exist, or a range that runs backwards, is refused
+2026-10-28T10:00:01.2148164Z   ---
+2026-10-28T10:00:01.2148604Z   duration_ms: 0.503906
+2026-10-28T10:00:01.2149087Z   type: 'test'
+2026-10-28T10:00:01.2149503Z   ...
+2026-10-28T10:00:01.2150396Z # Subtest: lines left out is every line, a list is those lines, and an empty list is none
+2026-10-28T10:00:01.2151861Z ok 90 - lines left out is every line, a list is those lines, and an empty list is none
+2026-10-28T10:00:01.2152928Z   ---
+2026-10-28T10:00:01.2153367Z   duration_ms: 0.574125
+2026-10-28T10:00:01.2153852Z   type: 'test'
+2026-10-28T10:00:01.2154270Z   ...
+2026-10-28T10:00:01.2155182Z # Subtest: a `lines` that is not a list of fax numbers is refused - never read as every line
+2026-10-28T10:00:01.2156539Z ok 91 - a `lines` that is not a list of fax numbers is refused - never read as every line
+2026-10-28T10:00:01.2157380Z   ---
+2026-10-28T10:00:01.2157818Z   duration_ms: 0.412934
+2026-10-28T10:00:01.2158299Z   type: 'test'
+2026-10-28T10:00:01.2158717Z   ...
+2026-10-28T10:00:01.2159518Z # Subtest: direction and status are the conversation filter's, in its words
+2026-10-28T10:00:01.2160716Z ok 92 - direction and status are the conversation filter's, in its words
+2026-10-28T10:00:01.2161485Z   ---
+2026-10-28T10:00:01.2162027Z   duration_ms: 0.41825
+2026-10-28T10:00:01.2162510Z   type: 'test'
+2026-10-28T10:00:01.2162928Z   ...
+2026-10-28T10:00:01.2163844Z # Subtest: a page is 1 or more, and an answer carries 1 to 200 rows - 50 when it does not say
+2026-10-28T10:00:01.2165214Z ok 93 - a page is 1 or more, and an answer carries 1 to 200 rows - 50 when it does not say
+2026-10-28T10:00:01.2166056Z   ---
+2026-10-28T10:00:01.2166474Z   duration_ms: 0.473089
+2026-10-28T10:00:01.2166969Z   type: 'test'
+2026-10-28T10:00:01.2167388Z   ...
+2026-10-28T10:00:01.2168275Z # Subtest: the history question to the database is one, about this company's faxes only
+2026-10-28T10:00:01.2169605Z ok 94 - the history question to the database is one, about this company's faxes only
+2026-10-28T10:00:01.2170470Z   ---
+2026-10-28T10:00:01.2170899Z   duration_ms: 0.631803
+2026-10-28T10:00:01.2171382Z   type: 'test'
+2026-10-28T10:00:01.2172030Z   ...
+2026-10-28T10:00:01.2173591Z # Subtest: only named fields leave the database for a history row, and none of them is the document's
+2026-10-28T10:00:01.2175184Z ok 95 - only named fields leave the database for a history row, and none of them is the document's
+2026-10-28T10:00:01.2176143Z   ---
+2026-10-28T10:00:01.2176587Z   duration_ms: 0.349673
+2026-10-28T10:00:01.2177075Z   type: 'test'
+2026-10-28T10:00:01.2177495Z   ...
+2026-10-28T10:00:01.2178291Z # Subtest: a history row counts a fax by the very expressions usage adds up
+2026-10-28T10:00:01.2179458Z ok 96 - a history row counts a fax by the very expressions usage adds up
+2026-10-28T10:00:01.2180239Z   ---
+2026-10-28T10:00:01.2180655Z   duration_ms: 0.212167
+2026-10-28T10:00:01.2181135Z   type: 'test'
+2026-10-28T10:00:01.2181549Z   ...
+2026-10-28T10:00:01.2182579Z # Subtest: a history row says when, which line, who with, how it ended and what it cost
+2026-10-28T10:00:01.2184235Z ok 97 - a history row says when, which line, who with, how it ended and what it cost
+2026-10-28T10:00:01.2185036Z   ---
+2026-10-28T10:00:01.2185433Z   duration_ms: 0.558866
+2026-10-28T10:00:01.2185892Z   type: 'test'
+2026-10-28T10:00:01.2186290Z   ...
+2026-10-28T10:00:01.2187231Z # Subtest: a failed fax's row shows how big it was, that it cost nothing and that its charge went back
+2026-10-28T10:00:01.2188671Z ok 98 - a failed fax's row shows how big it was, that it cost nothing and that its charge went back
+2026-10-28T10:00:01.2189630Z   ---
+2026-10-28T10:00:01.2190025Z   duration_ms: 0.244661
+2026-10-28T10:00:01.2190558Z   type: 'test'
+2026-10-28T10:00:01.2190980Z   ...
+2026-10-28T10:00:01.2191950Z # Subtest: a row carries the carrier's own account of a failure, cleaned, after the reason
+2026-10-28T10:00:01.2193256Z ok 99 - a row carries the carrier's own account of a failure, cleaned, after the reason
+2026-10-28T10:00:01.2194086Z   ---
+2026-10-28T10:00:01.2194480Z   duration_ms: 0.441476
+2026-10-28T10:00:01.2194957Z   type: 'test'
+2026-10-28T10:00:01.2195355Z   ...
+2026-10-28T10:00:01.2196245Z # Subtest: a received fax's row has the carrier's page count, and no allowance, charge or rate
+2026-10-28T10:00:01.2197582Z ok 100 - a received fax's row has the carrier's page count, and no allowance, charge or rate
+2026-10-28T10:00:01.2198450Z   ---
+2026-10-28T10:00:01.2198846Z   duration_ms: 0.227871
+2026-10-28T10:00:01.2199520Z   type: 'test'
+2026-10-28T10:00:01.2199919Z   ...
+2026-10-28T10:00:01.2200872Z # Subtest: a history row is sound whatever the record holds: no negative figure, no string for money
+2026-10-28T10:00:01.2202479Z ok 101 - a history row is sound whatever the record holds: no negative figure, no string for money
+2026-10-28T10:00:01.2203389Z   ---
+2026-10-28T10:00:01.2203786Z   duration_ms: 0.326665
+2026-10-28T10:00:01.2204247Z   type: 'test'
+2026-10-28T10:00:01.2204640Z   ...
+2026-10-28T10:00:01.2205549Z # Subtest: a row names the line and the other party from the direction when the record does not
+2026-10-28T10:00:01.2206914Z ok 102 - a row names the line and the other party from the direction when the record does not
+2026-10-28T10:00:01.2207764Z   ---
+2026-10-28T10:00:01.2208162Z   duration_ms: 0.277442
+2026-10-28T10:00:01.2208620Z   type: 'test'
+2026-10-28T10:00:01.2209016Z   ...
+2026-10-28T10:00:01.2209812Z # Subtest: a history row carries nothing of the document, whatever the record has
+2026-10-28T10:00:01.2211010Z ok 103 - a history row carries nothing of the document, whatever the record has
+2026-10-28T10:00:01.2211935Z   ---
+2026-10-28T10:00:01.2212330Z   duration_ms: 0.283571
+2026-10-28T10:00:01.2212781Z   type: 'test'
+2026-10-28T10:00:01.2213239Z   ...
+2026-10-28T10:00:01.2214185Z # Subtest: a history answer is the days used, the size of the whole filtered range and one page of it
+2026-10-28T10:00:01.2215654Z ok 104 - a history answer is the days used, the size of the whole filtered range and one page of it
+2026-10-28T10:00:01.2216534Z   ---
+2026-10-28T10:00:01.2216940Z   duration_ms: 0.408048
+2026-10-28T10:00:01.2217401Z   type: 'test'
+2026-10-28T10:00:01.2217800Z   ...
+2026-10-28T10:00:01.2218197Z 1..104
+2026-10-28T10:00:01.2218596Z # tests 104
+2026-10-28T10:00:01.2218982Z # suites 0
+2026-10-28T10:00:01.2219366Z # pass 104
+2026-10-28T10:00:01.2219752Z # fail 0
+2026-10-28T10:00:01.2220124Z # cancelled 0
+2026-10-28T10:00:01.2220531Z # skipped 0
+2026-10-28T10:00:01.2220926Z # todo 0
+2026-10-28T10:00:01.2221368Z # duration_ms 120.16259
+2026-10-28T10:00:01.2872261Z TAP version 13
+2026-10-28T10:00:01.4022629Z # Subtest: a number is stored two ways, and no digits finds nothing
+2026-10-28T10:00:01.4027964Z ok 1 - a number is stored two ways, and no digits finds nothing
+2026-10-28T10:00:01.4028916Z   ---
+2026-10-28T10:00:01.4029419Z   duration_ms: 3.163852
+2026-10-28T10:00:01.4029995Z   type: 'test'
+2026-10-28T10:00:01.4030507Z   ...
+2026-10-28T10:00:01.4031939Z # Subtest: the voice carrier's list: an exact match is the number, with its id and whether it is terminated
+2026-10-28T10:00:01.4035865Z ok 2 - the voice carrier's list: an exact match is the number, with its id and whether it is terminated
+2026-10-28T10:00:01.4037190Z   ---
+2026-10-28T10:00:01.4037792Z   duration_ms: 0.768129
+2026-10-28T10:00:01.4038420Z   type: 'test'
+2026-10-28T10:00:01.4039013Z   ...
+2026-10-28T10:00:01.4040246Z # Subtest: the voice carrier's list: an empty list, or one with only other numbers, is 'not on the account'
+2026-10-28T10:00:01.4042326Z ok 3 - the voice carrier's list: an empty list, or one with only other numbers, is 'not on the account'
+2026-10-28T10:00:01.4043454Z   ---
+2026-10-28T10:00:01.4043948Z   duration_ms: 0.379333
+2026-10-28T10:00:01.4044725Z   type: 'test'
+2026-10-28T10:00:01.4045340Z   ...
+2026-10-28T10:00:01.4046821Z # Subtest: the voice carrier's list: an answer that cannot be read is thrown, never taken for 'not there'
+2026-10-28T10:00:01.4048994Z ok 4 - the voice carrier's list: an answer that cannot be read is thrown, never taken for 'not there'
+2026-10-28T10:00:01.4050284Z   ---
+2026-10-28T10:00:01.4050796Z   duration_ms: 0.999152
+2026-10-28T10:00:01.4051868Z   type: 'test'
+2026-10-28T10:00:01.4052795Z   ...
+2026-10-28T10:00:01.4054009Z # Subtest: Undo: only a number its carrier still has, and has not been told to let go, comes back
+2026-10-28T10:00:01.4055734Z ok 5 - Undo: only a number its carrier still has, and has not been told to let go, comes back
+2026-10-28T10:00:01.4057214Z   ---
+2026-10-28T10:00:01.4057732Z   duration_ms: 0.457452
+2026-10-28T10:00:01.4058299Z   type: 'test'
+2026-10-28T10:00:01.4058810Z   ...
+2026-10-28T10:00:01.4060016Z # Subtest: the nightly job: what it does with each answer the carrier can give
+2026-10-28T10:00:01.4061525Z ok 6 - the nightly job: what it does with each answer the carrier can give
+2026-10-28T10:00:01.4062582Z   ---
+2026-10-28T10:00:01.4063092Z   duration_ms: 0.286109
+2026-10-28T10:00:01.4063651Z   type: 'test'
+2026-10-28T10:00:01.4064134Z   ...
+2026-10-28T10:00:01.4065631Z # Subtest: NEGATIVE CONTROL VOICE_NUMBER_RELEASE_MODE: the carrier is told to let a number go only when it says exactly 'release'
+2026-10-28T10:00:01.4069521Z ok 7 - NEGATIVE CONTROL VOICE_NUMBER_RELEASE_MODE: the carrier is told to let a number go only when it says exactly 'release'
+2026-10-28T10:00:01.4072389Z   ---
+2026-10-28T10:00:01.4073322Z   duration_ms: 0.415437
+2026-10-28T10:00:01.4074369Z   type: 'test'
+2026-10-28T10:00:01.4075277Z   ...
+2026-10-28T10:00:01.4078197Z # Subtest: a released number that is in use again, released again since, or back in stock is not this row's to give back
+2026-10-28T10:00:01.4082629Z ok 8 - a released number that is in use again, released again since, or back in stock is not this row's to give back
+2026-10-28T10:00:01.4085146Z   ---
+2026-10-28T10:00:01.4086016Z   duration_ms: 1.295884
+2026-10-28T10:00:01.4087082Z   type: 'test'
+2026-10-28T10:00:01.4088018Z   ...
+2026-10-28T10:00:01.4092548Z # Subtest: NEGATIVE CONTROL: a number its own company bought off the platform's stock is NOT in use again - a stock row that says sold, to that company, is the ordinary state of a customer's number
+2026-10-28T10:00:01.4099948Z ok 9 - NEGATIVE CONTROL: a number its own company bought off the platform's stock is NOT in use again - a stock row that says sold, to that company, is the ordinary state of a customer's number
+2026-10-28T10:00:01.4103877Z   ---
+2026-10-28T10:00:01.4104842Z   duration_ms: 0.864114
+2026-10-28T10:00:01.4105957Z   type: 'test'
+2026-10-28T10:00:01.4106989Z   ...
+2026-10-28T10:00:01.4109250Z # Subtest: the stock row of a number its carrier has given up: what is written on it, and the line
+2026-10-28T10:00:01.4112212Z ok 10 - the stock row of a number its carrier has given up: what is written on it, and the line
+2026-10-28T10:00:01.4113611Z   ---
+2026-10-28T10:00:01.4114525Z   duration_ms: 1.152778
+2026-10-28T10:00:01.4115584Z   type: 'test'
+2026-10-28T10:00:01.4116523Z   ...
+2026-10-28T10:00:01.4118993Z # Subtest: what a person is told when a number is released is true whichever way the nightly job is set
+2026-10-28T10:00:01.4123314Z ok 11 - what a person is told when a number is released is true whichever way the nightly job is set
+2026-10-28T10:00:01.4125626Z   ---
+2026-10-28T10:00:01.4126558Z   duration_ms: 0.469068
+2026-10-28T10:00:01.4127612Z   type: 'test'
+2026-10-28T10:00:01.4128655Z   ...
+2026-10-28T10:00:01.4131534Z # Subtest: a number the nightly job may not release is counted, not failed - and the run ends with one line saying how many
+2026-10-28T10:00:01.4136705Z ok 12 - a number the nightly job may not release is counted, not failed - and the run ends with one line saying how many
+2026-10-28T10:00:01.4140157Z   ---
+2026-10-28T10:00:01.4141367Z   duration_ms: 0.57272
+2026-10-28T10:00:01.4142935Z   type: 'test'
+2026-10-28T10:00:01.4144170Z   ...
+2026-10-28T10:00:01.4147883Z # Subtest: release-forwarding acts on the row it is handed - and a row half-named finds nothing rather than everything
+2026-10-28T10:00:01.4153817Z ok 13 - release-forwarding acts on the row it is handed - and a row half-named finds nothing rather than everything
+2026-10-28T10:00:01.4157122Z   ---
+2026-10-28T10:00:01.4158396Z   duration_ms: 0.44544
+2026-10-28T10:00:01.4159824Z   type: 'test'
+2026-10-28T10:00:01.4161080Z   ...
+2026-10-28T10:00:01.4164334Z # Subtest: the lines the nightly job writes name the number and the reason, and never the request
+2026-10-28T10:00:01.4169133Z ok 14 - the lines the nightly job writes name the number and the reason, and never the request
+2026-10-28T10:00:01.4172733Z   ---
+2026-10-28T10:00:01.4173998Z   duration_ms: 0.987065
+2026-10-28T10:00:01.4175434Z   type: 'test'
+2026-10-28T10:00:01.4176640Z   ...
+2026-10-28T10:00:01.4179804Z # Subtest: the record of a nightly release is in the shape the carrier calls have always been kept in
+2026-10-28T10:00:01.4184881Z ok 15 - the record of a nightly release is in the shape the carrier calls have always been kept in
+2026-10-28T10:00:01.4187861Z   ---
+2026-10-28T10:00:01.4189077Z   duration_ms: 0.308911
+2026-10-28T10:00:01.4190486Z   type: 'test'
+2026-10-28T10:00:01.4191835Z   ...
+2026-10-28T10:00:01.4194792Z # Subtest: the charge is the server's sum: the prorated price of one number, times how many
+2026-10-28T10:00:01.4199232Z ok 16 - the charge is the server's sum: the prorated price of one number, times how many
+2026-10-28T10:00:01.4202113Z   ---
+2026-10-28T10:00:01.4203534Z   duration_ms: 0.453385
+2026-10-28T10:00:01.4204959Z   type: 'test'
+2026-10-28T10:00:01.4206177Z   ...
+2026-10-28T10:00:01.4209645Z # Subtest: no amount from the browser is fine; an amount within a cent is fine; ours is what is charged either way
+2026-10-28T10:00:01.4215251Z ok 17 - no amount from the browser is fine; an amount within a cent is fine; ours is what is charged either way
+2026-10-28T10:00:01.4218465Z   ---
+2026-10-28T10:00:01.4219670Z   duration_ms: 0.436714
+2026-10-28T10:00:01.4221076Z   type: 'test'
+2026-10-28T10:00:01.4222449Z   ...
+2026-10-28T10:00:01.4226349Z # Subtest: NEGATIVE CONTROL: an amount from the browser that differs by more than a cent is refused, with ours in the sentence
+2026-10-28T10:00:01.4232765Z ok 18 - NEGATIVE CONTROL: an amount from the browser that differs by more than a cent is refused, with ours in the sentence
+2026-10-28T10:00:01.4236280Z   ---
+2026-10-28T10:00:01.4237534Z   duration_ms: 0.491749
+2026-10-28T10:00:01.4238929Z   type: 'test'
+2026-10-28T10:00:01.4240117Z   ...
+2026-10-28T10:00:01.4243772Z # Subtest: NEGATIVE CONTROL: a number whose price cannot be worked out is not sold, whatever the browser says
+2026-10-28T10:00:01.4249227Z ok 19 - NEGATIVE CONTROL: a number whose price cannot be worked out is not sold, whatever the browser says
+2026-10-28T10:00:01.4252529Z   ---
+2026-10-28T10:00:01.4253682Z   duration_ms: 0.393842
+2026-10-28T10:00:01.4254902Z   type: 'test'
+2026-10-28T10:00:01.4255560Z   ...
+2026-10-28T10:00:01.4257228Z # Subtest: a new number row keeps the monthly price the purchase states - not the first, prorated charge
+2026-10-28T10:00:01.4259762Z ok 20 - a new number row keeps the monthly price the purchase states - not the first, prorated charge
+2026-10-28T10:00:01.4262038Z   ---
+2026-10-28T10:00:01.4262849Z   duration_ms: 0.329625
+2026-10-28T10:00:01.4263605Z   type: 'test'
+2026-10-28T10:00:01.4264245Z   ...
+2026-10-28T10:00:01.4265839Z # Subtest: a first arrival is only what the SMS service says is one - the boolean true, once
+2026-10-28T10:00:01.4268031Z ok 21 - a first arrival is only what the SMS service says is one - the boolean true, once
+2026-10-28T10:00:01.4269393Z   ---
+2026-10-28T10:00:01.4270032Z   duration_ms: 0.436886
+2026-10-28T10:00:01.4270792Z   type: 'test'
+2026-10-28T10:00:01.4271429Z   ...
+2026-10-28T10:00:01.4273162Z # Subtest: the in-browser notice is what socket-presence-api needs, and its payload is the document's
+2026-10-28T10:00:01.4275660Z ok 22 - the in-browser notice is what socket-presence-api needs, and its payload is the document's
+2026-10-28T10:00:01.4277137Z   ---
+2026-10-28T10:00:01.4277772Z   duration_ms: 0.868272
+2026-10-28T10:00:01.4278530Z   type: 'test'
+2026-10-28T10:00:01.4279169Z   ...
+2026-10-28T10:00:01.4280461Z # Subtest: the e-mail says who, which line, how many pages and where to read it
+2026-10-28T10:00:01.4282481Z ok 23 - the e-mail says who, which line, how many pages and where to read it
+2026-10-28T10:00:01.4283692Z   ---
+2026-10-28T10:00:01.4284327Z   duration_ms: 0.675127
+2026-10-28T10:00:01.4285086Z   type: 'test'
+2026-10-28T10:00:01.4285718Z   ...
+2026-10-28T10:00:01.4287706Z # Subtest: NEGATIVE CONTROL: no document is attached and none is linked - the notice is never given one, and has nowhere to put one
+2026-10-28T10:00:01.4291161Z ok 24 - NEGATIVE CONTROL: no document is attached and none is linked - the notice is never given one, and has nowhere to put one
+2026-10-28T10:00:01.4292994Z   ---
+2026-10-28T10:00:01.4293632Z   duration_ms: 0.40621
+2026-10-28T10:00:01.4294387Z   type: 'test'
+2026-10-28T10:00:01.4295023Z   ...
+2026-10-28T10:00:01.4296819Z # Subtest: who is sent what: e-mail follows the person's own choice for messages; the in-browser notice is always sent
+2026-10-28T10:00:01.4299612Z ok 25 - who is sent what: e-mail follows the person's own choice for messages; the in-browser notice is always sent
+2026-10-28T10:00:01.4301245Z   ---
+2026-10-28T10:00:01.4301977Z   duration_ms: 0.313003
+2026-10-28T10:00:01.4302722Z   type: 'test'
+2026-10-28T10:00:01.4303358Z   ...
+2026-10-28T10:00:01.4304664Z # Subtest: the three lines about a notice carry ids and the line, and nothing else
+2026-10-28T10:00:01.4306630Z ok 26 - the three lines about a notice carry ids and the line, and nothing else
+2026-10-28T10:00:01.4307868Z   ---
+2026-10-28T10:00:01.4308522Z   duration_ms: 0.474216
+2026-10-28T10:00:01.4309260Z   type: 'test'
+2026-10-28T10:00:01.4309895Z   ...
+2026-10-28T10:00:01.4311299Z # Subtest: history: nothing asked for is the current month, page 1, the default page size
+2026-10-28T10:00:01.4313520Z ok 27 - history: nothing asked for is the current month, page 1, the default page size
+2026-10-28T10:00:01.4314852Z   ---
+2026-10-28T10:00:01.4315499Z   duration_ms: 0.661443
+2026-10-28T10:00:01.4316233Z   type: 'test'
+2026-10-28T10:00:01.4316884Z   ...
+2026-10-28T10:00:01.4317766Z # Subtest: history: what may be asked for
+2026-10-28T10:00:01.4318953Z ok 28 - history: what may be asked for
+2026-10-28T10:00:01.4320580Z   ---
+2026-10-28T10:00:01.4321868Z   duration_ms: 0.95596
+2026-10-28T10:00:01.4323244Z   type: 'test'
+2026-10-28T10:00:01.4324120Z   ...
+2026-10-28T10:00:01.4325449Z # Subtest: NEGATIVE CONTROL: history refuses what it must, each with one sentence
+2026-10-28T10:00:01.4327458Z ok 29 - NEGATIVE CONTROL: history refuses what it must, each with one sentence
+2026-10-28T10:00:01.4328808Z   ---
+2026-10-28T10:00:01.4329443Z   duration_ms: 1.861432
+2026-10-28T10:00:01.4330213Z   type: 'test'
+2026-10-28T10:00:01.4330852Z   ...
+2026-10-28T10:00:01.4332640Z # Subtest: whose history: somebody who may buy numbers sees the company's; anybody else their own lines
+2026-10-28T10:00:01.4335142Z ok 30 - whose history: somebody who may buy numbers sees the company's; anybody else their own lines
+2026-10-28T10:00:01.4337027Z   ---
+2026-10-28T10:00:01.4337623Z   duration_ms: 0.368422
+2026-10-28T10:00:01.4338329Z   type: 'test'
+2026-10-28T10:00:01.4339016Z   ...
+2026-10-28T10:00:01.4340390Z # Subtest: what the SMS service is asked: the lines only when the caller does not see everything
+2026-10-28T10:00:01.4342679Z ok 31 - what the SMS service is asked: the lines only when the caller does not see everything
+2026-10-28T10:00:01.4344008Z   ---
+2026-10-28T10:00:01.4344597Z   duration_ms: 0.315361
+2026-10-28T10:00:01.4345415Z   type: 'test'
+2026-10-28T10:00:01.4346051Z   ...
+2026-10-28T10:00:01.4347236Z # Subtest: the answer's rows: the SMS service's metadata, with the line's person
+2026-10-28T10:00:01.4349012Z ok 32 - the answer's rows: the SMS service's metadata, with the line's person
+2026-10-28T10:00:01.4350148Z   ---
+2026-10-28T10:00:01.4350773Z   duration_ms: 1.000351
+2026-10-28T10:00:01.4351521Z   type: 'test'
+2026-10-28T10:00:01.4352366Z   ...
+2026-10-28T10:00:01.4354064Z # Subtest: a failed fax's row says what the carrier said went wrong - as plain text, and no more than 200 characters of it
+2026-10-28T10:00:01.4356725Z ok 33 - a failed fax's row says what the carrier said went wrong - as plain text, and no more than 200 characters of it
+2026-10-28T10:00:01.4358241Z   ---
+2026-10-28T10:00:01.4358903Z   duration_ms: 0.709625
+2026-10-28T10:00:01.4359609Z   type: 'test'
+2026-10-28T10:00:01.4360197Z   ...
+2026-10-28T10:00:01.4362191Z # Subtest: NEGATIVE CONTROL: nothing of the document can pass through the rows, whatever the SMS service sends
+2026-10-28T10:00:01.4364670Z ok 34 - NEGATIVE CONTROL: nothing of the document can pass through the rows, whatever the SMS service sends
+2026-10-28T10:00:01.4366113Z   ---
+2026-10-28T10:00:01.4366701Z   duration_ms: 0.326681
+2026-10-28T10:00:01.4367409Z   type: 'test'
+2026-10-28T10:00:01.4367996Z   ...
+2026-10-28T10:00:01.4369356Z # Subtest: an answer from the SMS service that cannot be read is nothing, not an empty history
+2026-10-28T10:00:01.4371413Z ok 35 - an answer from the SMS service that cannot be read is nothing, not an empty history
+2026-10-28T10:00:01.4372960Z   ---
+2026-10-28T10:00:01.4373550Z   duration_ms: 0.438762
+2026-10-28T10:00:01.4374359Z   type: 'test'
+2026-10-28T10:00:01.4374906Z   ...
+2026-10-28T10:00:01.4375761Z # Subtest: a plan-renewal session may sign out - itself
+2026-10-28T10:00:01.4376941Z ok 36 - a plan-renewal session may sign out - itself
+2026-10-28T10:00:01.4377784Z   ---
+2026-10-28T10:00:01.4378340Z   duration_ms: 0.324936
+2026-10-28T10:00:01.4378990Z   type: 'test'
+2026-10-28T10:00:01.4379534Z   ...
+2026-10-28T10:00:01.4380951Z # Subtest: NEGATIVE CONTROL: a plan-renewal session cannot sign anybody else out, and gains nothing else
+2026-10-28T10:00:01.4383308Z ok 37 - NEGATIVE CONTROL: a plan-renewal session cannot sign anybody else out, and gains nothing else
+2026-10-28T10:00:01.4384607Z   ---
+2026-10-28T10:00:01.4385153Z   duration_ms: 0.284365
+2026-10-28T10:00:01.4385812Z   type: 'test'
+2026-10-28T10:00:01.4386360Z   ...
+2026-10-28T10:00:01.4387543Z # Subtest: a fax send: the carrier's credentials leave the body and travel in the header
+2026-10-28T10:00:01.4389343Z ok 38 - a fax send: the carrier's credentials leave the body and travel in the header
+2026-10-28T10:00:01.4390463Z   ---
+2026-10-28T10:00:01.4391009Z   duration_ms: 0.444689
+2026-10-28T10:00:01.4391986Z   type: 'test'
+2026-10-28T10:00:01.4392551Z   ...
+2026-10-28T10:00:01.4393798Z # Subtest: every other call, and a send with no usable credentials, is sent exactly as before
+2026-10-28T10:00:01.4395703Z ok 39 - every other call, and a send with no usable credentials, is sent exactly as before
+2026-10-28T10:00:01.4396860Z   ---
+2026-10-28T10:00:01.4397409Z   duration_ms: 0.346023
+2026-10-28T10:00:01.4398070Z   type: 'test'
+2026-10-28T10:00:01.4398622Z   ...
+2026-10-28T10:00:01.4399933Z # Subtest: a carrier event is kept before it is matched only when the signature is enforced
+2026-10-28T10:00:01.4401893Z ok 40 - a carrier event is kept before it is matched only when the signature is enforced
+2026-10-28T10:00:01.4403314Z   ---
+2026-10-28T10:00:01.4403865Z   duration_ms: 0.204937
+2026-10-28T10:00:01.4404524Z   type: 'test'
+2026-10-28T10:00:01.4405074Z   ...
+2026-10-28T10:00:01.4406476Z # Subtest: the carrier is answered { success: true } and nothing else, whatever the handler tries to send
+2026-10-28T10:00:01.4408611Z ok 41 - the carrier is answered { success: true } and nothing else, whatever the handler tries to send
+2026-10-28T10:00:01.4409891Z   ---
+2026-10-28T10:00:01.4410444Z   duration_ms: 1.045095
+2026-10-28T10:00:01.4411106Z   type: 'test'
+2026-10-28T10:00:01.4411782Z   ...
+2026-10-28T10:00:01.4413808Z # Subtest: NEGATIVE CONTROL: an event we will never be able to use is answered exactly like one that was taken - the answer does not say which numbers are ours
+2026-10-28T10:00:01.4416948Z ok 42 - NEGATIVE CONTROL: an event we will never be able to use is answered exactly like one that was taken - the answer does not say which numbers are ours
+2026-10-28T10:00:01.4419108Z   ---
+2026-10-28T10:00:01.4420010Z   duration_ms: 1.088255
+2026-10-28T10:00:01.4420689Z   type: 'test'
+2026-10-28T10:00:01.4421210Z   ...
+2026-10-28T10:00:01.4422977Z # Subtest: NEGATIVE CONTROL: an event that could not be settled is answered 503 and nothing more, so that the carrier sends it again
+2026-10-28T10:00:01.4425503Z ok 43 - NEGATIVE CONTROL: an event that could not be settled is answered 503 and nothing more, so that the carrier sends it again
+2026-10-28T10:00:01.4427277Z   ---
+2026-10-28T10:00:01.4427794Z   duration_ms: 1.53587
+2026-10-28T10:00:01.4428382Z   type: 'test'
+2026-10-28T10:00:01.4428896Z   ...
+2026-10-28T10:00:01.4430256Z # Subtest: the line about an event that was not settled says the route and the reason, and nothing of the event
+2026-10-28T10:00:01.4432494Z ok 44 - the line about an event that was not settled says the route and the reason, and nothing of the event
+2026-10-28T10:00:01.4433743Z   ---
+2026-10-28T10:00:01.4434256Z   duration_ms: 0.297377
+2026-10-28T10:00:01.4434917Z   type: 'test'
+2026-10-28T10:00:01.4435447Z   ...
+2026-10-28T10:00:01.4436751Z # Subtest: the access log: every line goes through the request log's redaction before it reaches the file
+2026-10-28T10:00:01.4438764Z ok 45 - the access log: every line goes through the request log's redaction before it reaches the file
+2026-10-28T10:00:01.4439975Z   ---
+2026-10-28T10:00:01.4440489Z   duration_ms: 3.054278
+2026-10-28T10:00:01.4441086Z   type: 'test'
+2026-10-28T10:00:01.4441719Z   ...
+2026-10-28T10:00:01.4442790Z # Subtest: the error logs: the finished line is redacted, and only the line
+2026-10-28T10:00:01.4444238Z ok 46 - the error logs: the finished line is redacted, and only the line
+2026-10-28T10:00:01.4445197Z   ---
+2026-10-28T10:00:01.4445714Z   duration_ms: 0.441412
+2026-10-28T10:00:01.4446310Z   type: 'test'
+2026-10-28T10:00:01.4446829Z   ...
+2026-10-28T10:00:01.4448172Z # Subtest: a stock number is put back on sale only when this very order took it, and no number row holds it
+2026-10-28T10:00:01.4450182Z ok 47 - a stock number is put back on sale only when this very order took it, and no number row holds it
+2026-10-28T10:00:01.4451401Z   ---
+2026-10-28T10:00:01.4452041Z   duration_ms: 0.227841
+2026-10-28T10:00:01.4452645Z   type: 'test'
+2026-10-28T10:00:01.4453172Z   ...
+2026-10-28T10:00:01.4454554Z # Subtest: a number whose row only READ sold - the company had it before the order began - is never put back
+2026-10-28T10:00:01.4457007Z ok 48 - a number whose row only READ sold - the company had it before the order began - is never put back
+2026-10-28T10:00:01.4458199Z   ---
+2026-10-28T10:00:01.4458693Z   duration_ms: 0.193952
+2026-10-28T10:00:01.4459265Z   type: 'test'
+2026-10-28T10:00:01.4459754Z   ...
+2026-10-28T10:00:01.4461403Z # Subtest: a number that a number row holds - on an account, or released - is never put back, and neither is one that could not be looked up
+2026-10-28T10:00:01.4464047Z ok 49 - a number that a number row holds - on an account, or released - is never put back, and neither is one that could not be looked up
+2026-10-28T10:00:01.4465718Z   ---
+2026-10-28T10:00:01.4466211Z   duration_ms: 0.207846
+2026-10-28T10:00:01.4466768Z   type: 'test'
+2026-10-28T10:00:01.4467250Z   ...
+2026-10-28T10:00:01.4468052Z # Subtest: the line that says a stock row was left where it is
+2026-10-28T10:00:01.4469195Z ok 50 - the line that says a stock row was left where it is
+2026-10-28T10:00:01.4469999Z   ---
+2026-10-28T10:00:01.4470483Z   duration_ms: 0.211231
+2026-10-28T10:00:01.4471061Z   type: 'test'
+2026-10-28T10:00:01.4471548Z   ...
+2026-10-28T10:00:01.4473001Z # Subtest: a number row is written for a number that was never in the stock, or whose stock row is sold to that company
+2026-10-28T10:00:01.4475095Z ok 51 - a number row is written for a number that was never in the stock, or whose stock row is sold to that company
+2026-10-28T10:00:01.4476360Z   ---
+2026-10-28T10:00:01.4476839Z   duration_ms: 0.429394
+2026-10-28T10:00:01.4477401Z   type: 'test'
+2026-10-28T10:00:01.4477895Z   ...
+2026-10-28T10:00:01.4479165Z # Subtest: a number row is NOT written for a number the stock says is somebody else's, nobody's, or still on sale
+2026-10-28T10:00:01.4481183Z ok 52 - a number row is NOT written for a number the stock says is somebody else's, nobody's, or still on sale
+2026-10-28T10:00:01.4482466Z   ---
+2026-10-28T10:00:01.4482950Z   duration_ms: 0.290037
+2026-10-28T10:00:01.4483521Z   type: 'test'
+2026-10-28T10:00:01.4484010Z   ...
+2026-10-28T10:00:01.4485684Z # Subtest: a deadlock or a lock-wait timeout inside a transaction stops the number row from being written; nothing else does
+2026-10-28T10:00:01.4488094Z ok 53 - a deadlock or a lock-wait timeout inside a transaction stops the number row from being written; nothing else does
+2026-10-28T10:00:01.4489314Z   ---
+2026-10-28T10:00:01.4489778Z   duration_ms: 0.335251
+2026-10-28T10:00:01.4490314Z   type: 'test'
+2026-10-28T10:00:01.4490775Z   ...
+2026-10-28T10:00:01.4519464Z 1..53
+2026-10-28T10:00:01.4520001Z # tests 53
+2026-10-28T10:00:01.4520460Z # suites 0
+2026-10-28T10:00:01.4520919Z # pass 53
+2026-10-28T10:00:01.4521968Z # fail 0
+2026-10-28T10:00:01.4522718Z # cancelled 0
+2026-10-28T10:00:01.4523416Z # skipped 0
+2026-10-28T10:00:01.4524115Z # todo 0
+2026-10-28T10:00:01.4524932Z # duration_ms 184.458748
+2026-10-28T10:00:01.5388349Z TAP version 13
+2026-10-28T10:00:01.6192481Z # Subtest: signing out ends the caller's own sessions: a body that names the caller, or nobody, is the caller
+2026-10-28T10:00:01.6203054Z ok 1 - signing out ends the caller's own sessions: a body that names the caller, or nobody, is the caller
+2026-10-28T10:00:01.6204374Z   ---
+2026-10-28T10:00:01.6204926Z   duration_ms: 3.003618
+2026-10-28T10:00:01.6205569Z   type: 'test'
+2026-10-28T10:00:01.6206095Z   ...
+2026-10-28T10:00:01.6207507Z # Subtest: a body that names somebody else is refused, whatever it is - and never becomes the person to sign out
+2026-10-28T10:00:01.6209676Z ok 2 - a body that names somebody else is refused, whatever it is - and never becomes the person to sign out
+2026-10-28T10:00:01.6211236Z   ---
+2026-10-28T10:00:01.6211937Z   duration_ms: 0.545792
+2026-10-28T10:00:01.6212547Z   type: 'test'
+2026-10-28T10:00:01.6213069Z   ...
+2026-10-28T10:00:01.6213771Z # Subtest: nobody signed in signs nobody out
+2026-10-28T10:00:01.6214717Z ok 3 - nobody signed in signs nobody out
+2026-10-28T10:00:01.6215462Z   ---
+2026-10-28T10:00:01.6215981Z   duration_ms: 0.288206
+2026-10-28T10:00:01.6216580Z   type: 'test'
+2026-10-28T10:00:01.6217125Z   ...
+2026-10-28T10:00:01.6217977Z # Subtest: a callback that names no order can act on nothing
+2026-10-28T10:00:01.6219254Z ok 4 - a callback that names no order can act on nothing
+2026-10-28T10:00:01.6220084Z   ---
+2026-10-28T10:00:01.6220600Z   duration_ms: 0.393629
+2026-10-28T10:00:01.6221788Z   type: 'test'
+2026-10-28T10:00:01.6222367Z   ...
+2026-10-28T10:00:01.6224545Z # Subtest: a callback that names an order: its id, whether it is only a status, and the number it carries
+2026-10-28T10:00:01.6226585Z ok 5 - a callback that names an order: its id, whether it is only a status, and the number it carries
+2026-10-28T10:00:01.6228280Z   ---
+2026-10-28T10:00:01.6228809Z   duration_ms: 0.342351
+2026-10-28T10:00:01.6229410Z   type: 'test'
+2026-10-28T10:00:01.6229929Z   ...
+2026-10-28T10:00:01.6230781Z # Subtest: only a row that holds NO number is waiting for one
+2026-10-28T10:00:01.6243447Z ok 6 - only a row that holds NO number is waiting for one
+2026-10-28T10:00:01.6244374Z   ---
+2026-10-28T10:00:01.6244941Z   duration_ms: 0.415876
+2026-10-28T10:00:01.6245556Z   type: 'test'
+2026-10-28T10:00:01.6246084Z   ...
+2026-10-28T10:00:01.6247535Z # Subtest: the line that says a callback was ignored names the order and never the body
+2026-10-28T10:00:01.6249610Z ok 7 - the line that says a callback was ignored names the order and never the body
+2026-10-28T10:00:01.6250892Z   ---
+2026-10-28T10:00:01.6251523Z   duration_ms: 0.570826
+2026-10-28T10:00:01.6252422Z   type: 'test'
+2026-10-28T10:00:01.6253055Z   ...
+2026-10-28T10:00:01.6255742Z # Subtest: the company a request names: text, or none; anything else is a company nobody has
+2026-10-28T10:00:01.6258104Z ok 8 - the company a request names: text, or none; anything else is a company nobody has
+2026-10-28T10:00:01.6259680Z   ---
+2026-10-28T10:00:01.6260321Z   duration_ms: 0.341369
+2026-10-28T10:00:01.6261057Z   type: 'test'
+2026-10-28T10:00:01.6261857Z   ...
+2026-10-28T10:00:01.6262803Z # Subtest: a caller acts for their own company only
+2026-10-28T10:00:01.6264198Z ok 9 - a caller acts for their own company only
+2026-10-28T10:00:01.6266081Z   ---
+2026-10-28T10:00:01.6266723Z   duration_ms: 0.778251
+2026-10-28T10:00:01.6267512Z   type: 'test'
+2026-10-28T10:00:01.6268167Z   ...
+2026-10-28T10:00:01.6269521Z # Subtest: a seat with an included number left may have it; `used` is the count before
+2026-10-28T10:00:01.6271565Z ok 10 - a seat with an included number left may have it; `used` is the count before
+2026-10-28T10:00:01.6273051Z   ---
+2026-10-28T10:00:01.6273683Z   duration_ms: 0.746307
+2026-10-28T10:00:01.6274420Z   type: 'test'
+2026-10-28T10:00:01.6275082Z   ...
+2026-10-28T10:00:01.6276426Z # Subtest: a seat with none left, or with counts that are not counts, has none
+2026-10-28T10:00:01.6278483Z ok 11 - a seat with none left, or with counts that are not counts, has none
+2026-10-28T10:00:01.6279676Z   ---
+2026-10-28T10:00:01.6280307Z   duration_ms: 0.496005
+2026-10-28T10:00:01.6281055Z   type: 'test'
+2026-10-28T10:00:01.6281901Z   ...
+2026-10-28T10:00:01.6283564Z # Subtest: with a session the company is the session's; a body that names another is refused, not swapped
+2026-10-28T10:00:01.6286072Z ok 12 - with a session the company is the session's; a body that names another is refused, not swapped
+2026-10-28T10:00:01.6287783Z   ---
+2026-10-28T10:00:01.6288432Z   duration_ms: 0.359212
+2026-10-28T10:00:01.6289194Z   type: 'test'
+2026-10-28T10:00:01.6289829Z   ...
+2026-10-28T10:00:01.6291125Z # Subtest: the internal route has no session: the body decides, as it always has
+2026-10-28T10:00:01.6293187Z ok 13 - the internal route has no session: the body decides, as it always has
+2026-10-28T10:00:01.6294518Z   ---
+2026-10-28T10:00:01.6295149Z   duration_ms: 0.163203
+2026-10-28T10:00:01.6295900Z   type: 'test'
+2026-10-28T10:00:01.6296532Z   ...
+2026-10-28T10:00:01.6297993Z # Subtest: a number type is letters, digits, _ and - ; the three the price table holds pass
+2026-10-28T10:00:01.6302491Z ok 14 - a number type is letters, digits, _ and - ; the three the price table holds pass
+2026-10-28T10:00:01.6305227Z   ---
+2026-10-28T10:00:01.6306378Z   duration_ms: 0.343003
+2026-10-28T10:00:01.6307730Z   type: 'test'
+2026-10-28T10:00:01.6308851Z   ...
+2026-10-28T10:00:01.6311832Z # Subtest: anything else is not a type - a quote, a UNION, a space, nothing, too long, not text
+2026-10-28T10:00:01.6315032Z ok 15 - anything else is not a type - a quote, a UNION, a space, nothing, too long, not text
+2026-10-28T10:00:01.6316321Z   ---
+2026-10-28T10:00:01.6316953Z   duration_ms: 1.407735
+2026-10-28T10:00:01.6317639Z   type: 'test'
+2026-10-28T10:00:01.6318233Z   ...
+2026-10-28T10:00:01.6319698Z # Subtest: a filter pair naming the company - or any column companies are kept apart by - is dropped
+2026-10-28T10:00:01.6323221Z ok 16 - a filter pair naming the company - or any column companies are kept apart by - is dropped
+2026-10-28T10:00:01.6324582Z   ---
+2026-10-28T10:00:01.6325206Z   duration_ms: 0.430681
+2026-10-28T10:00:01.6325958Z   type: 'test'
+2026-10-28T10:00:01.6326549Z   ...
+2026-10-28T10:00:01.6328115Z # Subtest: a pair naming a path into another table, or anything that is not a plain column name, is dropped
+2026-10-28T10:00:01.6330505Z ok 17 - a pair naming a path into another table, or anything that is not a plain column name, is dropped
+2026-10-28T10:00:01.6332009Z   ---
+2026-10-28T10:00:01.6332601Z   duration_ms: 0.265939
+2026-10-28T10:00:01.6333281Z   type: 'test'
+2026-10-28T10:00:01.6333873Z   ...
+2026-10-28T10:00:01.6334736Z # Subtest: a pair naming a secret column is dropped
+2026-10-28T10:00:01.6335929Z ok 18 - a pair naming a secret column is dropped
+2026-10-28T10:00:01.6336798Z   ---
+2026-10-28T10:00:01.6337433Z   duration_ms: 0.930723
+2026-10-28T10:00:01.6338116Z   type: 'test'
+2026-10-28T10:00:01.6338721Z   ...
+2026-10-28T10:00:01.6339960Z # Subtest: a value is text, a number, or a list of those; anything else drops the pair
+2026-10-28T10:00:01.6341896Z ok 19 - a value is text, a number, or a list of those; anything else drops the pair
+2026-10-28T10:00:01.6343086Z   ---
+2026-10-28T10:00:01.6343997Z   duration_ms: 0.25789
+2026-10-28T10:00:01.6344674Z   type: 'test'
+2026-10-28T10:00:01.6345265Z   ...
+2026-10-28T10:00:01.6346498Z # Subtest: with a list of columns, only those; what is kept is the very pair, in order
+2026-10-28T10:00:01.6348351Z ok 20 - with a list of columns, only those; what is kept is the very pair, in order
+2026-10-28T10:00:01.6349523Z   ---
+2026-10-28T10:00:01.6350125Z   duration_ms: 0.204403
+2026-10-28T10:00:01.6350808Z   type: 'test'
+2026-10-28T10:00:01.6351389Z   ...
+2026-10-28T10:00:01.6352342Z # Subtest: what is not a list of pairs is no filter
+2026-10-28T10:00:01.6353539Z ok 21 - what is not a list of pairs is no filter
+2026-10-28T10:00:01.6354408Z   ---
+2026-10-28T10:00:01.6355004Z   duration_ms: 0.202093
+2026-10-28T10:00:01.6355694Z   type: 'test'
+2026-10-28T10:00:01.6356282Z   ...
+2026-10-28T10:00:01.6357884Z # Subtest: the included number, with its way out: report mode orders it and counts nothing; anything else refuses
+2026-10-28T10:00:01.6360361Z ok 22 - the included number, with its way out: report mode orders it and counts nothing; anything else refuses
+2026-10-28T10:00:01.6361937Z   ---
+2026-10-28T10:00:01.6362543Z   duration_ms: 0.393878
+2026-10-28T10:00:01.6363219Z   type: 'test'
+2026-10-28T10:00:01.6363804Z   ...
+2026-10-28T10:00:01.6365292Z # Subtest: what the person is told when nothing could be assigned: the reason, when it is the one reason
+2026-10-28T10:00:01.6389753Z ok 23 - what the person is told when nothing could be assigned: the reason, when it is the one reason
+2026-10-28T10:00:01.6391202Z   ---
+2026-10-28T10:00:01.6391930Z   duration_ms: 0.235045
+2026-10-28T10:00:01.6392765Z   type: 'test'
+2026-10-28T10:00:01.6393361Z   ...
+2026-10-28T10:00:01.6394941Z # Subtest: Z3: a row of the billing list carries what the billing screens read - and none of what they do not
+2026-10-28T10:00:01.6397299Z ok 24 - Z3: a row of the billing list carries what the billing screens read - and none of what they do not
+2026-10-28T10:00:01.6398708Z   ---
+2026-10-28T10:00:01.6399319Z   duration_ms: 0.198383
+2026-10-28T10:00:01.6400007Z   type: 'test'
+2026-10-28T10:00:01.6400596Z   ...
+2026-10-28T10:00:01.6402163Z # Subtest: Z4: a callback names a verification by plain text or a number - anything else names none
+2026-10-28T10:00:01.6404368Z ok 25 - Z4: a callback names a verification by plain text or a number - anything else names none
+2026-10-28T10:00:01.6405694Z   ---
+2026-10-28T10:00:01.6406286Z   duration_ms: 0.529377
+2026-10-28T10:00:01.6406971Z   type: 'test'
+2026-10-28T10:00:01.6407636Z   ...
+2026-10-28T10:00:01.6409339Z # Subtest: the id on an ignored callback's line cannot begin a second line: its control characters are taken out
+2026-10-28T10:00:01.6412293Z ok 26 - the id on an ignored callback's line cannot begin a second line: its control characters are taken out
+2026-10-28T10:00:01.6413729Z   ---
+2026-10-28T10:00:01.6414322Z   duration_ms: 0.415021
+2026-10-28T10:00:01.6415130Z   type: 'test'
+2026-10-28T10:00:01.6415768Z   ...
+2026-10-28T10:00:01.6417900Z # Subtest: R3: the status of an ignored callback is written as plain text - no control characters, 40 characters at most, and nothing else of the body
+2026-10-28T10:00:01.6421325Z ok 27 - R3: the status of an ignored callback is written as plain text - no control characters, 40 characters at most, and nothing else of the body
+2026-10-28T10:00:01.6424056Z   ---
+2026-10-28T10:00:01.6424694Z   duration_ms: 0.387756
+2026-10-28T10:00:01.6425384Z   type: 'test'
+2026-10-28T10:00:01.6425999Z   ...
+2026-10-28T10:00:01.6427616Z # Subtest: R1: an id is plain text or a finite number - not a list, an object, an operator, nothing
+2026-10-28T10:00:01.6429911Z ok 28 - R1: an id is plain text or a finite number - not a list, an object, an operator, nothing
+2026-10-28T10:00:01.6431291Z   ---
+2026-10-28T10:00:01.6432108Z   duration_ms: 0.234661
+2026-10-28T10:00:01.6432843Z   type: 'test'
+2026-10-28T10:00:01.6433499Z   ...
+2026-10-28T10:00:01.6435614Z # Subtest: R1: a lookup is of plain ids - a list finds any one of its members, an operator whatever it matches, and nothing at all finds any row
+2026-10-28T10:00:01.6439524Z ok 29 - R1: a lookup is of plain ids - a list finds any one of its members, an operator whatever it matches, and nothing at all finds any row
+2026-10-28T10:00:01.6442015Z   ---
+2026-10-28T10:00:01.6442928Z   duration_ms: 0.575007
+2026-10-28T10:00:01.6443697Z   type: 'test'
+2026-10-28T10:00:01.6444333Z   ...
+2026-10-28T10:00:01.6445014Z # Subtest: the sentences
+2026-10-28T10:00:01.6445807Z ok 30 - the sentences
+2026-10-28T10:00:01.6446507Z   ---
+2026-10-28T10:00:01.6447140Z   duration_ms: 0.154446
+2026-10-28T10:00:01.6447907Z   type: 'test'
+2026-10-28T10:00:01.6448538Z   ...
+2026-10-28T10:00:01.6524359Z 1..30
+2026-10-28T10:00:01.6525059Z # tests 30
+2026-10-28T10:00:01.6525687Z # suites 0
+2026-10-28T10:00:01.6526309Z # pass 30
+2026-10-28T10:00:01.6526942Z # fail 0
+2026-10-28T10:00:01.6527568Z # cancelled 0
+2026-10-28T10:00:01.6528239Z # skipped 0
+2026-10-28T10:00:01.6528861Z # todo 0
+2026-10-28T10:00:01.6529557Z # duration_ms 133.875949
+2026-10-28T10:00:01.7384177Z TAP version 13
+2026-10-28T10:00:01.8161095Z # Subtest: the status column: an enum's own list, or any text
+2026-10-28T10:00:01.8172674Z ok 1 - the status column: an enum's own list, or any text
+2026-10-28T10:00:01.8173804Z   ---
+2026-10-28T10:00:01.8174470Z   duration_ms: 2.852771
+2026-10-28T10:00:01.8175228Z   type: 'test'
+2026-10-28T10:00:01.8175891Z   ...
+2026-10-28T10:00:01.8177775Z # Subtest: a status column that cannot hold the words is refused, and so is one this does not know
+2026-10-28T10:00:01.8180483Z ok 2 - a status column that cannot hold the words is refused, and so is one this does not know
+2026-10-28T10:00:01.8182186Z   ---
+2026-10-28T10:00:01.8182837Z   duration_ms: 0.478882
+2026-10-28T10:00:01.8183588Z   type: 'test'
+2026-10-28T10:00:01.8184254Z   ...
+2026-10-28T10:00:01.8186324Z # Subtest: a free row for a number that was released - its number row kept, in either stored form, or only in the archive - is released
+2026-10-28T10:00:01.8189501Z ok 3 - a free row for a number that was released - its number row kept, in either stored form, or only in the archive - is released
+2026-10-28T10:00:01.8191316Z   ---
+2026-10-28T10:00:01.8192224Z   duration_ms: 1.181429
+2026-10-28T10:00:01.8192990Z   type: 'test'
+2026-10-28T10:00:01.8193629Z   ...
+2026-10-28T10:00:01.8195816Z # Subtest: a free row for a number that is on an account NOW is sold, to the company that has it - and never left on sale if that company cannot be told
+2026-10-28T10:00:01.8199376Z ok 4 - a free row for a number that is on an account NOW is sold, to the company that has it - and never left on sale if that company cannot be told
+2026-10-28T10:00:01.8202232Z   ---
+2026-10-28T10:00:01.8202961Z   duration_ms: 0.492946
+2026-10-28T10:00:01.8203704Z   type: 'test'
+2026-10-28T10:00:01.8204344Z   ...
+2026-10-28T10:00:01.8206847Z # Subtest: NEGATIVE CONTROL: a free row for a number no company has had stays on sale; held, released, failed and ordering rows are not this script's
+2026-10-28T10:00:01.8210378Z ok 5 - NEGATIVE CONTROL: a free row for a number no company has had stays on sale; held, released, failed and ordering rows are not this script's
+2026-10-28T10:00:01.8212446Z   ---
+2026-10-28T10:00:01.8213084Z   duration_ms: 0.573765
+2026-10-28T10:00:01.8213817Z   type: 'test'
+2026-10-28T10:00:01.8214451Z   ...
+2026-10-28T10:00:01.8216526Z # Subtest: a sold row whose number has no number row at all is reported - with whether the archive knows it - and is never in what is changed
+2026-10-28T10:00:01.8219856Z ok 6 - a sold row whose number has no number row at all is reported - with whether the archive knows it - and is never in what is changed
+2026-10-28T10:00:01.8221792Z   ---
+2026-10-28T10:00:01.8222432Z   duration_ms: 0.456175
+2026-10-28T10:00:01.8223169Z   type: 'test'
+2026-10-28T10:00:01.8223855Z   ...
+2026-10-28T10:00:01.8225695Z # Subtest: the statements: one a row, by the row's id, only while it still says free - and each must change exactly one row
+2026-10-28T10:00:01.8228568Z ok 7 - the statements: one a row, by the row's id, only while it still says free - and each must change exactly one row
+2026-10-28T10:00:01.8230545Z   ---
+2026-10-28T10:00:01.8231181Z   duration_ms: 0.717994
+2026-10-28T10:00:01.8231997Z   type: 'test'
+2026-10-28T10:00:01.8232632Z   ...
+2026-10-28T10:00:01.8234665Z # Subtest: how it is put back: every column it changed, as it was - for the row, and only while the row still says what this left it saying
+2026-10-28T10:00:01.8238035Z ok 8 - how it is put back: every column it changed, as it was - for the row, and only while the row still says what this left it saying
+2026-10-28T10:00:01.8240386Z   ---
+2026-10-28T10:00:01.8241448Z   duration_ms: 0.467201
+2026-10-28T10:00:01.8242429Z   type: 'test'
+2026-10-28T10:00:01.8243074Z   ...
+2026-10-28T10:00:01.8243962Z # Subtest: a note is cut to fit its column
+2026-10-28T10:00:01.8245093Z ok 9 - a note is cut to fit its column
+2026-10-28T10:00:01.8245946Z   ---
+2026-10-28T10:00:01.8246583Z   duration_ms: 0.711635
+2026-10-28T10:00:01.8247316Z   type: 'test'
+2026-10-28T10:00:01.8247973Z   ...
+2026-10-28T10:00:01.8249568Z # Subtest: two plans are the same plan when they change the same rows to the same states
+2026-10-28T10:00:01.8251831Z ok 10 - two plans are the same plan when they change the same rows to the same states
+2026-10-28T10:00:01.8253136Z   ---
+2026-10-28T10:00:01.8253768Z   duration_ms: 1.047784
+2026-10-28T10:00:01.8254509Z   type: 'test'
+2026-10-28T10:00:01.8255145Z   ...
+2026-10-28T10:00:01.8345095Z 1..10
+2026-10-28T10:00:01.8345950Z # tests 10
+2026-10-28T10:00:01.8346682Z # suites 0
+2026-10-28T10:00:01.8347312Z # pass 10
+2026-10-28T10:00:01.8347972Z # fail 0
+2026-10-28T10:00:01.8348611Z # cancelled 0
+2026-10-28T10:00:01.8349276Z # skipped 0
+2026-10-28T10:00:01.8349963Z # todo 0
+2026-10-28T10:00:01.8351478Z # duration_ms 116.096015
+2026-10-28T10:00:01.9109711Z TAP version 13
+2026-10-28T10:00:01.9714863Z # Subtest: the three plan ids that are not GUIDs are plan ids, and so is a GUID
+2026-10-28T10:00:01.9727207Z ok 1 - the three plan ids that are not GUIDs are plan ids, and so is a GUID
+2026-10-28T10:00:01.9728585Z   ---
+2026-10-28T10:00:01.9729275Z   duration_ms: 1.621538
+2026-10-28T10:00:01.9730033Z   type: 'test'
+2026-10-28T10:00:01.9730676Z   ...
+2026-10-28T10:00:01.9735476Z # Subtest: NEGATIVE CONTROL: nothing else is - a list, an object, a number, nothing, 65 characters, a quote, a space inside it
+2026-10-28T10:00:01.9739450Z ok 2 - NEGATIVE CONTROL: nothing else is - a list, an object, a number, nothing, 65 characters, a quote, a space inside it
+2026-10-28T10:00:01.9741503Z   ---
+2026-10-28T10:00:01.9742362Z   duration_ms: 0.368278
+2026-10-28T10:00:01.9744230Z   type: 'test'
+2026-10-28T10:00:01.9744885Z   ...
+2026-10-28T10:00:01.9746614Z # Subtest: the rule is said once: 64 characters, and one sentence for text that is not a plan id
+2026-10-28T10:00:01.9748902Z ok 3 - the rule is said once: 64 characters, and one sentence for text that is not a plan id
+2026-10-28T10:00:01.9750274Z   ---
+2026-10-28T10:00:01.9750942Z   duration_ms: 0.233279
+2026-10-28T10:00:01.9751939Z   type: 'test'
+2026-10-28T10:00:01.9753168Z   ...
+2026-10-28T10:00:01.9755846Z # Subtest: the rule, in the validators' own library: what passes is handed on trimmed; what does not is refused naming the field
+2026-10-28T10:00:01.9759365Z ok 4 - the rule, in the validators' own library: what passes is handed on trimmed; what does not is refused naming the field # SKIP PLAN_ID_JOI is not set
+2026-10-28T10:00:01.9762232Z   ---
+2026-10-28T10:00:01.9762900Z   duration_ms: 0.159591
+2026-10-28T10:00:01.9763649Z   type: 'test'
+2026-10-28T10:00:01.9764291Z   ...
+2026-10-28T10:00:01.9856434Z 1..4
+2026-10-28T10:00:01.9857710Z # tests 4
+2026-10-28T10:00:01.9858515Z # suites 0
+2026-10-28T10:00:01.9859413Z # pass 3
+2026-10-28T10:00:01.9860174Z # fail 0
+2026-10-28T10:00:01.9860797Z # cancelled 0
+2026-10-28T10:00:01.9861471Z # skipped 1
+2026-10-28T10:00:01.9862279Z # todo 0
+2026-10-28T10:00:01.9862965Z # duration_ms 94.477293
+2026-10-28T10:00:02.0693704Z TAP version 13
+2026-10-28T10:00:02.1563714Z # Subtest: NEGATIVE CONTROL W1: type IMMEDIATE is refused whatever else the body says - a plan is changed by paying for it
+2026-10-28T10:00:02.1570855Z ok 1 - NEGATIVE CONTROL W1: type IMMEDIATE is refused whatever else the body says - a plan is changed by paying for it
+2026-10-28T10:00:02.1572782Z   ---
+2026-10-28T10:00:02.1573450Z   duration_ms: 4.611691
+2026-10-28T10:00:02.1574202Z   type: 'test'
+2026-10-28T10:00:02.1574946Z   ...
+2026-10-28T10:00:02.1579447Z # Subtest: W1: a request for the next billing date is what the portal sends - an upgrade or a downgrade to a plan and a cycle, or a cancellation
+2026-10-28T10:00:02.1583151Z ok 2 - W1: a request for the next billing date is what the portal sends - an upgrade or a downgrade to a plan and a cycle, or a cancellation
+2026-10-28T10:00:02.1585727Z   ---
+2026-10-28T10:00:02.1586393Z   duration_ms: 0.499579
+2026-10-28T10:00:02.1587139Z   type: 'test'
+2026-10-28T10:00:02.1587796Z   ...
+2026-10-28T10:00:02.1589841Z # Subtest: NEGATIVE CONTROL W1: a request the renewal could not act on is refused - no action, an unknown one, no plan, no cycle
+2026-10-28T10:00:02.1592984Z ok 3 - NEGATIVE CONTROL W1: a request the renewal could not act on is refused - no action, an unknown one, no plan, no cycle
+2026-10-28T10:00:02.1594679Z   ---
+2026-10-28T10:00:02.1595324Z   duration_ms: 0.686705
+2026-10-28T10:00:02.1596113Z   type: 'test'
+2026-10-28T10:00:02.1596804Z   ...
+2026-10-28T10:00:02.1598740Z # Subtest: W1: a company may ask for a plan that is for sale, or a change of cycle on its own, for a cycle that plan prices
+2026-10-28T10:00:02.1601790Z ok 4 - W1: a company may ask for a plan that is for sale, or a change of cycle on its own, for a cycle that plan prices
+2026-10-28T10:00:02.1603423Z   ---
+2026-10-28T10:00:02.1604074Z   duration_ms: 0.594497
+2026-10-28T10:00:02.1604849Z   type: 'test'
+2026-10-28T10:00:02.1605493Z   ...
+2026-10-28T10:00:02.1607867Z # Subtest: NEGATIVE CONTROL W1: a plan that is not sold - hidden, switched off, deleted, not there - cannot be asked for, and nor can a cycle it has no price for
+2026-10-28T10:00:02.1612102Z ok 5 - NEGATIVE CONTROL W1: a plan that is not sold - hidden, switched off, deleted, not there - cannot be asked for, and nor can a cycle it has no price for
+2026-10-28T10:00:02.1614164Z   ---
+2026-10-28T10:00:02.1614915Z   duration_ms: 1.370525
+2026-10-28T10:00:02.1615667Z   type: 'test'
+2026-10-28T10:00:02.1616308Z   ...
+2026-10-28T10:00:02.1618444Z # Subtest: W2: the renewal charges the price a company bought at while it is on that plan and cycle - and the plan's price today once it is not
+2026-10-28T10:00:02.1621987Z ok 6 - W2: the renewal charges the price a company bought at while it is on that plan and cycle - and the plan's price today once it is not
+2026-10-28T10:00:02.1624425Z   ---
+2026-10-28T10:00:02.1625077Z   duration_ms: 0.676094
+2026-10-28T10:00:02.1625825Z   type: 'test'
+2026-10-28T10:00:02.1626486Z   ...
+2026-10-28T10:00:02.1628505Z # Subtest: W2: a trial renews at the price it was bought at, whatever plan and cycle it renews onto - as the renewal job has always done
+2026-10-28T10:00:02.1632536Z ok 7 - W2: a trial renews at the price it was bought at, whatever plan and cycle it renews onto - as the renewal job has always done
+2026-10-28T10:00:02.1634355Z   ---
+2026-10-28T10:00:02.1635001Z   duration_ms: 0.795274
+2026-10-28T10:00:02.1635788Z   type: 'test'
+2026-10-28T10:00:02.1636424Z   ...
+2026-10-28T10:00:02.1638611Z # Subtest: W2: the six-month cycle is compared under the renewal job's own name for it - kept as the job has it, not as the pricing helper calls it
+2026-10-28T10:00:02.1642232Z ok 8 - W2: the six-month cycle is compared under the renewal job's own name for it - kept as the job has it, not as the pricing helper calls it
+2026-10-28T10:00:02.1644143Z   ---
+2026-10-28T10:00:02.1644809Z   duration_ms: 0.352376
+2026-10-28T10:00:02.1645553Z   type: 'test'
+2026-10-28T10:00:02.1646192Z   ...
+2026-10-28T10:00:02.1648269Z # Subtest: W2: what a seat costs is the discounted price only when the price object says the discount applies; what is not a price is null
+2026-10-28T10:00:02.1652066Z ok 9 - W2: what a seat costs is the discounted price only when the price object says the discount applies; what is not a price is null
+2026-10-28T10:00:02.1653923Z   ---
+2026-10-28T10:00:02.1654621Z   duration_ms: 0.907767
+2026-10-28T10:00:02.1655363Z   type: 'test'
+2026-10-28T10:00:02.1656006Z   ...
+2026-10-28T10:00:02.1658203Z # Subtest: W2: the add-ons in the next bill are what the renewal would charge for - a charged row, an included row at 0, a row held at no price at 0
+2026-10-28T10:00:02.1662475Z ok 10 - W2: the add-ons in the next bill are what the renewal would charge for - a charged row, an included row at 0, a row held at no price at 0
+2026-10-28T10:00:02.1664978Z   ---
+2026-10-28T10:00:02.1665648Z   duration_ms: 1.31088
+2026-10-28T10:00:02.1666389Z   type: 'test'
+2026-10-28T10:00:02.1667038Z   ...
+2026-10-28T10:00:02.1669033Z # Subtest: NEGATIVE CONTROL W2: a row that has been stopped is not in the next bill - it ends with the period and is not charged again
+2026-10-28T10:00:02.1672300Z ok 11 - NEGATIVE CONTROL W2: a row that has been stopped is not in the next bill - it ends with the period and is not charged again
+2026-10-28T10:00:02.1674047Z   ---
+2026-10-28T10:00:02.1674687Z   duration_ms: 0.584109
+2026-10-28T10:00:02.1675424Z   type: 'test'
+2026-10-28T10:00:02.1676066Z   ...
+2026-10-28T10:00:02.1677895Z # Subtest: NEGATIVE CONTROL W2: a part that cannot be worked out is null, and so is the total - never 0
+2026-10-28T10:00:02.1680392Z ok 12 - NEGATIVE CONTROL W2: a part that cannot be worked out is null, and so is the total - never 0
+2026-10-28T10:00:02.1683189Z   ---
+2026-10-28T10:00:02.1684439Z   duration_ms: 1.584891
+2026-10-28T10:00:02.1685574Z   type: 'test'
+2026-10-28T10:00:02.1686545Z   ...
+2026-10-28T10:00:02.1689180Z # Subtest: W3: the switches a company's held add-ons carry - the key stored on each row, once each, for rows that are still held
+2026-10-28T10:00:02.1692409Z ok 13 - W3: the switches a company's held add-ons carry - the key stored on each row, once each, for rows that are still held
+2026-10-28T10:00:02.1694151Z   ---
+2026-10-28T10:00:02.1694794Z   duration_ms: 0.340438
+2026-10-28T10:00:02.1695540Z   type: 'test'
+2026-10-28T10:00:02.1696443Z   ...
+2026-10-28T10:00:02.1698273Z # Subtest: NEGATIVE CONTROL W3: a row that has ended, or was stopped and has run out its time, gives its switch to nobody
+2026-10-28T10:00:02.1701133Z ok 14 - NEGATIVE CONTROL W3: a row that has ended, or was stopped and has run out its time, gives its switch to nobody
+2026-10-28T10:00:02.1702927Z   ---
+2026-10-28T10:00:02.1703572Z   duration_ms: 0.663176
+2026-10-28T10:00:02.1704745Z   type: 'test'
+2026-10-28T10:00:02.1705427Z   ...
+2026-10-28T10:00:02.1706999Z # Subtest: W4: one add-on as one plan sells it - the default, the plan's own price, included, not sold
+2026-10-28T10:00:02.1709351Z ok 15 - W4: one add-on as one plan sells it - the default, the plan's own price, included, not sold
+2026-10-28T10:00:02.1710779Z   ---
+2026-10-28T10:00:02.1711722Z   duration_ms: 1.247716
+2026-10-28T10:00:02.1712653Z   type: 'test'
+2026-10-28T10:00:02.1713321Z   ...
+2026-10-28T10:00:02.1715570Z # Subtest: NEGATIVE CONTROL W4: a price that is not set is null - a 0 that is not 'included' is no price, not a free add-on - and for fax it is not for sale
+2026-10-28T10:00:02.1719192Z ok 16 - NEGATIVE CONTROL W4: a price that is not set is null - a 0 that is not 'included' is no price, not a free add-on - and for fax it is not for sale
+2026-10-28T10:00:02.1722833Z   ---
+2026-10-28T10:00:02.1723974Z   duration_ms: 0.888915
+2026-10-28T10:00:02.1724785Z   type: 'test'
+2026-10-28T10:00:02.1725451Z   ...
+2026-10-28T10:00:02.1727509Z # Subtest: W4: for fax, a plan with no fax rate card is NOT_AVAILABLE with the licence's own sentence - whatever the plan's override says
+2026-10-28T10:00:02.1730708Z ok 17 - W4: for fax, a plan with no fax rate card is NOT_AVAILABLE with the licence's own sentence - whatever the plan's override says
+2026-10-28T10:00:02.1732616Z   ---
+2026-10-28T10:00:02.1733654Z   duration_ms: 0.513069
+2026-10-28T10:00:02.1734417Z   type: 'test'
+2026-10-28T10:00:02.1735051Z   ...
+2026-10-28T10:00:02.1736847Z # Subtest: NEGATIVE CONTROL W4: nothing internal is in the answer - no switch name, no grants, no ids - for any state
+2026-10-28T10:00:02.1739625Z ok 18 - NEGATIVE CONTROL W4: nothing internal is in the answer - no switch name, no grants, no ids - for any state
+2026-10-28T10:00:02.1741227Z   ---
+2026-10-28T10:00:02.1741970Z   duration_ms: 0.582892
+2026-10-28T10:00:02.1742739Z   type: 'test'
+2026-10-28T10:00:02.1743371Z   ...
+2026-10-28T10:00:02.1745258Z # Subtest: W4: a plan's add-ons are every catalogue row handed in, in the order handed in, each with that plan's own override
+2026-10-28T10:00:02.1748195Z ok 19 - W4: a plan's add-ons are every catalogue row handed in, in the order handed in, each with that plan's own override
+2026-10-28T10:00:02.1749848Z   ---
+2026-10-28T10:00:02.1750499Z   duration_ms: 0.627833
+2026-10-28T10:00:02.1751238Z   type: 'test'
+2026-10-28T10:00:02.1751984Z   ...
+2026-10-28T10:00:02.1785549Z 1..19
+2026-10-28T10:00:02.1786602Z # tests 19
+2026-10-28T10:00:02.1787244Z # suites 0
+2026-10-28T10:00:02.1787885Z # pass 19
+2026-10-28T10:00:02.1788495Z # fail 0
+2026-10-28T10:00:02.1789111Z # cancelled 0
+2026-10-28T10:00:02.1789794Z # skipped 0
+2026-10-28T10:00:02.1790422Z # todo 0
+2026-10-28T10:00:02.1791114Z # duration_ms 129.246708
+2026-10-28T10:00:02.4042424Z TAP version 13
+2026-10-28T10:00:02.4066398Z # Subtest: this service's rules are default-api's: every input comes out of both the same, character for character
+2026-10-28T10:00:02.4072963Z ok 1 - this service's rules are default-api's: every input comes out of both the same, character for character
+2026-10-28T10:00:02.4074601Z   ---
+2026-10-28T10:00:02.4075280Z   duration_ms: 69.551941
+2026-10-28T10:00:02.4076058Z   type: 'test'
+2026-10-28T10:00:02.4076724Z   ...
+2026-10-28T10:00:02.4078260Z # Subtest: the comparison with default-api's rules must not be skipped where it was asked for
+2026-10-28T10:00:02.4080594Z ok 2 - the comparison with default-api's rules must not be skipped where it was asked for
+2026-10-28T10:00:02.4082243Z   ---
+2026-10-28T10:00:02.4082902Z   duration_ms: 0.230468
+2026-10-28T10:00:02.4083672Z   type: 'test'
+2026-10-28T10:00:02.4084309Z   ...
+2026-10-28T10:00:02.4085743Z # Subtest: the carrier's credentials are a secret by name, and the key is one by its shape
+2026-10-28T10:00:02.4087909Z ok 3 - the carrier's credentials are a secret by name, and the key is one by its shape
+2026-10-28T10:00:02.4089250Z   ---
+2026-10-28T10:00:02.4089891Z   duration_ms: 0.481518
+2026-10-28T10:00:02.4091262Z   type: 'test'
+2026-10-28T10:00:02.4092093Z   ...
+2026-10-28T10:00:02.4093996Z # Subtest: a body is logged with the carrier's credentials replaced by the mask, and the body itself is not touched
+2026-10-28T10:00:02.4097452Z ok 4 - a body is logged with the carrier's credentials replaced by the mask, and the body itself is not touched
+2026-10-28T10:00:02.4099531Z   ---
+2026-10-28T10:00:02.4100240Z   duration_ms: 0.783701
+2026-10-28T10:00:02.4100997Z   type: 'test'
+2026-10-28T10:00:02.4101785Z   ...
+2026-10-28T10:00:02.4103089Z # Subtest: what the service's own logger did before would have written the key
+2026-10-28T10:00:02.4104976Z ok 5 - what the service's own logger did before would have written the key
+2026-10-28T10:00:02.4106184Z   ---
+2026-10-28T10:00:02.4106826Z   duration_ms: 0.367084
+2026-10-28T10:00:02.4107573Z   type: 'test'
+2026-10-28T10:00:02.4108215Z   ...
+2026-10-28T10:00:02.4109879Z # Subtest: a request with no body is logged as it always was, and one that cannot be read is not logged at all
+2026-10-28T10:00:02.4112633Z ok 6 - a request with no body is logged as it always was, and one that cannot be read is not logged at all
+2026-10-28T10:00:02.4114173Z   ---
+2026-10-28T10:00:02.4114815Z   duration_ms: 2.514832
+2026-10-28T10:00:02.4115567Z   type: 'test'
+2026-10-28T10:00:02.4116233Z   ...
+2026-10-28T10:00:02.4117976Z # Subtest: a response is logged as it was sent unless it holds a secret-named field, and then with the field hidden
+2026-10-28T10:00:02.4121074Z ok 7 - a response is logged as it was sent unless it holds a secret-named field, and then with the field hidden
+2026-10-28T10:00:02.4122749Z   ---
+2026-10-28T10:00:02.4123389Z   duration_ms: 0.837057
+2026-10-28T10:00:02.4124243Z   type: 'test'
+2026-10-28T10:00:02.4124907Z   ...
+2026-10-28T10:00:02.4126637Z # Subtest: what makes a signed address work is hidden; the address, and a body's `signature`, are left to be read
+2026-10-28T10:00:02.4129343Z ok 8 - what makes a signed address work is hidden; the address, and a body's `signature`, are left to be read
+2026-10-28T10:00:02.4130920Z   ---
+2026-10-28T10:00:02.4131566Z   duration_ms: 0.318534
+2026-10-28T10:00:02.4132390Z   type: 'test'
+2026-10-28T10:00:02.4133048Z   ...
+2026-10-28T10:00:02.4135205Z # Subtest: a fax document's address does not reach the log: the file part of our own address, and the fields that carry one, ours and the carrier's
+2026-10-28T10:00:02.4138637Z ok 9 - a fax document's address does not reach the log: the file part of our own address, and the fields that carry one, ours and the carrier's
+2026-10-28T10:00:02.4140528Z   ---
+2026-10-28T10:00:02.4141166Z   duration_ms: 0.959459
+2026-10-28T10:00:02.4142014Z   type: 'test'
+2026-10-28T10:00:02.4142653Z   ...
+2026-10-28T10:00:02.4144019Z # Subtest: the code an internal call is let in by is hidden in the address and in a body
+2026-10-28T10:00:02.4146091Z ok 10 - the code an internal call is let in by is hidden in the address and in a body
+2026-10-28T10:00:02.4147387Z   ---
+2026-10-28T10:00:02.4148026Z   duration_ms: 0.710367
+2026-10-28T10:00:02.4148800Z   type: 'test'
+2026-10-28T10:00:02.4149448Z   ...
+2026-10-28T10:00:02.4150715Z # Subtest: an entry that cannot be checked is withheld, never written as it is
+2026-10-28T10:00:02.4152720Z ok 11 - an entry that cannot be checked is withheld, never written as it is
+2026-10-28T10:00:02.4153928Z   ---
+2026-10-28T10:00:02.4154567Z   duration_ms: 0.396127
+2026-10-28T10:00:02.4155350Z   type: 'test'
+2026-10-28T10:00:02.4155993Z   ...
+2026-10-28T10:00:02.4156597Z 1..11
+2026-10-28T10:00:02.4157191Z # tests 11
+2026-10-28T10:00:02.4157906Z # suites 0
+2026-10-28T10:00:02.4158523Z # pass 11
+2026-10-28T10:00:02.4159202Z # fail 0
+2026-10-28T10:00:02.4159843Z # cancelled 0
+2026-10-28T10:00:02.4160492Z # skipped 0
+2026-10-28T10:00:02.4161112Z # todo 0
+2026-10-28T10:00:02.4161988Z # duration_ms 95.909117

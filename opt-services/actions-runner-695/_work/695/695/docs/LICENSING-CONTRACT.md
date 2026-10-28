@@ -330,14 +330,50 @@ whether SAFE_EXPIRY stops them, INACTIVE users in expired companies ("possibly t
   company address). `tax_rate` is ignored. If tax cannot be calculated the charge is refused
   (`code: 'error'`), never taxed at 0. Quotes use the same path.
 
-## 6b. Card gateway
+## 6b. Card gateway (fails closed, 28 Oct 2026)
 
-`lib/gateway.simulated.js` documents the interface (`charge`, `refund`, required idempotency key, `simulated`
-flag). `LICENSING_GATEWAY` picks the driver (default `simulated`; unknown name → no charge). A real Stripe
-driver is a drop-in `gateway.stripe.js` (Idempotency-Key header, customer/payment method from `cards`,
-org live/test mode from `stripeModeStore`). Simulate renewal is refused on a non-simulated gateway.
+`lib/gateway.js` picks the driver from `LICENSING_GATEWAY` in default-api's `.env`:
+
+| Value | Card payments |
+|---|---|
+| unset, `disabled`, `off`, or any unknown name | **OFF.** Every step that needs the card (top-up, card-paid or credits-then-card charge, auto top-up, card renewal) is refused with `{ok:false, code:'blocked', message:'Card payments are not switched on yet. Add funds under Billing > Credit & payment, then pay from credits.'}` before anything moves: no payment row, no wallet entry, no balance change. Credit-paid actions (guarded debit of `companies.amount`) work. A card renewal that cannot be taken is not a decline: no invoice, no state change. |
+| `simulated` | the fake gateway - **takes no money**; dev and tests only. The smoke check fails if a server has it. |
+| `stripe` | `gateway.stripe.js` (installed by patch_dist, never selected by default) |
+
+Before 28 Oct 2026 an unset value meant `simulated`, so a card top-up credited the real wallet without taking
+money. Installed code before this change: `LICENSING_GATEWAY=disabled` (already in the live `.env`) makes that
+old gateway.js throw, so every `/api/licensing` call answers 500 and nothing moves - safe, but Licensing does
+not work until the new gateway.js is installed.
+
+**The Stripe driver** reuses `dist/helpers/stripeHelper.createPaymentIntent` (the same `getStripeClient` →
+`CommonHelper.getStripeDetails` → `stripeModeStore` live/test keys per company), the off-session auto-debit
+payload today's plan renewal uses, the customer `companies.stripe_token` and the PRIMARY card's
+`cards.payment_method_id`. The licensing idempotency key is the Stripe Idempotency-Key; a failure is asked once
+more with the same key (finds a charge hidden behind a network error, never makes a second one). Declines →
+`{ok:false, status:'declined'}`; 3-D Secure needed → intent cancelled, declined. Metadata `purpose:'licensing'`:
+the payment webhook ignores it (Licensing records it). No key is read or logged by the driver. Tax on a real or
+disabled gateway comes from Stripe Tax (§6).
+
+**Switch-on checklist (test mode first):**
+1. Pick one company; in Super Admin › Stripe modes put it in **test** mode (test keys present).
+2. Its owner has a primary card saved through the normal Billing screen in test mode (`cards.payment_method_id`,
+   `companies.stripe_token` set).
+3. Set `LICENSING_GATEWAY=stripe` (append to `.env` with a leading newline), plain `pm2 restart default-api`.
+4. As that owner: top up $5 (expect a `pi_` in licensing_payments.gateway_ref, one Account Refill billings row,
+   wallet +$5); repeat the same request (same key) - no second charge; a test decline card (4000 0000 0000 0002)
+   → 402 declined, nothing moved; a 3-DS card (4000 0027 6000 3184) → declined, intent cancelled.
+5. Check the Stripe test dashboard matches licensing_payments one for one; tax lines present.
+6. Only then switch that company to live mode; keep `stripe` on. To stop card payments at any time:
+   `LICENSING_GATEWAY=disabled` + plain restart.
 
 ## 7. Install
+
+Owner seats (after the backfill): `node dist/helpers/licensing/backfillOwnerSeats.js` (report only), then
+`--apply`. Gives the owner (resolved ADMIN) an existing FREE seat on the main plan; free seats only on another
+plan, or none, are reported; nothing is bought or added; one transaction per company; idempotent.
+
+Seat features in report mode: `scripts/go-seat-features.sh` (dry run) / `--go` (gate, apply-seat-features.sh
+--apply, `LICENSING_SEAT_FEATURES=report` with a leading newline, plain restart, smoke).
 
 ```
 bash server/services-104/licensing/apply-licensing.sh            # dry run: patch a copy, run all tests on it

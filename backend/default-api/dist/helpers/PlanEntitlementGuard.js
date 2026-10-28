@@ -99,6 +99,14 @@ function planEntitlementCheck(req, res) {
                 source = "plan";
                 tree = yield planTree(auth.plan_uuid);
             }
+            /*MCM_LICENSING_SEAT_FEATURES_V1 a non-owner's module gate reads their seat plan */
+            if (require("../helpers/licensing/seatPlan").mode() !== "off") {
+                const seatAnswer = yield require("../helpers/licensing/seatPlan").guardTree(auth, tree, planTree, key, decide, route);
+                if (seatAnswer) {
+                    source = seatAnswer.source;
+                    tree = seatAnswer.tree;
+                }
+            }
             const verdict = decide(tree, key);
             const mode = (0, permissionTree_1.permissionMode)(process.env.PLAN_ENFORCE);
             if (verdict.ok && verdict.reason === "granted")

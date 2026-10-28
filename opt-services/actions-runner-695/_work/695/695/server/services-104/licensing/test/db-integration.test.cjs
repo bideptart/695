@@ -194,12 +194,10 @@ test("DB: Add Fund / auto-recharge after a kit debit - live code erases the debi
   const SOURCE = process.env.LICENSING_SOURCE_DIST || "/var/www/prod/default-api/dist";
   const rel = "controllers/Stripe/PaymentController.js";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lic-wallet-"));
-  for (const f of [rel, "controllers/DID/DidwwController.js", "controllers/DID/DidwwControllerOwn.js"]) {
-    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-    fs.copyFileSync(path.join(SOURCE, f), path.join(dir, f));
-  }
+  const { copyPristine, pristineText } = require("./pristine.cjs");
+  copyPristine(dir, [rel, "controllers/DID/DidwwController.js", "controllers/DID/DidwwControllerOwn.js"]);
   execFileSync("python3", [path.join(__dirname, "..", "patch_wallet_atomic.py"), dir]);
-  const live = fs.readFileSync(path.join(SOURCE, rel), "utf8");
+  const live = pristineText(rel);
   const patched = fs.readFileSync(path.join(dir, rel), "utf8");
   fs.rmSync(dir, { recursive: true, force: true });
   const block = (src, start, endLine) => {
@@ -307,6 +305,49 @@ test("DB: lifecycle moves, quarantine touches, notices, payment-record restore; 
     assert.ok(rep.text.includes(O) && !/o@old\.test|p@old\.test/.test(rep.text), "counts only, no names or e-mails");
     const after2 = await one("SELECT (SELECT COUNT(*) FROM users WHERE status = 'ACTIVE') u, (SELECT COUNT(*) FROM did_numbers WHERE deleted_at IS NULL) d, (SELECT COUNT(*) FROM licensing_lifecycle_moves) m");
     assert.deepEqual(after2, before, "the report changed nothing");
+  } finally {
+    await s.close();
+  }
+});
+
+/* Owner seats: the owner gets an existing FREE seat on the main plan; nothing
+   is bought or added; other cases are only reported; idempotent. */
+test("DB: backfill-owner-seats - report only writes nothing; apply assigns only a free main-plan seat; second run idle", { skip }, async () => {
+  const { Sequelize } = require(path.join(NM, "sequelize"));
+  const s = new Sequelize(URL_, { logging: false, dialectModule: require(path.join(NM, "mysql2")) });
+  const run = (sql, r) => s.query(sql, { replacements: r });
+  const one = async (sql, r) => (await s.query(sql, { replacements: r, type: s.QueryTypes.SELECT }))[0];
+  const OS = require(process.env.LICENSING_LIB ? path.join(LIB, "backfillOwnerSeats.js") : path.join(__dirname, "..", "scripts", "backfill-owner-seats.js"));
+  try {
+    for (const t of ["licensing_subscriptions", "company_licenses", "users", "companies", "roles", "custom_roles"]) await run(`DELETE FROM ${t}`);
+    await run("INSERT INTO roles (uuid, company_uuid, name) VALUES ('role-admin','PREDEFINED','ADMIN')");
+    const cos = { A: "ca", B: "cb", C: "cc", D: "cd" };
+    for (const [k, c] of Object.entries(cos)) {
+      await run("INSERT INTO companies (uuid, name, plan_uuid, licenses) VALUES (:c, :n, 'main', 2)", { c, n: k });
+      await run("INSERT INTO users (uuid, company_uuid, role, role_uuid, first_name, last_name, email, status) VALUES (:u, :c, 'ADMIN', 'role-admin', 'O', 'W', :e, 'ACTIVE')", { u: `owner-${k}`, c, e: `${k}@o.test` });
+      await run("INSERT INTO licensing_subscriptions (company_uuid, cycle, renewal_date, state, main_plan_uuid) VALUES (:c,'MONTHLY','2026-11-14','active','main')", { c });
+    }
+    await run("INSERT INTO company_licenses (uuid, company_uuid, user_uuid, plan_uuid, seat_status) VALUES ('a-free', 'ca', NULL, 'main', 'unassigned'), ('a-other', 'ca', NULL, 'other', 'unassigned')");
+    await run("INSERT INTO company_licenses (uuid, company_uuid, user_uuid, plan_uuid, seat_status) VALUES ('b-free', 'cb', NULL, 'other', 'unassigned')");
+    await run("INSERT INTO company_licenses (uuid, company_uuid, user_uuid, plan_uuid, seat_status) VALUES ('c-held', 'cc', 'someone', 'main', 'assigned')");
+    await run("INSERT INTO company_licenses (uuid, company_uuid, user_uuid, plan_uuid, seat_status) VALUES ('d-own', 'cd', 'owner-D', 'main', 'assigned'), ('d-free', 'cd', NULL, 'main', 'unassigned')");
+    const quiet = () => {};
+    const count = async () => (await one("SELECT COUNT(*) n, SUM(user_uuid IS NOT NULL) held FROM company_licenses")).n;
+    const before = await count();
+    const dry = await OS.run(s, false, quiet);
+    assert.deepEqual([dry.assigned, dry.reported, dry.fine], [1, 2, 1]);
+    assert.equal((await one("SELECT user_uuid FROM company_licenses WHERE uuid = 'a-free'")).user_uuid, null, "report only wrote nothing");
+    const done = await OS.run(s, true, quiet);
+    assert.equal(done.assigned, 1);
+    const a = await one("SELECT user_uuid, seat_status FROM company_licenses WHERE uuid = 'a-free'");
+    assert.deepEqual([a.user_uuid, a.seat_status], ["owner-A", "assigned"]);
+    assert.equal((await one("SELECT user_uuid FROM company_licenses WHERE uuid = 'a-other'")).user_uuid, null, "the other-plan seat stays free");
+    assert.equal((await one("SELECT user_uuid FROM company_licenses WHERE uuid = 'b-free'")).user_uuid, null, "B: only another plan free - reported, not written");
+    assert.equal((await one("SELECT user_uuid FROM company_licenses WHERE uuid = 'd-free'")).user_uuid, null, "D: owner already seated - untouched");
+    assert.equal(await count(), before, "no seat was added");
+    const again = await OS.run(s, true, quiet);
+    assert.deepEqual([again.assigned, again.fine], [0, 2], "idempotent");
+    assert.equal(OS.decide({ owner: null, ownerHasSeat: false, mainPlan: "m", freeSeats: [] }).action, "report");
   } finally {
     await s.close();
   }

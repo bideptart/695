@@ -28,7 +28,7 @@ const Main = new CompanyAddonController_1.default();
 companyAddonRoute.get("/catalogue", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.catalogue));
 companyAddonRoute.post("/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.list));
 companyAddonRoute.post("/quote", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.quote));
-companyAddonRoute.post("/buy", AuthMiddleware_1.default, canChangeAddons, (0, responseHelper_1.catchErrors)(Main.buy));
-companyAddonRoute.post("/cancel", AuthMiddleware_1.default, canChangeAddons, (0, responseHelper_1.catchErrors)(Main.cancel));
+companyAddonRoute.post("/buy", AuthMiddleware_1.default, require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, canChangeAddons, (0, responseHelper_1.catchErrors)(Main.buy));
+companyAddonRoute.post("/cancel", AuthMiddleware_1.default, require("../helpers/licensing/billingGuard").refuseIfLicensing /*MCM_LICENSING_V1*/, canChangeAddons, (0, responseHelper_1.catchErrors)(Main.cancel));
 exports.default = companyAddonRoute;
 /*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

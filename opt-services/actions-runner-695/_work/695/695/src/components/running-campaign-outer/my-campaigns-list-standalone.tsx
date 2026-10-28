@@ -2197,7 +2197,6 @@ const MyCampaignListStandalone = () => {
       <CxPage className="cx-ws">
         <PageHead
           title={isAgent ? 'My campaigns' : 'Campaign workspace'}
-          desc={isAgent ? 'Your campaigns and what each needs from you.' : 'The campaigns you take calls on yourself.'}
           info={
             isAgent
               ? "The campaigns you're on, and what each one means for you right now."
