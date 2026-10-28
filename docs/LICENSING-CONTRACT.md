@@ -195,24 +195,15 @@ when `plan_status='ACTIVE' AND plan_expiration_date < today`; `AuthMiddleware` s
 numbers after 30; the dialplan caps concurrent calls at `companies.licenses`. So after **every successful
 licensing write and every renewal**, inside the same org-lock transaction, `syncCompany` writes:
 
-| Subscription state | plan_status | plan_expiration_date | is_trial |
+| Lifecycle state (§5b) | plan_status | plan_expiration_date | is_trial |
 |---|---|---|---|
 | active | ACTIVE | renewal day (co-termed) | N |
 | trial | ACTIVE | trial end (= first bill) | Y |
-| hold (renewal unpaid) | **default `hold_grace_days = 3`** (owner decision 28 Oct 2026): ACTIVE with expiry = renewal + 3, so nobody is signed out and the owner can pay with Renew now; `0`: EXPIRED at once (everyone signed out) | renewal + grace | N |
-| suspended (cancelled at renewal) | EXPIRED (renewable, like a plan not renewed) | the day it ended | N |
+| trial_ended | ACTIVE (sign in to buy a plan) | trial end + trial_data_day | Y |
+| hold (past due) / restricted | ACTIVE (everyone keeps signing in) | renewal + suspend_day - 1 (+ extension) | N |
+| suspended / closed / released / cancelled | EXPIRED (AuthMiddleware signs users out; an admin gets the plan-renewal session, which may now open Licensing and pay) | renewal | N |
 
-plus `plan_uuid` = main plan (owner's seat), `plan_duration` = 1 \| 12, `licenses` = licence rows not
-revoked. `plan_status = 'INACTIVE'` (switched off by a super admin) is never overwritten. Test:
-`fixes.test.cjs` ports the cron's predicate and AuthMiddleware's check.
-
-**Failed renewal (owner decision 28 Oct 2026):** a declined renewal puts the account on **hold** for
-`hold_grace_days` (default **3**, editable per org in `licensing_settings`). During the grace the snapshot
-says `org.state = 'hold'`, `companies` stays ACTIVE with expiry = renewal + grace (the live expiry cron and
-AuthMiddleware leave everyone signed in), and the renewal is retried on every renewal-job run with a new
-attempt key (one charge attempt per run). Paid within the grace → active, next renewal date. Still unpaid
-on the day after the grace → state `suspended`, `companies.plan_status = EXPIRED` (the live cron expires
-it the same day), no more charge attempts. With `hold_grace_days = 0` the plan is EXPIRED at once.
+The live expiry cron therefore expires a past-due company on the same day the lifecycle suspends it.
 
 Backfill: one subscription per company from its expiry; seats = max(`companies.licenses`, licence rows) -
 missing paid seats are added as free seats of the company plan - and `licenses` set to that count.
@@ -247,6 +238,16 @@ auto top-up are separate - only one should be switched on per company.
 `override_price` 0 or NULL falls back to the catalogue price; **free only through state `INCLUDED`**
 (`rules.addonAvailability` in both rules.js and rules.ts).
 
+### 3.7 New lifecycle tables and settings
+
+`licensing_lifecycle` (per company: `exempt` invoice-billed, `grace_extension_days`), `licensing_lifecycle_moves`
+(every move: from, to, reason, actor, `undone_at`), `licensing_lifecycle_touches` (every user / number / mark a
+lifecycle job touched, with `prev_value`, reason, stamp, `restorable`, `restored_at`), `licensing_notices`
+(kind, for_date; unique per day). New `licensing_settings` columns: `suspend_day` 30, `close_day` 60,
+`release_day` 90, `final_notice_days` 7, `trial_numbers_day` 14, `trial_data_day` 30, `notice_days` JSON
+(default [7,3,1]), `past_due_notice_days` JSON (default [0,3,7]); **`hold_grace_days` is the past-due grace =
+the day a company is restricted, default now 7**.
+
 ## 4. Store interface (the DB layer)
 
 `lib/store.memory.js` (tests) and `lib/store.sequelize.js` (MySQL) implement the same methods; a test checks
@@ -266,12 +267,60 @@ For every org whose `renewal_date` (= trial end during a trial) is today or earl
 6. Paid → `renewal_date` + one cycle, state `active`, trial cleared.
    **Not paid → invoice `failed`, state `hold`**, `renewal_attempts + 1`; the next run retries with a new
    attempt key (the old one is never charged again). While on hold: invite-with-purchase, buy seats,
-   change plans, buy add-ons and sign-up are refused; top-up, settings and Simulate renewal (retry) work.
+   change plans, buy add-ons and sign-up are refused; top-up, settings and Renew now work. A trial that is not
+   paid becomes `trial_ended`. Automatic retries happen only while past due (`hold`); from `restricted` on
+   only the owner's Renew now pays; from `closed` it is refused. Then the lifecycle (§5b) takes over.
 
 Running it twice on one day bills once (the date has moved). **Not scheduled by default**: automatic
 renewal was switched off on the owner's instruction on 6 Oct 2026, so `app.js` registers it (00:15 UTC)
 only when `LICENSING_RENEWAL_CRON=on`. The old `renewPlanCron` (also off) is patched to skip every
 company with a licensing subscription, so the two can never both bill one company.
+
+## 5b. Plan-expiry lifecycle (owner decision 28 Oct 2026)
+
+Source: `/home/695-web/plan-expiry-recommendation-1016.md`. Code: `lib/lifecycle.js` (pure) and
+`licensingService.runLifecycle` (job, `renewalJob.js --lifecycle`). Day N = days after the unpaid renewal (or
+trial end), minus the super-admin grace extension. All days are per-company settings (§3.7).
+
+| Day | State (snapshot `org.state`) | Customer | What the job does |
+|---|---|---|---|
+| −7, −3, −1 | active | notice "renewal due" | records/sends notice |
+| 0 | `hold` (hold) - PAST DUE | everything keeps working; banner; Renew now | renewal retried on every renewal run; notices days 0, 3 |
+| 7 (`hold_grace_days`) | `restricted` (restricted) | incoming + voicemail work; admins sign in to pay; Licensing blocks new users, purchases, plan changes | no automatic charge any more; daily notice |
+| 30 | `suspended` (suspended) | users signed out (companies EXPIRED); admins sign in only to pay | **no user switched off individually; numbers stay** |
+| 60 | `closed` (closed) | export offered; Renew now refused (support) | numbers **quarantined**: a touch row each, still owned |
+| 90 | `released` (closed) | - | numbers released (`releaseDidForwarding`, never resold) **only** with `LICENSING_RELEASE_NUMBERS=on`, after a final notice ≥ 1 day old (sent from day 83), never with a pending payment, a port-out or exempt; otherwise stays closed with the blockers listed |
+| trial 0 | `trial_ended` (restricted) | calling stops, "buy a plan" (Renew now) | - |
+| trial 14 / 30 | trial_ended | - | `trial_numbers_pool` / `trial_data_marked` touch rows: **marked and reported only** |
+
+Rules: the job moves only forward; **before each move it reads the payment record** (`licensing_payments`, a
+paid payment under that renewal's own key) and a paid company is restored, not moved; every move is a
+`licensing_lifecycle_moves` row; **paying before day 60 restores everything in one step** - state, companies
+columns, and every open restorable touch (users a job deactivated go back to their recorded status, quarantined
+numbers out of quarantine); only what a job touched is touched. Exempt companies are never moved or charged by
+the jobs. Super admin: `POST /api/admin/licensing/organizations/:orgId/lifecycle {extendGraceDays 0-365, exempt,
+undo}` (undo = last move back, its touches restored). Snapshot: `lifecycle {state, dueDate, day, next {state,
+on}, exempt, graceExtensionDays, exportOffered, settings}` (non-owners: state only).
+
+Switches (all in default-api `.env`): `LICENSING_LIFECYCLE_CRON=on` schedules the job at 00:20 UTC (off by
+default; it can be run by hand); `LICENSING_RELEASE_NUMBERS=on` allows the day-90 release (off).
+
+### SAFE_EXPIRY (all companies)
+
+`patch_dist.py` patches `CronController.planInactive` and `releaseInactiveDID` (hourly). With
+`LICENSING_SAFE_EXPIRY` unset or `on` (the default) they switch **nobody** off and release **nothing**, for
+every company, and log `SAFE_EXPIRY would deactivate N users in C companies` / `would release M numbers`.
+`checkPlanExpiry` is untouched (still marks EXPIRED and notifies). `=off` restores the old behaviour exactly
+(test: same calls, same order, same logs as the live code) for non-licensing companies; a licensing company is
+never touched by the old jobs. The plan-renewal session allow-list (`AuthMiddleware`) gains
+`GET /api/licensing/snapshot`, `POST /api/licensing/renewal/simulate`, `POST /api/licensing/wallet/top-up`.
+
+### Expiry report (read only)
+
+`node dist/helpers/licensing/expiryReport.js [--date D]`; `scripts/expiry-report-cron.sh` writes
+`/root/backups/expiry-report-<date>.txt` (no cron installed). Per company, counts only: plan status, expiry,
+last payment date, lifecycle move due today (licensing), what the OLD jobs would do (users / numbers) and
+whether SAFE_EXPIRY stops them, INACTIVE users in expired companies ("possibly the old job").
 
 ## 6. Tax
 
@@ -310,6 +359,17 @@ company with `renewal_date = companies.plan_expiration_date`, cycle from `plan_d
   changes its price here, not yet the features that person gets. Needs an owner decision and a separate change.
 * **Invitation e-mail**: `invite` reserves the seat; the e-mail and the `users` row are still the People
   module's (`/api/invite`, add member). `acceptInvite` links the seat to the user with that e-mail.
+* **Telephony enforcement of the lifecycle**: `restricted` (outgoing calls, campaigns, buying numbers blocked)
+  and `suspended` ("service suspended" on the lines) are NOT enforced in the dialplan / socket-api / numbers
+  and campaign routes - those live outside default-api. Today: Licensing blocks its own actions; suspended
+  signs users out through `companies.plan_status`.
+* **Notice delivery**: notices are recorded (`licensing_notices`) and passed to `notifier.lifecycleNotice`;
+  no e-mail sender is wired in default-api yet (the in-app banner reads the snapshot).
+* **Port-out**: 695 keeps no port-out record, so `portOutInProgress` is always false; the release stays
+  behind `LICENSING_RELEASE_NUMBERS` (off).
+* **Users switched off by the old planInactive before SAFE_EXPIRY**: not recorded as touches, so not
+  restored automatically; the expiry report counts them for a decision.
+* **Trial number return / trial data deletion**: marked only.
 * **Plan allowances at renewal - NOT included (owner decision 28 Oct 2026, keep today's behaviour):** the
   licensing renewal does not refill `companies.credits`, `call_duration`, free SMS/MMS or AI free minutes.
 * **Suspended seat access**: `seat_status = 'suspended'` is recorded; sign-in/call access is not yet

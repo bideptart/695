@@ -32,11 +32,25 @@ async function runLicensingRenewals(asOf) {
 
 const cronEnabled = () => String(process.env.LICENSING_RENEWAL_CRON || "").trim().toLowerCase() === "on";
 
-module.exports = { runLicensingRenewals, cronEnabled };
+/* The plan-expiry lifecycle (lib/lifecycle.js): moves licensing companies
+   between states, sends notices, logs every move. Scheduled at 00:20 UTC only
+   with LICENSING_LIFECYCLE_CRON=on. Number release at day 90 additionally
+   needs LICENSING_RELEASE_NUMBERS=on. */
+async function runLicensingLifecycle(asOf) {
+  const { service } = require("./licensingRoutes");
+  const today = asOf || new Date().toISOString().slice(0, 10);
+  const results = await service().runLifecycle(today);
+  for (const r of results) console.log(`[licensing lifecycle ${today}] ${r.orgId}: ${r.from} -> ${r.to}${r.reason ? ` (${r.reason})` : ""}${r.blockers && r.blockers.length ? ` blocked: ${r.blockers.join("; ")}` : ""}${r.notices && r.notices.length ? ` notices: ${r.notices.join(",")}` : ""}`);
+  return results;
+}
+const lifecycleCronEnabled = () => String(process.env.LICENSING_LIFECYCLE_CRON || "").trim().toLowerCase() === "on";
+
+module.exports = { runLicensingRenewals, cronEnabled, runLicensingLifecycle, lifecycleCronEnabled };
 
 if (require.main === module) {
   require("dotenv").config({ path: require("path").join(__dirname, "..", "..", "..", ".env") });
   const i = process.argv.indexOf("--as-of");
   const asOf = i > 0 ? process.argv[i + 1] : undefined;
-  runLicensingRenewals(asOf).then((r) => { console.log(`${r.length} organization(s) renewed or held.`); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
+  const lifecycle = process.argv.includes("--lifecycle");
+  (lifecycle ? runLicensingLifecycle(asOf) : runLicensingRenewals(asOf)).then((r) => { console.log(`${r.length} organization(s) ${lifecycle ? "moved or notified" : "renewed or held"}.`); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
 }

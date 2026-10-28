@@ -403,8 +403,14 @@ export const createMemoryApi = (opts: MemoryApiOptions): MemoryApi => {
     if (!a.roles.includes(role)) return refuse('blocked', 'Your role cannot do this.');
     if (a.key && org.idem[a.key]) return { ok: true, message: org.idem[a.key], snapshot: snapshotOf(org, ctx) };
     if (!a.unsubscribed && !org.org.subscribed) return refuse('blocked', 'Choose a plan first.');
-    if (!a.anyState && (org.org.state === 'hold' || org.org.state === 'suspended')) {
-      return refuse('blocked', org.org.state === 'hold' ? 'The account is on hold. Fix the payment first.' : 'The account is suspended.');
+    if (!a.anyState && org.org.state !== 'active' && org.org.state !== 'trial') {
+      const why: Record<string, string> = {
+        hold: 'The account is on hold. Fix the payment first.',
+        restricted: 'The account is restricted until the payment is made.',
+        suspended: 'The account is suspended.',
+        closed: 'The account is closed. Contact support.',
+      };
+      return refuse('blocked', why[org.org.state] ?? 'The account is not active.');
     }
     const work = structuredClone(org);
     const out = fn({ o: work, me: meFor(work, ctx), role, policy: policyOf(work) });

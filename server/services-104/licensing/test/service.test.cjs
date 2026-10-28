@@ -243,7 +243,8 @@ test("cancel at renewal ends the subscription on that day and bills nothing", as
   await w.svc.cancelSubscription(w.owner, true);
   w.setToday(RENEWAL);
   await w.svc.runRenewals(RENEWAL);
-  assert.equal(w.org().subscription.state, "suspended");
+  assert.equal(w.org().subscription.state, "cancelled");
+  assert.equal(w.org().company.plan_status, "EXPIRED");
   assert.equal(cardCharges(w).length, 0);
 });
 

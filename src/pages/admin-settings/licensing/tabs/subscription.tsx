@@ -41,7 +41,7 @@ const SWATCH = ['bg-blue-400', 'bg-orange-400', 'bg-blue-700', 'bg-emerald-500',
 const swatch = (i: number) => SWATCH[i % SWATCH.length];
 
 const status = (p: TabProps) =>
-  p.s.subscription?.trial ? <Chip tone="acc">Free trial</Chip> : p.s.org.state === 'active' ? <Chip tone="ok">Active</Chip> : <Chip tone="warn">{p.s.org.state === 'hold' ? 'On hold' : p.s.org.state === 'suspended' ? 'Suspended' : 'Trial'}</Chip>;
+  p.s.subscription?.trial ? <Chip tone="acc">Free trial</Chip> : p.s.org.state === 'active' ? <Chip tone="ok">Active</Chip> : <Chip tone="warn">{p.s.org.state === 'hold' ? 'On hold' : p.s.org.state === 'restricted' ? 'Restricted' : p.s.org.state === 'suspended' ? 'Suspended' : p.s.org.state === 'closed' ? 'Closed' : 'Trial'}</Chip>;
 
 const per = (c: 'MONTHLY' | 'YEARLY') => (c === 'YEARLY' ? 'year' : 'month');
 

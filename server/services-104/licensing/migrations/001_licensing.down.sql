@@ -10,6 +10,10 @@
 -- Money already moved through companies.amount is NOT reversed by this file;
 -- wallet_entries is the record of it - export it before dropping.
 
+DROP TABLE IF EXISTS licensing_notices;
+DROP TABLE IF EXISTS licensing_lifecycle_touches;
+DROP TABLE IF EXISTS licensing_lifecycle_moves;
+DROP TABLE IF EXISTS licensing_lifecycle;
 DROP TABLE IF EXISTS licensing_addon_assignments;
 DROP TABLE IF EXISTS licensing_sales_requests;
 DROP TABLE IF EXISTS licensing_invoices;
