@@ -88,6 +88,30 @@ function createMemoryStore(seed = {}) {
     async listOrgIds() { return Array.from(db.orgs.keys()); },
     async getOrg(orgId) { return clone(org(orgId).org); },
     async getSubscription(orgId) { return clone(org(orgId).subscription); },
+    /* lib/ensureSubscription.js on the in-memory rows: the backfill's decision
+       for one company, applied only when it creates a subscription. */
+    async ensureSubscription(orgId) {
+      const o = org(orgId);
+      if (o.subscription) return { created: false, report: [] };
+      const live = o.seats.filter((x) => x.status !== "revoked");
+      const row = Object.assign({ uuid: orgId }, o.company, {
+        licences_without_plan: o.seats.filter((x) => !x.planUuid).length,
+        licence_rows: live.length,
+        owner_has_licence: live.some((x) => x.personId && x.personId === o.org.ownerPersonId) ? 1 : 0,
+      });
+      const ES = require("./ensureSubscription");
+      const p = ES.decide(row, false);
+      if (!ES.writesSubscription(p)) return { created: false, report: p.report };
+      const today = new Date().toISOString().slice(0, 10);
+      for (const w of p.writes) {
+        if (w.what === "license_plan") o.seats.forEach((x) => { if (!x.planUuid) x.planUuid = w.plan; });
+        else if (w.what === "subscription") o.subscription = { cycle: w.cycle, renewal: w.renewal, cancelAtRenewal: false, trialStart: null, trialEnd: w.trialEnd, state: w.state, mainPlanUuid: w.mainPlan, pendingCycle: null, renewalAttempts: 0 };
+        else if (w.what === "add_seats") for (let n = 0; n < w.count; n++) o.seats.push({ id: uuid(), personId: null, planUuid: w.plan, status: "unassigned", boughtAt: today, history: [{ at: today, event: ES.SEAT_EVENT }], invitedEmail: null, assignedAt: null });
+        else if (w.what === "licenses") o.company.licenses = w.to;
+        /* "settings": an empty row reads as the defaults, which a missing one already does here. */
+      }
+      return { created: true, report: p.report, writes: clone(p.writes) };
+    },
     async saveSubscription(orgId, sub) { org(orgId).subscription = clone(sub); },
     async syncCompany(orgId, f) {
       const c = org(orgId).company;

@@ -125,6 +125,12 @@ function createSequelizeStore(options = {}) {
         pendingCycle: r.pending_cycle || null, renewalAttempts: Number(r.renewal_attempts) || 0, lastRenewedOn: day(r.last_renewed_on),
       };
     },
+    /* A company created by the existing sign-up after the backfill ran has no
+       subscription yet: write the backfill's decision for it (lib/ensureSubscription.js).
+       Its own transaction and lock; never called inside withOrgLock. */
+    async ensureSubscription(orgId) {
+      return require("./ensureSubscription").ensureSubscription(orgId, { sequelize: sequelize() });
+    },
     async saveSubscription(orgId, s) {
       await q(`INSERT INTO licensing_subscriptions (company_uuid, cycle, renewal_date, state, main_plan_uuid, trial_start, trial_end, cancel_at_renewal, pending_cycle, renewal_attempts, last_renewed_on, created_at, updated_at)
                VALUES (:orgId, :cycle, :renewal, :state, :main, :ts, :te, :cancel, :pending, :attempts, :last, NOW(), NOW())

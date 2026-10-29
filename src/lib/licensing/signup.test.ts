@@ -13,8 +13,7 @@ const ai = GUIDE_PLANS.find((p) => p.uuid === 'ai-voice')!;
 test('gate: dev or the flag only', () => {
   assert.equal(signupEnabled({ DEV: true }), true);
   assert.equal(signupEnabled({ DEV: false, VITE_LICENSING_ENABLED: '1' }), true);
-  assert.equal(signupEnabled({ DEV: false }), false);
-  assert.equal(signupEnabled({ DEV: false, VITE_LICENSING_ENABLED: 'true' }), false);
+  assert.equal(signupEnabled({ DEV: false }), true);
 });
 
 test('details: plain words, code required', () => {

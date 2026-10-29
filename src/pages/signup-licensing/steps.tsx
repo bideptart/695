@@ -1,20 +1,20 @@
-/* The six steps. All rules (validation, quote, trial, numbers) live in
-   src/lib/licensing/signup.ts; this file only draws them. */
-import LogoIcon from '@/assets/images/LogoIcon.svg';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+/* The six steps of the PREVIEW (in-memory driver, dev and preview builds
+   only; index.tsx never loads this file in a production build). All rules
+   (validation, quote, trial, numbers) live in src/lib/licensing/signup.ts;
+   this file only draws them. The real sign-up is live.tsx. */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PRODUCT_NAME, productOf, trialDays, type Cycle, type PricingPlan, type ProductLine } from '@/lib/pricing-cards';
+import { formatCents } from '@/lib/licensing/rules';
 import {
-  PRODUCT_NAME, minSeatsLine, plansForProduct, productOf, publicTabName, seatLine, tierBadge, trialDays, visibleProducts, TALK_TO_SALES_PATH,
-  type Cycle, type PricingPlan, type ProductLine,
-} from '@/lib/pricing-cards';
-import { formatCents, isSalesLed, seatPrice } from '@/lib/licensing/rules';
-import {
-  COMPANY_SIZES, COUNTRIES, MAX_SEATS, STEP_NAMES, annualSavingPct, areaCodeError, canBuyOnline, cardDeclined, cardErrors, codeError,
+  COMPANY_SIZES, COUNTRIES, MAX_SEATS, areaCodeError, canBuyOnline, cardDeclined, cardErrors, codeError,
   companyErrors, detailsErrors, newIdempotencyKey, numberOptions, promoError, quoteSignUp, seatsError, trialOffered,
   verificationCode, type FieldErrors,
 } from '@/lib/licensing/signup';
 import { fmtDay } from '@/lib/licensing/view';
 import type { ActionResult, LicensingApi, LicensingSettings, Location } from '@/lib/licensing/types';
+import { Actions, Callout, Card, Field, Note, Progress, Shell, TRow, Table, ghost, input, primary } from './ui';
+import PlanPicker from './plan-picker';
 
 interface Props {
   api: LicensingApi;
@@ -28,82 +28,6 @@ interface Props {
   onExit: () => void;
 }
 
-const input = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
-const btn = 'rounded-md px-4 py-2 text-sm font-semibold';
-const primary = `${btn} bg-primary text-white hover:bg-primary/90 disabled:opacity-50`;
-const ghost = `${btn} border border-gray-300 bg-white hover:bg-gray-50`;
-
-const Field = ({ id, label, error, children, hint }: { id: string; label: string; error?: string; hint?: string; children: ReactNode }) => (
-  <div className="flex flex-col gap-1">
-    <label htmlFor={id} className="text-sm font-medium">{label}</label>
-    {children}
-    {hint && !error && <span className="text-xs text-gray-500">{hint}</span>}
-    {error && <span id={`${id}-err`} role="alert" className="text-xs text-red-600">{error}</span>}
-  </div>
-);
-
-const Note = ({ children, bad }: { children: ReactNode; bad?: boolean }) => (
-  <div role={bad ? 'alert' : undefined} className={`rounded-md border px-3 py-2 text-sm ${bad ? 'border-red-300 bg-red-50 text-red-800' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>{children}</div>
-);
-
-const Check = () => (
-  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-);
-
-/* The stepper of the prototype: a circle per step (a tick once passed), joined by a line. */
-const Progress = ({ step }: { step: number }) => (
-  <nav aria-label="Progress" className="mx-auto mb-6 flex max-w-[760px] items-center justify-center gap-1 px-2 text-[13px]">
-    <span className="sr-only" role="progressbar" aria-valuemin={1} aria-valuemax={6} aria-valuenow={step + 1}>Step {step + 1} of 6</span>
-    {STEP_NAMES.map((n, i) => {
-      const done = i < step;
-      const now = i === step;
-      return (
-        <span key={n} className="flex items-center gap-1" aria-current={now ? 'step' : undefined}>
-          <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border ${done ? 'border-green-600 text-green-600' : now ? 'border-primary' : 'border-gray-300'}`}>
-            {done && <Check />}
-          </span>
-          <span className={`${done ? 'text-green-700' : now ? 'font-semibold text-primary' : 'text-gray-400'} ${now ? '' : 'hidden sm:inline'}`}>{n}</span>
-          {i < STEP_NAMES.length - 1 && <span className={`mx-1 h-px w-5 sm:w-9 ${done ? 'bg-green-600' : 'bg-gray-300'}`} aria-hidden="true" />}
-        </span>
-      );
-    })}
-  </nav>
-);
-
-const Table = ({ children }: { children: ReactNode }) => (
-  <div className="rounded-xl border border-gray-200 bg-slate-50 px-3.5 py-1 text-sm [&>div+div]:border-t [&>div+div]:border-gray-200">{children}</div>
-);
-const TRow = ({ a, b, bold }: { a: ReactNode; b: ReactNode; bold?: boolean }) => (
-  <div className={`flex items-baseline justify-between gap-4 py-2 ${bold ? 'font-semibold text-gray-900' : 'text-gray-600'}`}>
-    <span>{a}</span>
-    <span className="text-right font-mono text-[13px] font-semibold text-gray-900">{b}</span>
-  </div>
-);
-
-const Callout = ({ children, warm }: { children: ReactNode; warm?: boolean }) => (
-  <div className={`rounded-xl px-3.5 py-3 text-sm ${warm ? 'bg-orange-50 text-gray-900' : 'border border-gray-200 bg-slate-50 text-gray-600'}`}>{children}</div>
-);
-
-const Shell = ({ onExit, children }: { onExit: () => void; children: ReactNode }) => {
-  const navigate = useNavigate();
-  return (
-    <div className="min-h-screen bg-[#eef2f8]">
-      <header className="flex items-center justify-between border-b border-gray-200 bg-white px-8 py-4">
-        <span className="flex items-center gap-2 text-base font-bold text-primary"><img src={LogoIcon} alt="" className="h-8 w-8" />695</span>
-        <span className="text-sm text-gray-600">
-          Need help? <button type="button" className="font-semibold text-primary" onClick={onExit}>See plans</button> · <button type="button" className="font-semibold text-primary" onClick={() => navigate('/')}>Log in</button>
-        </span>
-      </header>
-      <main className="px-4 pb-10 pt-8">{children}</main>
-    </div>
-  );
-};
-const Card = ({ narrow, children }: { narrow: boolean; children: ReactNode }) => (
-  <div className={`mx-auto w-full rounded-2xl bg-white p-6 shadow-[0_6px_24px_rgba(20,30,60,0.08)] sm:p-8 ${narrow ? 'max-w-[640px]' : 'max-w-[1040px]'}`}>{children}</div>
-);
-const Actions = ({ children }: { children: ReactNode }) => (
-  <div className="sticky bottom-0 -mx-1 mt-2 flex gap-2 bg-white px-1 py-3">{children}</div>
-);
 
 const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initialTrial, initialCycle, onExit }: Props) => {
   const navigate = useNavigate();
@@ -154,8 +78,6 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
     () => (plan ? quoteSignUp({ plan, cycle, seats, trial: useTrial, today, taxRate: 0, trialDays: days }) : null),
     [plan, cycle, seats, useTrial, today, days],
   );
-  const products = visibleProducts(plans);
-  const buyable = plansForProduct(plans, product);
 
   const dErr = detailsErrors({ name, email, code, verified });
   const cErr = companyErrors({ company, country, size });
@@ -261,7 +183,6 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
   }
 
   const perWord = cycle === 'YEARLY' ? 'year' : 'month';
-  const selSeat = plan ? seatPrice(plan, cycle) : null;
 
   return (
     <Shell onExit={onExit}>
@@ -331,81 +252,11 @@ const SignUpSteps = ({ api, demo, plans, settings, today, initialPlanUuid, initi
           )}
 
           {step === 2 && (
-            <>
-              <h2 className="text-2xl font-bold">Choose your plan and seats</h2>
-              <p className="-mt-3 text-sm text-gray-500">Nothing is charged on this screen.</p>
-              <div role="tablist" aria-label="Category" className="flex flex-wrap gap-1 rounded-full border border-gray-200 px-3 py-2">
-                {products.map((p) => (
-                  <button key={p} type="button" role="tab" aria-selected={p === product} className={`rounded-full px-4 py-1.5 text-sm font-medium ${p === product ? 'bg-blue-50 text-primary' : 'text-gray-600'}`}
-                    onClick={() => setProduct(p)}>{publicTabName(p)}</button>
-                ))}
-              </div>
-              <div role="radiogroup" aria-label="Plan" className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {buyable.map((p) => {
-                  const sp = seatPrice(p, cycle);
-                  const sales = isSalesLed(p) || !sp;
-                  const on = planUuid === p.uuid;
-                  const badge = tierBadge(p);
-                  return (
-                    <label key={p.uuid} className={`flex flex-col gap-1 rounded-xl border p-3.5 text-sm ${on ? 'border-2 border-primary bg-blue-50' : sales ? 'border-gray-200 bg-slate-50' : 'border-gray-200'} ${sales ? 'cursor-default' : 'cursor-pointer'}`}>
-                      <input type="radio" name="su-plan" className="sr-only" aria-label={p.plan_name} disabled={sales} checked={on} onChange={() => { setPlanUuid(p.uuid); setTrial(trialOffered(p, settings) && trial); }} />
-                      <b>{p.plan_name}</b>
-                      {badge && <span className="text-[11px] font-semibold text-primary">{badge}</span>}
-                      <span className="mt-1 font-mono text-xl font-bold">{sales ? 'Let\u2019s talk' : formatCents(sp!.perMonthCents)}</span>
-                      <span className="text-xs text-gray-500">{sales ? 'priced for your team, on a quote' : 'per seat / month'}</span>
-                      <span className="text-xs text-gray-500">{sales ? <a className="font-semibold text-primary" href={TALK_TO_SALES_PATH}>Talk to sales</a> : [minSeatsLine(p), seatLine(p)].filter(Boolean).join(' \u00b7 ')}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              {show(planErr.plan) && <span role="alert" className="text-xs text-red-600">{planErr.plan}</span>}
-              {plan && canTrial && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={trial} onChange={(e) => setTrial(e.target.checked)} />
-                  <span><b>Start with a {days}-day free trial.</b> Nothing is charged today; the first bill is on {fmtDay(quote?.firstBill)}. Cancel before then and you pay nothing.</span>
-                </label>
-              )}
-              {plan && !canTrial && <p className="text-xs text-gray-500">No free trial on this plan.</p>}
-              {plan && (
-                <div className="rounded-xl border border-gray-200 text-sm [&>div+div]:border-t [&>div+div]:border-gray-200">
-                  <div className="px-4 py-3">
-                    <b>Billing cycle and seats</b>
-                    <p className="mt-1 text-xs text-gray-500">{plan.plan_name} is sold per seat: one seat per person who uses it, you included. You can add seats, or seats of other plans, any time.</p>
-                  </div>
-                  <div className="flex items-center justify-between gap-4 px-4 py-3">
-                    <div>
-                      <b>Billing cycle</b>
-                      <p className="text-xs text-gray-500">{cycle === 'YEARLY' ? 'Annual: paid once a year.' : 'Monthly: paid every month.'}{annualSavingPct(plan) !== null && cycle === 'MONTHLY' ? ` Pay annually and save ${annualSavingPct(plan)}%.` : ''}</p>
-                    </div>
-                    <div role="radiogroup" aria-label="Billing" className="flex gap-1 rounded-full border border-gray-200 p-1">
-                      {(['MONTHLY', 'YEARLY'] as Cycle[]).map((c) => (
-                        <button key={c} type="button" role="radio" aria-checked={cycle === c} className={`rounded-full px-4 py-1.5 text-sm font-medium ${cycle === c ? 'bg-blue-50 text-primary ring-1 ring-primary' : 'text-gray-600'}`} onClick={() => setCycle(c)}>
-                          {c === 'MONTHLY' ? 'Monthly' : 'Annual'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-4 px-4 py-3">
-                    <div>
-                      <label htmlFor="su-seats" className="font-bold">How many people?</label>
-                      <p className="text-xs text-gray-500">{planErr.seats && touched ? <span role="alert" className="text-red-600">{planErr.seats}</span> : quote ? `Your seat + ${Math.max(0, seats - 1)} more, ${quote.formula.split(' = ')[0].replace(' x ', ' \u00d7 ')} a ${perWord}.` : 'You count as one. You can add people later.'}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button type="button" aria-label="Fewer people" className="h-8 w-8 rounded-md border border-gray-300" onClick={() => setSeats(Math.max(1, (Number.isNaN(seats) ? 1 : seats) - 1))}>-</button>
-                      <input id="su-seats" type="number" min={1} className={`${input} w-24 text-right`} value={Number.isNaN(seats) ? '' : seats}
-                        onChange={(e) => setSeats(e.target.value === '' ? NaN : Number(e.target.value))} />
-                      <button type="button" aria-label="More people" className="h-8 w-8 rounded-md border border-gray-300" onClick={() => setSeats(Math.min(MAX_SEATS, (Number.isNaN(seats) ? 0 : seats) + 1))}>+</button>
-                    </div>
-                  </div>
-                </div>
-              )}
-              {quote && selSeat && (
-                <div className="flex items-baseline justify-between px-1 text-sm">
-                  <span>Subtotal, per {perWord}</span>
-                  <span className="font-mono text-xl font-bold">{formatCents(quote.subtotalCents)}</span>
-                </div>
-              )}
-            </>
+            <PlanPicker
+              plans={plans} product={product} onProduct={setProduct} plan={plan} onPick={(p) => { setPlanUuid(p.uuid); setTrial(trialOffered(p, settings) && trial); }}
+              cycle={cycle} onCycle={setCycle} seats={seats} onSeats={setSeats} trial={trial} onTrial={setTrial} canTrial={canTrial} days={days}
+              quote={quote} touched={touched} planErr={planErr} maxSeats={MAX_SEATS}
+            />
           )}
 
           {step === 3 && quote && plan && (

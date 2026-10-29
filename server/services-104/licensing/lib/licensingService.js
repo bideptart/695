@@ -802,6 +802,21 @@ function createLicensingService(deps) {
     async load(ctx, orgId) {
       const target = ctx.role === "super_admin" && orgId ? orgId : ctx.orgId;
       if (orgId && orgId !== ctx.orgId && ctx.role !== "super_admin") return fail("blocked", "You can only see your own organization.");
+      /* A company made by the existing sign-up after the go-live backfill has a
+         plan but no subscription yet: give it the one the backfill would have
+         (lib/ensureSubscription.js; idempotent, writes nothing when the backfill
+         would only report). Not for the Super Admin, who is view only. A failure
+         here never blocks the read: the snapshot then shows no subscription. */
+      if (ctx.role !== "super_admin" && target && typeof store.ensureSubscription === "function") {
+        try {
+          if (!(await store.getSubscription(target))) {
+            const r = await store.ensureSubscription(target);
+            if (r && r.created) await activity(ctx, target, "Subscription set up", `From the sign-up: ${(r.writes || []).filter((w) => w.what === "subscription").map((w) => `${w.cycle.toLowerCase()}, renews ${w.renewal} (${w.state})`).join("") || "plan of the company"}.`);
+          }
+        } catch (e) {
+          console.error("[licensing] ensureSubscription:", e && e.message);
+        }
+      }
       const snap = await snapshotFor(ctx, target);
       return snap ? { ok: true, snapshot: snap } : fail("invalid", "No such organization.");
     },
