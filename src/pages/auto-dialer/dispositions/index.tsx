@@ -1,11 +1,13 @@
 /* Campaign › Setup › Outcomes (the dispositions list), in the shape of the
  * owner's campaigns-role prototype (`scrOutcomes`).
  *
- * "Agent outcomes" are the AGENT rows of the same dispositions list the table
- * showed, with what each one does read from its own `outcome` block - the
- * same fields the New / Edit dialog saves. Columns the data does not hold
- * (counts as success, right person reached, note required, stop calling this
- * number) are left out rather than drawn empty.
+ * "Agent outcomes" are the AGENT rows of the same dispositions list, with what
+ * each one does read from its own `outcome` block - the same fields the New /
+ * Edit dialog saves. Each outcome is one row: name, what it counts as and when
+ * it is called again, then its rules as ✓ / — chips (no wide table, so nothing
+ * scrolls sideways). While the list loads, placeholder rows hold the space; if
+ * the request fails, the card says so and offers Try again instead of showing
+ * an empty list.
  *
  * "Set by the system" describes what the dialler records on its own. Its
  * wording follows the campaign settings that drive it (Campaign › Settings ›
@@ -14,7 +16,7 @@
  * SYSTEM rows of the dispositions list sit under it, read-only, as before. */
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cog, Pencil, Plus, Tag as TagIcon, Trash2 } from 'lucide-react';
+import { Check, Cog, Minus, Pencil, Plus, RotateCw, Tag as TagIcon, Trash2 } from 'lucide-react';
 import { handleAlert } from '@/lib/utils';
 import { deleteReposition, getDispositions } from '@/services/api';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -49,16 +51,13 @@ const COUNTS_AS: Record<string, { text: string; tone: string }> = {
   NEUTRAL: { text: 'Neutral', tone: '' },
 };
 
-const Yn = ({ on, label }: { on: boolean; label: string }) =>
-  on ? (
-    <span className="cx-out-yes" aria-label={`${label}: yes`} title="Yes">
-      ✓
-    </span>
-  ) : (
-    <span className="cx-out-no" aria-label={`${label}: no`} title="No">
-      —
-    </span>
-  );
+/* One rule of an outcome, as a chip: ✓ and the rule when it applies, — when it does not. */
+const Rule = ({ on, label }: { on: boolean; label: string }) => (
+  <span className={`cx-out-rule${on ? ' on' : ''}`} aria-label={`${label}: ${on ? 'yes' : 'no'}`}>
+    {on ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}
+    {label}
+  </span>
+);
 
 /* What a new campaign starts from (the campaign form's own defaults). */
 const D = PREVIW_INITIALS.dialerSetting as any;
@@ -125,7 +124,7 @@ const DispositionsList = () => {
 
   /* The same list route the table read, in one call. Its key starts with the
      table's old key, so the dialog's own refresh still reaches it. */
-  const { data: listData, isLoading } = useQuery({
+  const { data: listData, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['getDispositionsList', 'cx-outcomes'],
     enabled: canView,
     queryFn: () =>
@@ -206,102 +205,97 @@ const DispositionsList = () => {
         right={
           isLoading
             ? 'Loading…'
+            : isError
+            ? 'Not loaded'
             : `${agentRows.length} ${agentRows.length === 1 ? 'outcome' : 'outcomes'} · what picking each one does`
         }
       >
-        <div className="cx-tblwrap">
-          <table className="cx-tbl cx-out-tbl">
-            <thead>
-              <tr>
-                <th>Outcome</th>
-                {hasParents ? <th>Belongs to</th> : null}
-                <th>Counts as</th>
-                <th>Stop calling the person</th>
-                <th>Stop calling this number</th>
-                <th>Right person reached</th>
-                <th>Call again</th>
-                <th>Add to do-not-call</th>
-                <th>Note required</th>
-                <th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td className="empty" colSpan={hasParents ? 10 : 9}>
-                    Loading outcomes…
-                  </td>
-                </tr>
-              ) : !agentRows.length ? (
-                <tr>
-                  <td className="empty" colSpan={hasParents ? 10 : 9}>
-                    No outcomes yet. Press <b>New outcome</b> to add the first one agents can pick.
-                  </td>
-                </tr>
-              ) : (
-                agentRows.map((row) => {
-                  const o = row?.outcome || {};
-                  const again = callAgain(o);
-                  const parent = row?.disposition?.parent ? nameById.get(String(row.disposition.parent)) : '';
-                  return (
-                    <tr key={row?._id}>
-                      <td className="cx-out-name">
-                        <b style={{ '--dispo': row?.disposition?.colorCode || undefined } as CSSProperties}>
-                          {row?.disposition?.name || 'Unnamed outcome'}
-                        </b>
-                        {row?.disposition?.description ? (
-                          <span className="cx-health">{row.disposition.description}</span>
-                        ) : null}
-                      </td>
-                      {hasParents ? (
-                        <td className="cx-out-small">{parent || (row?.disposition?.parent ? 'A removed outcome' : 'Top level')}</td>
-                      ) : null}
-                      <td>
-                        <Tag tone={(COUNTS_AS[String(o?.countsAs || '').toUpperCase()] || COUNTS_AS.NEUTRAL).tone as any}>
-                          {(COUNTS_AS[String(o?.countsAs || '').toUpperCase()] || COUNTS_AS.NEUTRAL).text}
-                        </Tag>
-                      </td>
-                      <td>
-                        <Yn on={Boolean(o?.endsLead)} label="Stop calling the person" />
-                      </td>
-                      <td>
-                        <Yn on={Boolean(o?.stopNumber || o?.endsLead)} label="Stop calling this number" />
-                      </td>
-                      <td>
-                        <Yn on={Boolean(o?.rightParty)} label="Right person reached" />
-                      </td>
-                      <td className="cx-out-small">
-                        {again.text}
-                        {again.sub ? <span className="cx-health">{again.sub}</span> : null}
-                      </td>
-                      <td>
-                        <Yn on={Boolean(o?.addsToDnc)} label="Add to do-not-call" />
-                      </td>
-                      <td>
-                        <Yn on={Boolean(o?.noteRequired)} label="Note required" />
-                      </td>
-                      <td>
-                        <div className="cx-acts">
-                          <IconAction
-                            icon={Pencil}
-                            label={`Edit ${row?.disposition?.name || 'outcome'}`}
-                            reason={editReason}
-                            onClick={() => setModalState({ isModalOpen: true, selectedCampaign: row })}
-                          />
-                          <IconAction
-                            icon={Trash2}
-                            label={`Delete ${row?.disposition?.name || 'outcome'}`}
-                            reason={editReason}
-                            onClick={() => setShowDeleteConfirmation(row)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+        <div className="cx-out-list" aria-busy={isLoading || undefined}>
+          {isLoading ? (
+            <>
+              <p className="cx-out-loading" role="status">
+                Loading outcomes…
+              </p>
+              {[0, 1, 2].map((k) => (
+                <div className="cx-out-row cx-out-skel" key={k} aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              ))}
+            </>
+          ) : isError ? (
+            <div className="cx-out-empty bad" role="alert">
+              <b>Outcomes could not be loaded.</b>
+              <span>The campaign service did not answer. Your outcomes are not lost.</span>
+              <Btn icon={RotateCw} onClick={() => refetch()} disabled={isFetching}>
+                {isFetching ? 'Trying again…' : 'Try again'}
+              </Btn>
+            </div>
+          ) : !agentRows.length ? (
+            <div className="cx-out-empty">
+              No outcomes yet. Press <b>New outcome</b> to add the first one agents can pick.
+            </div>
+          ) : (
+            agentRows.map((row) => {
+              const o = row?.outcome || {};
+              const again = callAgain(o);
+              const counts = COUNTS_AS[String(o?.countsAs || '').toUpperCase()] || COUNTS_AS.NEUTRAL;
+              const parent = row?.disposition?.parent ? nameById.get(String(row.disposition.parent)) : '';
+              return (
+                <div className={`cx-out-row${hasParents ? ' has-parent' : ''}`} key={row?._id}>
+                  <div className="cx-out-name">
+                    <b style={{ '--dispo': row?.disposition?.colorCode || undefined } as CSSProperties}>
+                      {row?.disposition?.name || 'Unnamed outcome'}
+                    </b>
+                    {row?.disposition?.description ? (
+                      <span className="cx-health">{row.disposition.description}</span>
+                    ) : null}
+                  </div>
+                  {hasParents ? (
+                    <div className="cx-out-cell cx-out-parent">
+                      <span className="cx-out-lbl">Belongs to</span>
+                      <span className="cx-out-small">
+                        {parent || (row?.disposition?.parent ? 'A removed outcome' : 'Top level')}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="cx-out-cell cx-out-counts">
+                    <span className="cx-out-lbl">Counts as</span>
+                    <Tag tone={counts.tone as any}>{counts.text}</Tag>
+                  </div>
+                  <div className="cx-out-cell cx-out-again">
+                    <span className="cx-out-lbl">Call again</span>
+                    <span className="cx-out-small">
+                      {again.text}
+                      {again.sub ? <span className="cx-health">{again.sub}</span> : null}
+                    </span>
+                  </div>
+                  <div className="cx-acts">
+                    <IconAction
+                      icon={Pencil}
+                      label={`Edit ${row?.disposition?.name || 'outcome'}`}
+                      reason={editReason}
+                      onClick={() => setModalState({ isModalOpen: true, selectedCampaign: row })}
+                    />
+                    <IconAction
+                      icon={Trash2}
+                      label={`Delete ${row?.disposition?.name || 'outcome'}`}
+                      reason={editReason}
+                      onClick={() => setShowDeleteConfirmation(row)}
+                    />
+                  </div>
+                  <div className="cx-out-rules">
+                    <Rule on={Boolean(o?.endsLead)} label="Stop calling the person" />
+                    <Rule on={Boolean(o?.stopNumber || o?.endsLead)} label="Stop calling this number" />
+                    <Rule on={Boolean(o?.rightParty)} label="Right person reached" />
+                    <Rule on={Boolean(o?.addsToDnc)} label="Add to do-not-call" />
+                    <Rule on={Boolean(o?.noteRequired)} label="Note required" />
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
         <div className="cx-foot">
           <span>
@@ -318,29 +312,23 @@ const DispositionsList = () => {
         icon={Cog}
         right="When no person answers, the dialler records the outcome itself"
       >
-        <div className="cx-tblwrap">
-          <table className="cx-tbl cx-out-tbl">
-            <thead>
-              <tr>
-                <th>Result</th>
-                <th>What happens</th>
-                <th>Attempts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SYSTEM_RESULTS.map((r) => (
-                <tr key={r.name}>
-                  <td>
-                    <b>{r.name}</b>
-                  </td>
-                  <td className="cx-out-what">{r.what}</td>
-                  <td>
-                    <Tag tone={r.tone}>{r.attempts}</Tag>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="cx-out-sys" role="table" aria-label="Set by the system">
+          <div className="cx-out-sysh" role="row">
+            <span role="columnheader">Result</span>
+            <span role="columnheader">What happens</span>
+            <span role="columnheader">Attempts</span>
+          </div>
+          {SYSTEM_RESULTS.map((r) => (
+            <div className="cx-out-sysr" role="row" key={r.name}>
+              <b role="cell">{r.name}</b>
+              <span role="cell" className="cx-out-what">
+                {r.what}
+              </span>
+              <span role="cell">
+                <Tag tone={r.tone}>{r.attempts}</Tag>
+              </span>
+            </div>
+          ))}
         </div>
         <div className="cx-foot cx-out-foot">
           <span>
