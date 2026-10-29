@@ -140,15 +140,26 @@ export const chooseCampaignTimezone = ({
  */
 export const chooseSignupTimezone = ({
   browserZone,
+  countryIso,
   zones,
 }: {
   browserZone?: string | null;
+  /* Given by /get-started only (as on the Unified reference): then PST is the
+     fallback for the United States alone and any other country falls back to
+     the first zone in its own list. Without it the rule above is unchanged. */
+  countryIso?: string | null;
   zones: ReadonlyArray<string>;
 }): string => {
   const names = (Array.isArray(zones) ? zones : []).map(clean).filter(Boolean);
   const local = clean(browserZone);
   if (local && names.includes(local)) return local;
-  return PST_ZONE;
+  if (countryIso === undefined) return PST_ZONE;
+  const iso = clean(countryIso).toUpperCase();
+  if (iso === 'US') {
+    if (names.includes(PST_ZONE)) return PST_ZONE;
+    return names[0] || PST_ZONE;
+  }
+  return names[0] || '';
 };
 
 /** Country zones for a picker, plus PST when the chosen default is PST but the list lacks it. */

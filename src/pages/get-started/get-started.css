@@ -11,12 +11,98 @@
 .gs-rail li + li::before { content: ''; width: 28px; height: 1px; background: var(--line); margin-right: 2px; }
 .gs-rail li.current { color: var(--accent-ink); font-weight: 700; }
 .gs-rail li.done { color: var(--live); }
-.gs-dot { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 11px; border: 1px solid var(--line); background: var(--surface); font-size: 11px; font-weight: 700; }
+.gs-dot {
+  display: inline-flex;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
 .gs-rail li.current .gs-dot { border-color: var(--accent); background: var(--accent-wash); }
-.gs-rail li.done .gs-dot { border-color: var(--live); background: var(--live-wash); }
+/* Same 22px disc as the open and current steps — solid green with a white
+   tick so finished steps do not read as tiny pale beads. */
+.gs-rail li.done .gs-dot {
+  border-color: var(--live);
+  background: var(--live);
+  color: #fff;
+}
+.gs-rail li.done .gs-dot .ic,
+.gs-rail li.done .gs-dot svg {
+  color: #fff;
+  width: 12px !important;
+  height: 12px !important;
+}
 .gs-card { width: 100%; max-width: 640px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 28px 32px 32px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 14px; }
+.gs-otp-step { align-items: stretch; }
+/* One row of six boxes. They shrink on a phone and never wrap onto a second line. */
+.gs-otp-row { display: flex; justify-content: center; width: 100%; }
+.gs-otp-boxes {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 10px;
+  width: auto;
+  max-width: 100%;
+}
+.gs-otp-digit {
+  flex: 0 0 56px;
+  width: 56px !important;
+  min-width: 0;
+  max-width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  color: var(--ink);
+  outline: none;
+  caret-color: var(--accent);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.gs-otp-digit:hover { border-color: var(--accent-edge); }
+.gs-otp-digit:focus,
+.gs-otp-digit:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+.gs-otp-digit.invalid,
+.gs-otp-digit.invalid:focus {
+  border-color: var(--crit);
+  box-shadow: 0 0 0 2px var(--crit-wash);
+}
+.gs-fine.gs-otp-hint { text-align: center; color: var(--ink-2); font-weight: 500; }
+.gs-fine.gs-otp-hint strong { color: var(--ink); font-weight: 700; }
+.gs-otp-resend {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.gs-otp-resend:hover { text-decoration: underline; }
+@media (max-width: 480px) {
+  .gs-otp-boxes { gap: 6px; width: 100%; }
+  .gs-otp-digit { flex: 1 1 0; width: auto !important; max-width: none; height: 48px; font-size: 18px; }
+}
 .gs-card.gs-narrow { max-width: 480px; }
-.gs-card.gs-wide { max-width: 760px; }
+.gs-card.gs-wide, .gs-card.gs-setup { max-width: 760px; }
 .gs-card h1 { margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -0.035em; }
 .gs-card .gs-h2 { margin: 10px 0 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
 .gs-sub { margin: -6px 0 0; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
@@ -68,6 +154,12 @@
 .gs-progress li.stuck { color: var(--warn); font-weight: 600; }
 .gs-pick small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
 .gs-fault { margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--crit-wash); color: var(--crit); font-size: 12.5px; line-height: 1.5; font-weight: 600; }
+.gs-where { margin-top: 8px; }
+.gs-stock-empty { margin: 2px 0 0; padding: 16px 18px; border-radius: 12px; background: var(--crit-wash); border: 1px solid color-mix(in srgb, var(--crit) 22%, transparent); }
+.gs-stock-empty strong { display: block; margin: 0 0 4px; color: var(--crit); font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }
+.gs-stock-empty p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.55; font-weight: 500; }
+.gs-actions-pair .btn { flex: 1 1 0; justify-content: center; }
+.gs-actions-pair .btn.primary { flex: 1 1 0; }
 .gs-countdown { float: right; font-weight: 500; color: var(--ink-2); }
 .gs-numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .gs-number { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font: inherit; font-family: var(--mono); font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left; }
@@ -79,7 +171,11 @@
 .mcm-page .mcm-field.invalid { border-color: var(--crit); box-shadow: 0 0 0 2px var(--crit-wash); }
 .gs-ok { margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--live-wash); color: var(--live); font-size: 12.5px; line-height: 1.5; font-weight: 600; }
 .gs-warn { margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--warn-wash); color: var(--warn); font-size: 12.5px; line-height: 1.5; font-weight: 600; }
-.gs-resumed { width: 100%; max-width: 640px; }
+/* Unlike .gs-note's other uses, this one sits alone above the card rather
+   than inside it next to other left-aligned form content, so left-aligned
+   text just reads as adrift in a wide, centered banner. Centering it matches
+   how this file already treats every other standalone message (.gs-fine). */
+.gs-resumed { width: 100%; max-width: 640px; text-align: center; }
 .gs-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .gs-fine.gs-left { text-align: left; color: var(--warn); font-weight: 600; }
 /* The payment component's own button: full width and primary like every other
@@ -93,7 +189,24 @@
   .gs-main { padding: 20px 12px 40px; }
   .gs-card { padding: 20px 18px 24px; }
   .gs-grid2, .gs-grid3 { grid-template-columns: 1fr; }
-  /* Narrow screens: dots only, except the current step, which keeps its name. */
+  /* Narrow screens: dots only, except the current step, which keeps its name.
+     Slightly smaller circles and shorter joins, with space at both edges. */
+  .gs-rail { gap: 6px; max-width: 100%; padding: 0 4px; box-sizing: border-box; }
+  .gs-rail li:not(.current) { font-size: 0; gap: 0; }
+  /* Keep every rail disc the same size on a phone — shrinking only the finished
+     checkmarks made them look like a different, smaller control. */
+  .gs-rail .gs-dot { width: 22px; height: 22px; border-radius: 999px; font-size: 11px; }
+  .gs-rail li.current { font-size: 12px; }
+  .gs-rail li + li::before { width: 10px; }
+}
+/* An ordinary tablet or a laptop window that isn't maximised: wide enough
+   that the rule above no longer applies, but "Your details" is still two
+   words - at 721-800px it wraps onto a second line inside its own <li>,
+   which makes that step taller than the other five and throws the whole row
+   out of vertical line. Nothing else in the block above needs to change in
+   this range (the header padding and the two-column form grids are fine
+   here), so this repeats only the rail's own dots-only treatment. */
+@media (min-width: 721px) and (max-width: 820px) {
   .gs-rail li:not(.current) { font-size: 0; gap: 0; }
   .gs-rail li .gs-dot { font-size: 11px; }
   .gs-rail li.current { font-size: 12px; }
@@ -123,7 +236,11 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   .gs-header { height: 56px; padding: 0 14px; }
   .gs-brand img { height: 26px; }
   .gs-help { font-size: 12px; }
-  .gs-main { padding: 16px 10px 32px; gap: 16px; }
+  .gs-main { padding: 16px 18px 32px; gap: 16px; }
+  .gs-rail { gap: 4px; padding: 0 2px; }
+  .gs-rail .gs-dot { width: 22px; height: 22px; border-radius: 999px; font-size: 11px; }
+  .gs-rail .gs-dot .ic { width: 12px !important; height: 12px !important; }
+  .gs-rail li + li::before { width: 8px; margin-right: 0; }
   .gs-card { padding: 18px 14px 20px; border-radius: var(--r); }
   .gs-card h1 { font-size: 20px; }
   .gs-otp { font-size: 22px; letter-spacing: 0.25em; }
@@ -144,7 +261,7 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 @media (min-width: 1600px) {
   .gs-main { padding-top: 56px; gap: 26px; }
   .gs-card { max-width: 700px; }
-  .gs-card.gs-wide { max-width: 840px; }
+  .gs-card.gs-wide, .gs-card.gs-setup { max-width: 840px; }
   .gs-card.gs-narrow { max-width: 520px; }
 }
 /* The Stripe element and its button must never overflow a narrow card. */
@@ -230,10 +347,7 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   animation: gs-spin 0.6s linear infinite;
 }
 
-/* "Setting things up": a spinning ring while working, a mini version of the
-   same spinner inline in the checklist. */
-.gs-working-badge { width: 46px; height: 46px; margin: 2px auto 4px; }
-.gs-spin-ring { display: block; width: 100%; height: 100%; border-radius: 50%; border: 3px solid var(--accent-wash); border-top-color: var(--accent); animation: gs-spin 0.9s linear infinite; }
+/* Checklist row spinner while the company workspace is still building. */
 .gs-mini-spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-wash); border-top-color: var(--accent); animation: gs-spin 0.7s linear infinite; }
 
 /* The finish line: a drawn checkmark, a soft pulse ring behind it, and a
@@ -279,15 +393,58 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
    the screen, and - because a clipped box has a min-content width of zero -
    lets this wrapper report the width actually available, which is what the
    measurement below feeds back to the button. Left uncontained the two ratchet
-   each other upwards and the button never comes back down after a resize. */
-.gs-oauth-wrap { margin-top: 6px; min-height: 44px; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
-.gs-oauth-status { margin: 6px 0 0; }
+   each other upwards and the button never comes back down after a resize.
+   A little padding keeps Google's pill border/shadow from being shaved off. */
+.gs-oauth-wrap {
+  margin-top: 12px;
+  min-height: 48px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 4px 2px;
+}
+.gs-google-btn {
+  position: relative;
+  width: 100%;
+  height: 40px;
+  max-width: 400px;
+}
+.gs-google-btn-face {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid #747775;
+  border-radius: 20px;
+  background: #fff;
+  font-family: "Google Sans", Roboto, Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.25px;
+  color: #1f1f1f;
+  box-sizing: border-box;
+}
+.gs-google-btn-gis {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 40px;
+  overflow: hidden;
+  opacity: 0;
+}
+.gs-oauth-status { margin: 8px 0 0; }
 .gs-email-link {
   align-self: flex-start;
-  margin-top: 2px;
   background: none;
   border: none;
-  padding: 0;
+  padding: 4px 0;
+  margin-top: 4px;
   font: inherit;
   font-weight: 700;
   font-size: 14px;
@@ -300,7 +457,7 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   gap: 6px;
 }
 .gs-email-link:hover { color: var(--accent); }
-.gs-welcome-fine { text-align: left; margin-top: 8px; }
+.gs-welcome-fine { text-align: left; }
 
 .gs-welcome-right { flex: 1 1 380px; min-width: 260px; display: flex; align-items: center; justify-content: center; }
 .gs-hero-panel {
@@ -364,11 +521,17 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
      heights - padding the card out with several hundred pixels of empty
      space that has nothing in it. */
   .gs-welcome-left, .gs-welcome-right { flex: 0 0 auto; }
-  /* The panel centres its children on the cross axis, which stacked means
-     horizontally: the copy ends up a narrow ribbon floating in the middle
-     with dead space either side. Full width matches the desktop layout,
-     where the copy starts at the panel's padding edge. */
-  .gs-welcome-left { align-self: stretch; }
+  /* Stacked: centre the copy block so eyebrow, heading, Google, email link
+     and fine print read as one column on tablets and phones. */
+  .gs-welcome-left {
+    align-self: stretch;
+    align-items: center;
+    text-align: center;
+  }
+  .gs-welcome-sub { margin-left: auto; margin-right: auto; }
+  .gs-oauth-wrap { display: flex; flex-direction: column; align-items: center; }
+  .gs-email-link { align-self: center; }
+  .gs-welcome-fine { text-align: center; }
   /* The 260px floor keeps the illustration readable beside the copy; stacked
      it has the full width and the floor only causes overflow on the
      narrowest phones. */
@@ -393,6 +556,30 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 @media (min-width: 561px) and (max-width: 860px) {
   .gs-hero-panel { flex-direction: row; align-items: center; gap: 28px; padding: 32px 24px; }
   .gs-hero-dialer, .gs-hero-video { width: 210px; }
+}
+/* An ordinary, un-maximised browser window: copy and illustration are still
+   side by side here (.gs-welcome only stacks them below 861px), but the
+   illustration column itself has shrunk to somewhere around 350-434px -
+   `.gs-welcome-right`'s flex-basis loses the tug-of-war with `.gs-welcome-left`
+   once the shared `.gs-welcome` runs out of its own 1080px cap. The dialer and
+   video cards are pinned by fixed pixel widths (176px, 216px) at diagonal
+   corners (top-left, bottom-right) of that column; that layout only clears
+   itself once the column is wider than roughly 445px, which does not happen
+   again until the viewport reaches about 1280px. Below that, this repeats the
+   same static, stacked-not-overlapping arrangement the narrower breakpoints
+   above already use, just inside a column that is still beside the copy
+   rather than a full-width band beneath it. */
+@media (min-width: 861px) and (max-width: 1279px) {
+  .gs-hero-panel {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px 16px;
+  }
+  .gs-hero-dialer, .gs-hero-video { position: static; width: 190px; transform: none; }
 }
 @media (max-width: 480px) {
   .gs-main-welcome { padding: 40px 16px; }
@@ -423,13 +610,18 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   z-index: 60;
   display: flex;
   align-items: center;
+  /* When the card is taller than the viewport, "safe" falls back to the start
+     so the top of the form is reachable by scrolling — plain center clips it. */
+  align-items: safe center;
   justify-content: center;
   padding: 24px;
   background: rgba(13, 21, 38, 0.55);
   background: color-mix(in srgb, var(--ink) 55%, transparent);
   backdrop-filter: blur(3px);
   animation: gs-gate-in 0.2s ease both;
+  overflow-x: hidden;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .gs-gate-card {
   position: relative;
@@ -442,6 +634,9 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   padding: 30px 30px 26px;
   box-shadow: var(--shadow-lg);
   animation: gs-gate-card-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  height: auto;
+  max-height: none;
+  overflow: visible;
 }
 .gs-gate-card:focus { outline: none; }
 .gs-gate-card form,
@@ -468,15 +663,147 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .gs-gate-x:hover { background: var(--surface-3); color: var(--ink); }
+
+/* Identify email modal: progressive email → names → OTP, same tokens. */
+.gs-identify-card { max-width: 560px; }
+.gs-identify-form,
+.gs-identify-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gs-identify-head { display: flex; flex-direction: column; gap: 6px; }
+.gs-identify-head h1 { margin: 0 34px 0 0; }
+.gs-identify-head .gs-sub { margin: 0; line-height: 1.45; }
+.gs-identify-email { gap: 6px; }
+.gs-identify-email-input {
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.gs-identify-email > .gs-identify-status,
+.gs-identify-email > .gs-ok.gs-identify-status,
+.gs-identify-email > .gs-err {
+  box-sizing: border-box;
+}
+.gs-identify-status { margin: 0; }
+.gs-identify-email > .gs-ok.gs-identify-status {
+  padding: 0;
+  background: none;
+}
+.gs-identify-names {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: gs-identify-reveal 0.22s ease both;
+}
+.gs-identify-otp {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  animation: gs-identify-reveal 0.22s ease both;
+}
+.gs-identify-otp-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+}
+.gs-identify-otp .gs-otp-row { margin-top: 0; }
+.gs-identify-otp .gs-err,
+.gs-identify-otp .gs-ok { text-align: left; }
+.gs-identify-resume .gs-choice-list { margin-top: 2px; }
+.gs-choice-primary {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.gs-choice-primary:hover {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.gs-choice-secondary {
+  background: var(--surface);
+}
+.gs-identify-text-link {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.gs-identify-text-link:hover { text-decoration: underline; }
+@keyframes gs-identify-reveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs-identify-names,
+  .gs-identify-otp { animation: none; }
+}
+
 @keyframes gs-gate-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes gs-gate-card-in { from { opacity: 0; transform: translateY(12px) scale(0.985); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .gs-gate, .gs-gate-card { animation: none; }
 }
 @media (max-width: 560px) {
-  .gs-gate { padding: 0; align-items: stretch; }
-  .gs-gate-card { max-width: none; margin: 0; border: 0; border-radius: 0; min-height: 100%; padding: 56px 20px 28px; }
+  /* Keep the same floating modal as desktop — margins, radius, auto height —
+     so phones do not stretch a full-bleed sheet. The overlay stays the
+     scrollport when names, errors, or Turnstile make the card taller. */
+  .gs-gate {
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    align-items: safe center;
+    justify-content: center;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .gs-gate-card {
+    width: 100%;
+    max-width: 400px;
+    margin: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
+    box-sizing: border-box;
+    padding: 22px 18px 20px;
+  }
+  /* Match .gs-card h1 / .gs-sub scale used on the rest of the phone flow. */
+  .gs-gate-card h1,
+  .gs-identify-head h1 { font-size: 20px; }
+  .gs-identify-head .gs-sub { font-size: 13px; line-height: 1.5; }
+  .gs-identify-card { max-width: 400px; }
+  .gs-identify-form,
+  .gs-identify-resume { gap: 12px; }
+  .gs-identify-names { gap: 12px; }
+  .gs-gate-card .gs-actions { margin-top: 2px; gap: 8px; }
+  .gs-gate-card .gs-fine {
+    margin-top: 4px;
+    padding-bottom: 0;
+    font-size: 12px;
+  }
 }
+
+/* While the identify sheet is open, only it scrolls — the welcome page behind
+   must not move under a finger swipe on the modal. */
+html:has(.gs-gate) { overflow: hidden; height: 100%; }
+html:has(.gs-gate) body,
+html:has(.gs-gate) #root { overflow: hidden; height: 100%; }
 
 /* The email, once it has passed its code: shown on the details screen as a
    settled fact rather than asked for a second time. */
@@ -534,8 +861,58 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 .gs-choice, .gs-pick, .gs-plan, .gs-number, .gs-page .btn { min-height: 44px; }
 @media (hover: none) {
   .gs-gate-x { width: 38px; height: 38px; }
+  /* Same fix as above for the two other text-only "links" in this flow: the
+     hit area grows without moving the visible logo/text, via a negative
+     margin that cancels the added padding out of the surrounding layout. */
+  .gs-brand { display: inline-flex; align-items: center; padding: 8px 6px; margin: -8px -6px; }
+  .gs-verified-change { display: inline-flex; align-items: center; min-height: 44px; padding: 4px; margin: -4px; }
   .gs-email-link { padding: 6px 0; }
 }
+
+/* The seat stepper's own -/+ buttons carry the shared app's ".mini" class
+   (26px, sized for a mouse), not ".btn", so the 44px rule above never
+   matches them. Scoped to this flow only - ".mini" is used at its original
+   size elsewhere in the product. */
+/* The shared `.mini` is `inline-flex` with no `justify-content`, which is
+   fine at its own 26px - a single glyph plus equal padding looks centred
+   without help. Stretching it to a 44px touch target here left the "flex-
+   start" default in charge of the extra width, so the -/+ sign sat against
+   the left edge instead of in the middle of the wider box. */
+.gs-page .mini { min-height: 44px; min-width: 44px; justify-content: center; }
+
+/* The shared settings-row component (billing cycle, seat count) stacks its
+   control below its label at 640px, a threshold sized for the longer labels
+   and wider controls it carries on other screens across the app. This flow's
+   own two rows are short enough to stay side by side well under that, so on
+   this page only, it keeps the shared component's normal row layout down to
+   a real phone width instead - the shared 640px rule still applies below
+   that, exactly as everywhere else it's used. */
+@media (min-width: 481px) and (max-width: 640px) {
+  .gs-page .mcm-setrow { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 20px; }
+  .gs-page .mcm-setrow-c { max-width: 280px; }
+}
+
+/* A number's own formatted digits, and the trial price/day count, are built
+   from live data rather than typed by hand, so unlike every other label on
+   this flow they can be longer than the button was designed for. Letting
+   them wrap keeps the button height honest instead of clipping the text. */
+@media (max-width: 480px) {
+  .gs-actions .btn { white-space: normal; height: auto; line-height: 1.3; }
+  .mcm-page .gs-stripe .justify-end > button { height: auto; min-height: 44px; white-space: normal; line-height: 1.3; padding: 10px 14px; }
+}
+/* The 480px order-row fix above stops one media step short of the tablet/
+   landscape-phone band the rest of this file treats as "small": between
+   481 and 560px an amount is still forced onto one line next to its label. */
+@media (min-width: 481px) and (max-width: 560px) {
+  .gs-order > div { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .gs-order > div > span:last-child { text-align: left; white-space: normal; }
+}
+
+/* Cloudflare's own "flexible" Turnstile size still floors out around 300px
+   wide. The gate card's content area is narrower than that at a 320px
+   viewport; scrolling the widget in place beats it forcing the whole page
+   wider than the screen. */
+.gs-captcha { overflow-x: auto; }
 
 /* The rail wraps instead of overflowing: the longest path is six steps, which
    does not fit on one line at 320px even as bare dots. */
@@ -559,18 +936,21 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   .gs-main { padding-bottom: max(32px, env(safe-area-inset-bottom)); }
   .gs-loading { bottom: max(16px, env(safe-area-inset-bottom)); left: max(16px, env(safe-area-inset-left)); }
 
-  /* Safari zooms the page in when a focused field is under 16px, and it does
-     not zoom back out. Every field on this flow is a first impression. */
+  /* Safari zooms when a focused field is under 16px. Match the phone type
+     scale below (14px) so inputs do not read larger than labels. */
   .gs-page input:not([type='checkbox']):not([type='radio']),
   .gs-page select,
-  .gs-page textarea { font-size: 16px; }
+  .gs-page textarea,
+  /* NumberPicker (src/components/numbers/number-picker.tsx) reuses this
+     file's markup and classes from inside `.mcm-dialog`, not `.gs-page` -
+     `.mcm-dialog .gs-card` is that component's own signature, so this
+     reaches its fields without touching the other, unrelated dialogs that
+     also happen to use the generic `.mcm-dialog` wrapper. */
+  .mcm-dialog .gs-card input:not([type='checkbox']):not([type='radio']),
+  .mcm-dialog .gs-card select,
+  .mcm-dialog .gs-card textarea { font-size: 14px; }
 }
-@media (max-width: 560px) {
-  .gs-gate-card {
-    padding-top: max(56px, calc(env(safe-area-inset-top) + 44px));
-    padding-bottom: max(28px, env(safe-area-inset-bottom));
-  }
-}
+/* Phone gate padding and type scale live with the modal rules above. */
 
 /* 320-360px: the two-up grids stop being two-up. Below this width a pair of
    number tiles leaves roughly nine characters per tile, and the numbers are
@@ -592,6 +972,405 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   .gs-main { padding-top: 16px; padding-bottom: 24px; }
   .gs-main-welcome { padding: 20px 16px; }
   .gs-hero-panel { min-height: 0; }
-  .gs-gate { align-items: flex-start; padding-top: 12px; padding-bottom: 12px; }
-  .gs-gate-card { margin: 0 auto; }
+  .gs-gate {
+    align-items: flex-start;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .gs-gate-card {
+    margin: 0 auto;
+    min-height: 0;
+  }
+}
+
+/* Every other control on this flow is drawn by this file; a <select>'s own
+   dropdown arrow is the one piece still left to the browser/OS, and it does
+   not always centre itself the way the rest of this design expects. Drawing
+   it ourselves makes it consistent everywhere this flow uses a select,
+   instead of leaving it to whichever engine renders the page. */
+.gs-page select.mcm-field,
+.mcm-dialog .gs-card select.mcm-field {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 10px 6px;
+  padding-right: 32px;
+}
+
+/* --- visual polish -------------------------------------------------------
+   Same layout, same words; a finer finish. Every rule is scoped to this flow
+   (.gs-page) or to the shared number picker's own card (.mcm-dialog
+   .gs-card), so mcm-page.css and the rest of the app are untouched. Sizes
+   that the responsive rules above change at small widths are deliberately
+   not restated here: this block comes last, so restating them would undo
+   those breakpoints. */
+
+/* Cards: a soft layered shadow in place of the near-invisible hairline one. */
+.gs-card, .gs-welcome {
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04), 0 14px 36px -16px rgba(13, 21, 38, 0.18);
+}
+
+/* Type: body copy and labels read a step larger. */
+.gs-sub { font-size: 14px; line-height: 1.6; }
+.gs-field > span { font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.gs-field small { font-size: 12.5px; }
+.gs-q { font-size: 13px; font-weight: 600; color: var(--ink); }
+.gs-choice strong, .gs-pick, .gs-plan strong { font-size: 14px; }
+.gs-choice span, .gs-plan small { font-size: 13px; }
+.gs-pick small, .gs-number small { font-size: 12px; }
+.gs-note, .gs-ok, .gs-warn, .gs-fault { font-size: 13.5px; }
+
+/* Fields: taller, a lighter placeholder, a gentle hover, and a soft focus
+   ring instead of a hard outline. The one-box OTP keeps its own large
+   size. An invalid field keeps its red border through hover and focus. */
+.gs-page .mcm-field:not(.gs-otp),
+.mcm-dialog .gs-card .mcm-field {
+  min-height: 44px;
+  padding: 10px 23px;
+  border-radius: 10px;
+  font-size: 14.5px;
+}
+/* The shared field padding above is more specific than the select rule, so it
+   was putting the word on the arrow. This one wins, and leaves a clear gap. */
+.gs-page select.mcm-field:not(.gs-otp),
+.mcm-dialog .gs-card select.mcm-field:not(.gs-otp) {
+  padding: 10px 44px 10px 16px;
+  background-position: right 16px center;
+}
+.gs-page select.gs-cycle {
+  min-width: 180px;
+}
+.gs-page .mcm-field,
+.mcm-dialog .gs-card .mcm-field {
+  background-color: var(--surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.gs-page .mcm-field::placeholder,
+.mcm-dialog .gs-card .mcm-field::placeholder { color: var(--ink-4); }
+.gs-page .mcm-field:hover,
+.mcm-dialog .gs-card .mcm-field:hover { border-color: var(--accent-edge); }
+.gs-page .mcm-field:focus,
+.gs-page .mcm-field:focus-visible,
+.mcm-dialog .gs-card .mcm-field:focus,
+.mcm-dialog .gs-card .mcm-field:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+.gs-page .mcm-field.invalid,
+.gs-page .mcm-field.invalid:hover,
+.gs-page .mcm-field.invalid:focus {
+  border-color: var(--crit);
+  box-shadow: 0 0 0 3px var(--crit-wash);
+}
+
+/* Buttons: one radius and weight; the secondary reads as a clean outline. */
+.gs-page .btn { border-radius: 12px; font-size: 14px; }
+.gs-page .btn.ghost { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
+.gs-page .btn.ghost:hover:not(:disabled) { background: var(--surface-2); }
+.mcm-page .gs-stripe .justify-end > button { border-radius: 12px; min-height: 44px; }
+
+/* The seat stepper's own -/+ follow the accent, not the AI violet the
+   shared .mini hover uses elsewhere. */
+.gs-page .mini { font-size: 16px; border-radius: 10px; }
+.gs-page .mini:hover:not(:disabled) { border-color: var(--accent-edge); color: var(--accent-ink); }
+
+/* Tiles: every kind gets the hover border, and a chosen one gets a tick.
+   Room for the tick is kept on every tile, chosen or not, so picking one
+   never shifts its text. */
+.gs-pick:hover, .gs-plan:hover { border-color: var(--accent-edge); }
+.gs-page .gs-pick, .gs-page .gs-plan, .gs-page .gs-number,
+.mcm-dialog .gs-card .gs-pick, .mcm-dialog .gs-card .gs-number {
+  position: relative;
+  padding-right: 36px;
+}
+.gs-page .gs-pick.on, .gs-page .gs-plan.on, .gs-page .gs-number.on,
+.mcm-dialog .gs-card .gs-pick.on, .mcm-dialog .gs-card .gs-number.on {
+  padding-right: 35px;
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+.gs-pick.on::after, .gs-plan.on::after, .gs-number.on::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
+}
+.gs-plan .num { font-size: 22px; font-weight: 700; }
+
+/* A phone number has to stay on one line to be read; below 480px there is
+   not room for two tiles (plus the tick) side by side, so it is one per row. */
+@media (max-width: 480px) {
+  .gs-numbers,
+  .mcm-dialog .gs-card .gs-numbers { grid-template-columns: 1fr; }
+}
+
+/* Order summary: roomier rows, and the total set apart on a tinted band. */
+.gs-order { padding: 6px 18px; }
+.gs-order > div { font-size: 14px; padding: 12px 0; }
+.gs-order > div > span:last-child { color: var(--ink); font-weight: 600; }
+.gs-order > div.gs-order-total {
+  margin: 6px -10px;
+  padding: 12px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 15px;
+}
+.gs-order > div.gs-order-total > span:last-child { font-size: 17px; font-weight: 800; }
+.gs-order small { font-size: 12.5px; }
+
+/* The agreement tick box, drawn to match the rest of the form. Still the
+   real checkbox, so the label, keyboard and validation are unchanged. */
+.gs-page .gs-agree { font-size: 13.5px; }
+.gs-page .gs-agree input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid var(--ink-4);
+  border-radius: 5px;
+  background: var(--surface) center / 12px no-repeat;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.gs-page .gs-agree input[type='checkbox']:hover { border-color: var(--accent); }
+.gs-page .gs-agree input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.gs-page .gs-agree input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* "Setting up": each row's state as a small round badge. Pending rows carry
+   no icon in the markup, so an empty ring stands in for one. Done rows use a
+   solid green disc with a white tick — same 22px as the spinner — so the mark
+   reads clearly on a phone instead of a faint wash around a tiny glyph. */
+.gs-progress li {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 14px;
+  padding: 13px 0;
+  gap: 12px;
+}
+.gs-card.gs-setup { padding: 36px 40px 40px; gap: 18px; }
+.gs-card.gs-setup h1 { font-size: 28px; }
+.gs-card.gs-setup .gs-sub { font-size: 15.5px; }
+.gs-card.gs-setup .gs-progress li { padding: 16px 0; font-size: 15px; }
+.gs-card.gs-setup .gs-actions { margin-top: 12px; }
+.gs-card.gs-setup .gs-actions .btn.primary { min-height: 48px; justify-content: center; }
+@media (max-width: 720px) {
+  .gs-card.gs-setup { padding: 20px 18px 24px; }
+  .gs-card.gs-setup h1 { font-size: 22px; }
+  .gs-card.gs-setup .gs-progress li { font-size: 14px; padding: 14px 0; }
+}
+.gs-progress-tick {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--live);
+  color: #fff;
+}
+/* Ic sets width/height inline from its size prop — keep the glyph at 12px
+   inside the 22px disc so it matches the spinner and the pending ring. */
+.gs-progress-tick .ic {
+  width: 12px !important;
+  height: 12px !important;
+  color: #fff;
+}
+.gs-progress li > .gs-mini-spin { flex: 0 0 auto; width: 22px; height: 22px; border-width: 2.5px; }
+.gs-progress li:not(.done):not(.busy):not(.stuck)::before,
+.gs-progress li.stuck::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--line);
+  box-sizing: border-box;
+}
+.gs-progress li.stuck::before { border: 2px solid var(--warn); background: var(--warn-wash); }
+
+/* The card-details note, with a shield so it reads as the reassurance it is. */
+.gs-secure { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.gs-secure .ic { flex: 0 0 auto; width: 14px; height: 14px; color: var(--live); }
+
+
+/* The header stays the same white bar on every step, including the ones after
+   the welcome screen. The step progress sits under it, directly above the form. */
+
+/* The MCM wordmark is wide (3:1), so it is sized by height. */
+.gs-brand img { width: auto; }
+
+/* Buttons: a primary with depth; a disabled one keeps the app's grey look
+   (index.css sets the grey colour; the gradient would paint over it). */
+.gs-page .btn.primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 85%, #fff) 0%, var(--accent) 60%, var(--accent-ink) 100%);
+  border-color: transparent;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 8px 18px -8px var(--accent);
+  font-weight: 700;
+}
+.gs-page .btn.primary:disabled { background-image: none; box-shadow: none; }
+
+/* Fields: a light grey fill that turns white when used. */
+.gs-topbar-page .mcm-field:not(.gs-otp) { background-color: var(--surface-2); }
+.gs-topbar-page .mcm-field:not(.gs-otp):hover,
+.gs-topbar-page .mcm-field:not(.gs-otp):focus { background-color: var(--surface); }
+
+/* Narrow screens (dots-only rail): the step row spreads across the width,
+   first dot at the left edge and last dot at the right, with every joining
+   line the same length. Each step keeps its own width (dot, plus the name on
+   the current one) and the spare room is shared equally between the lines.
+   Capped at 480px so on a tablet the lines do not stretch out; on a phone
+   that is the full width. */
+@media (max-width: 820px) {
+  .gs-main > .gs-rail { width: 100%; max-width: 640px; gap: 6px; flex-wrap: nowrap; }
+  .gs-rail li { white-space: nowrap; }
+  .gs-rail li + li { flex: 1 1 auto; }
+  .gs-rail li + li::before { flex: 1 1 auto; width: auto; min-width: 10px; margin-right: 6px; }
+}
+/* Smallest phones: tighter spacing so six dots and the current step's name
+   still fit on one line. */
+@media (max-width: 360px) {
+  .gs-main > .gs-rail { gap: 3px; }
+  .gs-rail li + li::before { min-width: 6px; margin-right: 3px; }
+  .gs-rail li.current { font-size: 11.5px; gap: 5px; }
+}
+
+/* Phones: a heading with a Back button beside it (the payment steps) wraps,
+   and Back ended up wedged between the heading and the text under it. Put it
+   above the heading instead, compact, with a left chevron - where "go back"
+   is expected on a phone. The words and the button are unchanged. */
+   @media (max-width: 560px) {
+    .gs-title-row { flex-direction: column-reverse; align-items: flex-start; gap: 12px; }
+    .gs-page .gs-title-row .btn { min-height: 36px; height: 36px; padding: 0 12px 0 10px; font-size: 13px; gap: 6px; }
+    .gs-page .gs-title-row .btn::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-left: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: translateX(2px) rotate(45deg);
+    }
+  }
+@media (max-width: 480px) {
+  .gs-actions.gs-actions-pair { flex-direction: column; }
+}
+
+/* --- phone type + spacing (after polish) ---------------------------------
+   The polish block above bumps body copy for desktop. This pass comes last
+   so phones get a tighter scale across every step and modal — closer to how
+   pricing / login read at 375px — without undoing desktop. Inputs stay at
+   16px so Safari does not zoom on focus. */
+@media (max-width: 560px) {
+  .gs-header { height: 52px; padding: 0 14px; }
+  .gs-brand img { height: 24px; }
+  .gs-help { font-size: 11.5px; }
+  .gs-main { padding: 14px 14px 28px; gap: 14px; }
+
+  .gs-card {
+    padding: 16px 14px 18px;
+    gap: 12px;
+    border-radius: var(--r);
+  }
+  .gs-card h1,
+  .gs-gate-card h1,
+  .gs-identify-head h1 { font-size: 18px; letter-spacing: -0.03em; line-height: 1.25; }
+  .gs-card .gs-h2 { font-size: 14px; }
+  .gs-sub,
+  .gs-identify-head .gs-sub,
+  .gs-gate-card .gs-sub { font-size: 12.5px; line-height: 1.45; }
+
+  .gs-field > span,
+  .gs-identify-otp-label { font-size: 12px; }
+  .gs-field small,
+  .gs-identify-status { font-size: 11.5px; line-height: 1.45; }
+  .gs-fine,
+  .gs-gate-card .gs-fine { font-size: 11.5px; line-height: 1.45; }
+  .gs-err { font-size: 11.5px; }
+  .gs-note, .gs-ok, .gs-warn, .gs-fault { font-size: 12px; padding: 8px 10px; }
+  .gs-page .gs-agree { font-size: 12.5px; }
+
+  .gs-choice strong, .gs-pick, .gs-plan strong { font-size: 13px; }
+  .gs-choice span, .gs-plan small, .gs-pick small { font-size: 12px; }
+  .gs-choice { padding: 12px 12px; gap: 4px; }
+  .gs-identify-resume .gs-choice-list { gap: 8px; }
+  .gs-identify-text-link { font-size: 12.5px; }
+
+  .gs-gate-card {
+    max-width: 360px;
+    padding: 18px 14px 16px;
+    border-radius: var(--r);
+  }
+  .gs-identify-card { max-width: 360px; }
+  .gs-identify-form,
+  .gs-identify-resume { gap: 10px; }
+  .gs-identify-names { gap: 10px; }
+
+  .gs-page .btn { font-size: 13px; border-radius: 10px; min-height: 40px; }
+  .gs-page .btn.primary { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 6px 14px -8px var(--accent); }
+  .gs-actions { gap: 8px; margin-top: 2px; }
+
+  /* Match label scale on phones; 14px (Safari may still zoom on focus). */
+  .gs-page .mcm-field:not(.gs-otp),
+  .mcm-dialog .gs-card .mcm-field,
+  .gs-page input.mcm-field:not([type='checkbox']):not([type='radio']),
+  .gs-page select.mcm-field,
+  .gs-page textarea.mcm-field,
+  .mcm-dialog .gs-card input.mcm-field:not([type='checkbox']):not([type='radio']),
+  .mcm-dialog .gs-card select.mcm-field,
+  .mcm-dialog .gs-card textarea.mcm-field {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-weight: 500;
+    border-radius: 10px;
+  }
+  .gs-page select.mcm-field:not(.gs-otp),
+  .mcm-dialog .gs-card select.mcm-field:not(.gs-otp) {
+    padding: 8px 40px 8px 12px;
+  }
+  .gs-identify-email-input {
+    min-height: 40px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .gs-otp-digit { height: 44px; font-size: 17px; }
+  .gs-otp { font-size: 20px; letter-spacing: 0.2em; height: 48px; }
+  .gs-verified { padding: 8px 10px; gap: 8px; }
+  .gs-verified-mail { font-size: 12.5px; }
+  .gs-verified small { font-size: 11.5px; }
+
+  .gs-q { font-size: 12px; }
+  .gs-order > div { font-size: 13px; padding: 10px 0; }
+  .gs-order > div.gs-order-total { font-size: 14px; }
+  .gs-order > div.gs-order-total > span:last-child { font-size: 15px; }
+  .gs-plan .num { font-size: 18px; }
+  .gs-total strong { font-size: 18px; }
+
+  .gs-card.gs-setup { padding: 18px 14px 20px; gap: 14px; }
+  .gs-card.gs-setup h1 { font-size: 20px; }
+  .gs-card.gs-setup .gs-sub { font-size: 13px; }
+  .gs-card.gs-setup .gs-progress li { font-size: 13px; padding: 12px 0; }
+
+  .gs-welcome { padding: 24px 16px; gap: 20px; }
+  .gs-welcome-left { gap: 12px; }
+  .gs-welcome-left h1 { font-size: 24px; }
+  .gs-welcome-sub { font-size: 13px; }
+  .gs-email-link { font-size: 13px; }
+  .gs-welcome-fine { font-size: 11.5px; }
 }

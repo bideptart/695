@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Country, State, City } from 'country-state-city';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
+import OtpInput from 'react-otp-input';
 import {
   buyVirtualDID,
   countryList,
@@ -25,14 +26,15 @@ import { getPlanDidCountries } from '@/lib/did-countries';
 import { SIGNUP_SESSION_EXPIRED_TEXT, isSignupSessionExpiredError, msUntilExpiry, usableSavedFlow } from '@/lib/signup-session';
 import { lookupInventory } from '@/lib/did-inventory';
 import { useGetPlans } from '@/hooks/common';
-import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import PaymentScreen from '@/components/payment';
 import callerJasonPhoto from '@/assets/images/welcome/caller-jason.jpg';
 import callerAmaraPhoto from '@/assets/images/welcome/caller-amara.jpg';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
+import NumberPicker from '@/components/numbers/number-picker';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { getDeviceId, getEnv, handleAlert, PAYMENT_REQUIRED_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
+import { useOrganization } from '@/hooks/use-organisation';
 import countryListJson from '@/lib/countries.json';
 import { chooseSignupTimezone, readBrowserZone, withPstOption } from '@/lib/campaign-timezone';
 import LogoIcon from '@/assets/images/LogoIcon.svg';
@@ -48,8 +50,6 @@ import {
   signupStatusQueryKey,
   PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS,
-  RESEND_COOLDOWN_SECONDS,
-  SIGNUP_NUMBER_COUNTRY_FALLBACK,
   type AccountField,
   type AccountForm,
   type BillingCycle,
@@ -59,28 +59,28 @@ import {
   type SignupStatus,
   type StartPath,
   type StartStep,
+  addressProblems,
   accountCheckPayload,
   accountServerError,
-  addressProblems,
   buyNumberPayload,
   buyNumberProblems,
   credentialsSentFromBuyResult,
   signupResultPayload,
   clampSeats,
   companyNameHint,
-  countdownLabel,
   detailsProblems,
   existsReason,
   formFromIncompleteSignup,
   identifyCheckPayload,
-  identifyProblem,
+  identifyProblems,
   isGateStep,
   money,
   nextStep,
+  prevStep,
   numberCountriesLine,
   numberCountryOptions,
   otpErrorText,
-  otpNext,
+  otpDigits,
   pathFromParams,
   phonePlaceholder,
   phoneWithPrefix,
@@ -88,7 +88,10 @@ import {
   prettyNumber,
   provisionState,
   railIndexFor,
+  railStepsFor,
   requestErrorText,
+  RESEND_COOLDOWN_SECONDS,
+  CREDENTIALS_RESEND_COOLDOWN_SECONDS,
   resolveGoogleSignupHandoff,
   restoreFlow,
   resumeStep,
@@ -99,10 +102,12 @@ import {
   secondsLeft,
   serializeFlow,
   signupPayload,
+  taxCalculationIdOf,
+  taxFromQuoteResponse,
+  taxQuoteBody,
   splitName,
   stepAfterPlanPicked,
   stepFromParam,
-  stepsFor,
   subtotal,
   trialHeading,
   trialNoun,
@@ -116,19 +121,39 @@ import {
   PRICING_HANDOFF_STORAGE_KEY,
   parsePricingHandoff,
   INCOMPLETE_SIGNUP_STORAGE_KEY,
+  NUMBER_INCOMPLETE_SIGNUP_STORAGE_KEY,
   parseIncompleteSignup,
   readIncompleteSignupPayload,
+  readSignupNumberIncompletePayload,
+  readSignupCredentialsIncompletePayload,
+  numberIncompleteAsDraftPrompt,
+  paymentIncompleteAsDraftPrompt,
+  credentialsIncompleteAsDraftPrompt,
+  readSignupDraftPrompt,
+  draftResumeLabel,
+  identifyProblem,
   SIGNUP_DRAFT_TOKEN_KEY,
   buildSignupDraftBody,
   formFromSignupDraft,
   readSignupDraftFromVerify,
+  readGoogleNewSignup,
+  type SignupDraftPrompt,
   type SignupDraftView,
 } from '@/lib/get-started-flow';
 import './get-started.css';
 
+/* Set false to hide the Google button without deleting the code. */
+const SHOW_GOOGLE_SIGNIN = true;
+
 /**
  * Get started: the sign-up, trial and purchase flow, in the order the
  * reference products use and our own sign-up did not.
+ *
+ * Identity first: welcome → identify (email OTP) or Google → /pricing →
+ * onboarding (company → address → plan/payment → setting up → number).
+ * Plan first (pricing CTA / deep link): welcome with planId kept → same
+ * Google or email path → onboarding, skipping /pricing because the plan is
+ * already chosen.
  *
  * It lives beside the current /sign-up rather than replacing it, and calls
  * the same server endpoints that flow calls (account check, OTP, tax, sign-up,
@@ -136,9 +161,6 @@ import './get-started.css';
  * "setting things up" step that watches the company's workspace being built
  * and retries it, a clear answer when the company or phone already exists,
  * and the human check on every public form.
- *
- * Nothing here is reachable from the pricing page until the switch in
- * src/pages/pricing is on; testers open /get-started?planId=...&isTrial=true.
  */
 
 const EMPTY_FORM: AccountForm = {
@@ -254,6 +276,32 @@ const clearIncompleteSignup = () => {
   }
 };
 
+const readStoredNumberIncompleteSignup = (): IncompleteSignupResume | null => {
+  try {
+    const raw = sessionStorage.getItem(NUMBER_INCOMPLETE_SIGNUP_STORAGE_KEY);
+    if (!raw) return null;
+    return parseIncompleteSignup(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+};
+
+const saveNumberIncompleteSignup = (inc: IncompleteSignupResume) => {
+  try {
+    sessionStorage.setItem(NUMBER_INCOMPLETE_SIGNUP_STORAGE_KEY, JSON.stringify(inc));
+  } catch {
+    /* private mode */
+  }
+};
+
+const clearNumberIncompleteSignup = () => {
+  try {
+    sessionStorage.removeItem(NUMBER_INCOMPLETE_SIGNUP_STORAGE_KEY);
+  } catch {
+    /* private mode */
+  }
+};
+
 const readStoredDraftToken = (): string => {
   try {
     return String(sessionStorage.getItem(SIGNUP_DRAFT_TOKEN_KEY) || '').trim();
@@ -294,27 +342,45 @@ const focusField = (name: string, mode: 'plain' | 'select' | 'end' = 'plain') =>
     el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, 30);
 
+const resultFromNumberResume = (inc: IncompleteSignupResume) => ({
+  token: inc.token,
+  auth: {
+    uuid: inc.uuid,
+    company_uuid: inc.company_uuid,
+    plan_uuid: inc.plan_uuid,
+    email: inc.email,
+    first_name: inc.first_name,
+    last_name: inc.last_name,
+    phone: inc.phone,
+    company_name: inc.company_name,
+  },
+});
+
 const GetStarted = () => {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  /* 695 branding: the site's own logo from the organisation settings, as before. */
   const { mainSiteInfo } = useOrganization();
+  const [params] = useSearchParams();
   const planIdParam = String(params.get('planId') || '');
   const saved = useRef(readSavedFlow()).current;
   const googleHandoff = useRef(readGoogleHandoff(saved?.step)).current;
   const pricingHandoff = useRef(readPricingHandoff()).current;
   const storedIncomplete = useRef(readStoredIncompleteSignup()).current;
-  /* Returning from /pricing with a plan: resume details. Fresh Google from login
-     without a plan yet is sent to pricing (see continueAfterIdentity).
-     Incomplete unpaid signup resumes on payment with the plan already chosen. */
-  const resumeAfterPricing = Boolean(planIdParam && (pricingHandoff || saved?.verifiedEmail));
+  const storedNumberIncomplete = useRef(readStoredNumberIncompleteSignup()).current;
+  /* Returning from /pricing with a plan: identity was proved before pricing
+     (email OTP or Google), so land on company name/phone. A planId alone with
+     no handoff opens welcome (Google / email) — pricing CTA / deep link. */
+  const resumeAfterPricing = Boolean(planIdParam && pricingHandoff);
   const identityHandoff = pricingHandoff || googleHandoff;
+  /* Email OTP handoff has email but no Google credential; both count as proved. */
+  const skipOtpFromHandoff = Boolean(identityHandoff?.email);
   const [resumedPath, setResumedPath] = useState<StartPath | null>(null);
   const [draftToken, setDraftToken] = useState(() => readStoredDraftToken());
   const linkPath: StartPath = resumedPath
     ? resumedPath
     : params.has('isTrial')
       ? pathFromParams(params.get('isTrial'))
-      : storedIncomplete?.is_trial
+      : storedNumberIncomplete?.is_trial || storedIncomplete?.is_trial
         ? 'trial'
         : saved?.path || 'buy';
 
@@ -322,25 +388,38 @@ const GetStarted = () => {
   /* Every plan the super-admin publishes with a real price is sellable here;
      a plan whose price rows are nonsense is left to sales (planSellable). */
   const buyable: PlanRow[] = useMemo(() => (plans as PlanRow[]).filter((p) => planSellable(p)), [plans]);
-  const [planUuid, setPlanUuid] = useState(planIdParam || storedIncomplete?.plan_uuid || saved?.planUuid || '');
+  const [planUuid, setPlanUuid] = useState(planIdParam || storedNumberIncomplete?.plan_uuid || storedIncomplete?.plan_uuid || saved?.planUuid || '');
   /* The linked plan wins only when the flow can sell it; otherwise the first
      sellable plan (choosePlan), and the note under the heading says so. */
   const plan: PlanRow | null = useMemo(() => choosePlan(plans as PlanRow[], planUuid, linkPath), [plans, planUuid, linkPath]);
   const path: StartPath = effectivePath(linkPath, plan);
-  const stepOptions = { trialNeedsCard: trialNeedsCard(plan) };
-
   const stepParam = stepFromParam(params.get('step'));
-  /* Local-only: open the number dropdown without finishing signup.
-     URL: /get-started?preview=number&step=number */
-  const numberPreview = import.meta.env.DEV && params.get('preview') === 'number';
   const [step, setStepRaw] = useState<StartStep>(() => {
-    if (numberPreview) return 'number';
+    if (storedNumberIncomplete) return 'creating';
     if (storedIncomplete) return 'payment';
-    if (resumeAfterPricing) return stepAfterPlanPicked();
+    if (resumeAfterPricing) return stepAfterPlanPicked({ skipOtp: true });
+    /* Email / Google already proved, then picked a plan: skip identify. */
+    if (planIdParam) {
+      const asked = stepParam || saved?.step;
+      const identityProved =
+        skipOtpFromHandoff ||
+        Boolean(saved?.verifiedEmail) ||
+        Boolean(identityHandoff?.email);
+      if (asked && asked !== 'welcome') {
+        return safeStep(asked, {
+          verifiedEmail: saved?.verifiedEmail || (identityProved ? identityHandoff?.email : '') || '',
+          token: saved?.result?.token,
+        });
+      }
+      return stepAfterPlanPicked({ skipOtp: identityProved });
+    }
     if (googleHandoff && !planIdParam) return 'welcome';
+    /* OTP done, abandoned pricing: welcome remount sends them back to plans. */
+    if (pricingHandoff?.email && !planIdParam) return 'welcome';
     return saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome';
   });
   const [form, setForm] = useState<AccountForm>(() => {
+    if (storedNumberIncomplete) return formFromIncompleteSignup(storedNumberIncomplete);
     if (storedIncomplete) return formFromIncompleteSignup(storedIncomplete);
     const base = saved?.form ? { ...EMPTY_FORM, ...saved.form } : { ...EMPTY_FORM };
     if (!identityHandoff) return base;
@@ -398,15 +477,29 @@ const GetStarted = () => {
     }
   };
   const [exists, setExists] = useState<{ reason: ExistsReason; message: string } | null>(null);
+  /* Unfinished signup (draft or paid-with-no-number) — continue vs start fresh. */
+  const [draftPrompt, setDraftPrompt] = useState<SignupDraftPrompt | null>(null);
+  const [draftIntent, setDraftIntent] = useState<'resume' | 'fresh' | null>(null);
+  const [emailCheckedOk, setEmailCheckedOk] = useState(false);
+  /* Once names+captcha have been shown, keep them mounted while the person
+     edits the email — flipping emailCheckedOk alone used to unmount the block
+     (and re-run Turnstile), which felt like the form reloading on every key. */
+  const [identifyNamesUnlocked, setIdentifyNamesUnlocked] = useState(false);
+  const checkMode = useRef<'auto' | 'submit' | 'reset'>('submit');
+  const lastCheckedEmail = useRef('');
+  /* Incomplete resume (no-number or unpaid): keep the payload across OTP, then
+     apply it only after the code proves the address. */
+  const pendingNumberResume = useRef<IncompleteSignupResume | null>(null);
+  const pendingPaymentResume = useRef<IncompleteSignupResume | null>(null);
+  const pendingCredentialsResume = useRef<IncompleteSignupResume | null>(null);
   const [otp, setOtp] = useState('');
-  /* The pop-up has one field, so its complaint has one home rather than the
-     field-errors map the later screens use. */
-  const [identifyError, setIdentifyError] = useState('');
   const [otpError, setOtpError] = useState('');
   const [resentNote, setResentNote] = useState('');
-  const [resendAt, setResendAt] = useState(0);
+  /* After Continue on identify: the code field opens in the same modal. */
+  const [otpSent, setOtpSent] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
   const [verifiedEmail, setVerifiedEmail] = useState(
-    () => storedIncomplete?.email || identityHandoff?.email || saved?.verifiedEmail || '',
+    () => storedNumberIncomplete?.email || storedIncomplete?.email || identityHandoff?.email || saved?.verifiedEmail || '',
   );
   /* Set only when the account step was reached via "Continue with Google":
      the email is already Google-verified, so the code step is skipped, and
@@ -415,6 +508,15 @@ const GetStarted = () => {
   const [googleNote, setGoogleNote] = useState(() =>
     identityHandoff?.credential ? 'Verified with Google - just a few more details.' : identityHandoff ? 'Email verified - just a few more details.' : '',
   );
+  /* Google or email OTP proved the address before pricing, so the rail has no
+     identify step once verifiedEmail (or a Google credential) is set. */
+  const emailProved =
+    Boolean(googleCredential) ||
+    Boolean(verifiedEmail && verifiedEmail.toLowerCase() === form.email.trim().toLowerCase());
+  const stepOptions = {
+    trialNeedsCard: trialNeedsCard(plan),
+    skipOtp: Boolean(googleCredential) || Boolean(verifiedEmail),
+  };
   /* Google's own button takes a pixel width, not a percentage; this tracks
      the wrapper so it fills the card on every screen size instead of the
      library's fixed default. */
@@ -424,32 +526,58 @@ const GetStarted = () => {
     if (step !== 'welcome') return;
     const el = googleBtnWrapRef.current;
     if (!el) return;
-    const measure = () => setGoogleBtnWidth(Math.max(220, Math.min(400, Math.round(el.clientWidth))));
+    /* The viewport is the second bound on purpose. The wrapper clips the
+       button, so on the way down its own width is the honest number, but a
+       resize can land between the browser laying out the page and the button
+       being redrawn - and a button briefly wider than the screen pushes a
+       centred card off both edges. 200px is Google's own lower limit. */
+    const measure = () => {
+      /* Leave a few px so the pill's border is not clipped by overflow:hidden. */
+      const available = Math.min(el.clientWidth, document.documentElement.clientWidth - 32) - 8;
+      setGoogleBtnWidth(Math.max(200, Math.min(400, Math.round(available))));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, [step]);
   const [team, setTeam] = useState<Record<string, string>>(saved?.team || { size: TEAM_SIZES[1], use: TEAM_USES[0], today: TEAM_TODAY[0] });
-  const [cycle, setCycle] = useState<BillingCycle>(saved?.cycle || 'YEARLY');
-  const [seats, setSeats] = useState(saved?.seats || 1);
-  const [seatText, setSeatText] = useState(String(saved?.seats || 1));
+  /* Monthly is the plans-page default and the old sign-up's duration. A link
+     from that page carries the cycle the visitor was looking at, and that
+     beats a saved Annual left over from this step's old default. */
+  const cycleFromLink: BillingCycle | null = params.get('cycle') === 'MONTHLY' || params.get('cycle') === 'YEARLY' ? params.get('cycle') as BillingCycle : null;
+  const [cycle, setCycle] = useState<BillingCycle>(cycleFromLink || saved?.cycle || 'MONTHLY');
+  const [seats, setSeats] = useState(storedNumberIncomplete?.licenses || saved?.seats || 1);
+  const [seatText, setSeatText] = useState(String(storedNumberIncomplete?.licenses || saved?.seats || 1));
   const [seatNote, setSeatNote] = useState('');
   const [tax, setTax] = useState<any>(null);
   const [agreed, setAgreed] = useState(false);
-  const [result, setResult] = useState<any>(saved?.result || null);
+  const [result, setResult] = useState<any>(
+    storedNumberIncomplete ? resultFromNumberResume(storedNumberIncomplete) : saved?.result || null,
+  );
   const [mainNumber, setMainNumber] = useState(() => String(saved?.mainNumber || ''));
   /* null = not known yet (before buy). Only `true` means the email went out. */
   const [credentialsSent, setCredentialsSent] = useState<boolean | null>(() =>
     typeof saved?.credentialsSent === 'boolean' ? saved.credentialsSent : null,
   );
   const [credentialsResendError, setCredentialsResendError] = useState('');
+  /* Countdown on the done screen before Resend login details is allowed. */
+  const [credentialsResendIn, setCredentialsResendIn] = useState(0);
+  const credentialsCooldownStarted = useRef(false);
   const [resumedNote, setResumedNote] = useState(saved ? 'Welcome back. Carrying on where you left off.' : '');
   /* Every step change clears the previous step's toasts, so an old error
-     never sits on top of a new screen. */
+     never sits on top of a new screen. Field errors are submit-only: Back,
+     close, or any other step change drops them so they do not linger when
+     the same form is opened again. */
   const setStep = (next: StartStep) => {
     toast.dismiss();
     setResumedNote('');
+    setFieldErrors({});
+    setOtpError('');
     setStepRaw(next);
     /* Each step is a history entry, so the browser's Back goes to the
        previous step instead of leaving the flow. */
@@ -457,9 +585,19 @@ const GetStarted = () => {
     if (search !== window.location.search) navigate({ pathname: window.location.pathname, search });
   };
 
+  /* Leave the identify modal without keeping submit errors on the form. */
+  const dismissIdentify = () => {
+    setFieldErrors({});
+    setOtpError('');
+    setIdentifyNamesUnlocked(false);
+    if (planIdParam) navigate('/pricing');
+    else setStep('welcome');
+  };
+
   /** Jump straight to payment with the existing incomplete account + plan. */
   const applyIncompleteResume = (inc: IncompleteSignupResume, note?: string) => {
     saveIncompleteSignup(inc);
+    clearNumberIncompleteSignup();
     clearDraftToken();
     setDraftToken('');
     setIncompleteResume(inc);
@@ -494,6 +632,64 @@ const GetStarted = () => {
     setStep('payment');
   };
 
+  /** Paid account with no main number yet — resume on setting-up → number. */
+  const applyNumberIncompleteResume = (inc: IncompleteSignupResume) => {
+    clearIncompleteSignup();
+    saveNumberIncompleteSignup(inc);
+    setIncompleteResume(null);
+    clearDraftToken();
+    setDraftToken('');
+    setExists(null);
+    setDraftPrompt(null);
+    setForm(formFromIncompleteSignup(inc));
+    setPlanUuid(inc.plan_uuid);
+    setVerifiedEmail(inc.email);
+    if (inc.licenses) setSeats(inc.licenses);
+    setResult(resultFromNumberResume(inc));
+    try {
+      localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
+    } catch {
+      /* private mode */
+    }
+    setOtpSent(false);
+    setStep('creating');
+  };
+
+  /** Main number exists but Login Credentials never emailed — land on done to resend. */
+  const applyCredentialsIncompleteResume = (inc: IncompleteSignupResume) => {
+    clearIncompleteSignup();
+    setIncompleteResume(null);
+    clearDraftToken();
+    setDraftToken('');
+    setExists(null);
+    setDraftPrompt(null);
+    setForm(formFromIncompleteSignup(inc));
+    setPlanUuid(inc.plan_uuid);
+    setVerifiedEmail(inc.email);
+    if (inc.licenses) setSeats(inc.licenses);
+    setResult({
+      token: inc.token,
+      auth: {
+        uuid: inc.uuid,
+        company_uuid: inc.company_uuid,
+        plan_uuid: inc.plan_uuid,
+        email: inc.email,
+        first_name: inc.first_name,
+        last_name: inc.last_name,
+        phone: inc.phone,
+        company_name: inc.company_name,
+      },
+    });
+    try {
+      localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
+    } catch {
+      /* private mode */
+    }
+    setCredentialsSent(false);
+    setOtpSent(false);
+    setStep('done');
+  };
+
   /** Restore mid-funnel progress from a server draft after OTP on this or another device. */
   const applySignupDraft = (draft: SignupDraftView, email: string, token: string) => {
     if (token) {
@@ -516,28 +712,40 @@ const GetStarted = () => {
   /* Back or Forward changed the address: show the step it names, or the
      nearest one that is safe to show. */
   useEffect(() => {
-    /* Pricing → get-started with a Google handoff lands on account with no
-       ?step= yet. Do not yank that back to welcome. */
-    if (!stepParam && step !== 'welcome' && verifiedEmail) return;
+    /* Pricing → get-started lands on details with no ?step= yet. Do not yank
+       that back to welcome. Google brings a verified email; email sign-up
+       brings only the plan id. */
+    if (!stepParam && step !== 'welcome' && (verifiedEmail || planIdParam)) return;
     if (!stepParam && incompleteResume) return;
     const target = stepParam || 'welcome';
     if (target === step) return;
     toast.dismiss();
+    setFieldErrors({});
+    setOtpError('');
     setStepRaw(safeStep(target, {
       verifiedEmail,
       token: String(result?.token || ''),
       incompletePayment: Boolean(incompleteResume),
-      allowNumberPreview: numberPreview,
     }));
   }, [stepParam]);
   /* Put the post-pricing resume step in the address so Back/Forward stay honest. */
   useEffect(() => {
-    if (!resumeAfterPricing) return;
-    clearPricingHandoff();
-    const search = withStep(params.toString(), stepAfterPlanPicked());
+    if (resumeAfterPricing) {
+      clearPricingHandoff();
+      const search = withStep(params.toString(), stepAfterPlanPicked({ skipOtp: true }));
+      if (search === window.location.search) return;
+      navigate({ pathname: window.location.pathname, search }, { replace: true });
+      return;
+    }
+    /* Plan deep link with no step yet: proved identity → account; otherwise
+       leave welcome bare so Google / email signup can run with the plan kept. */
+    if (storedIncomplete || !planIdParam || stepParam) return;
+    const identityProved = skipOtpFromHandoff || Boolean(saved?.verifiedEmail);
+    if (!identityProved) return;
+    const search = withStep(params.toString(), stepAfterPlanPicked({ skipOtp: true }));
     if (search === window.location.search) return;
     navigate({ pathname: window.location.pathname, search }, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount after Pricing
+     
   }, []);
   const [companyHint, setCompanyHint] = useState('');
   const [polls, setPolls] = useState(0);
@@ -569,7 +777,7 @@ const GetStarted = () => {
   /* Cross-device draft: after OTP, push step/form to the server (debounced). */
   useEffect(() => {
     if (!draftToken || !verifiedEmail) return;
-    if (isGateStep(step) || step === 'welcome' || step === 'exists' || step === 'creating' || step === 'number' || step === 'done') return;
+    if (isGateStep(step) || step === 'verify' || step === 'welcome' || step === 'exists' || step === 'creating' || step === 'number' || step === 'done') return;
     if (incompleteResume) return;
     const handle = window.setTimeout(() => {
       void putSignupDraft(
@@ -596,6 +804,8 @@ const GetStarted = () => {
     } catch {
       /* nothing to clear */
     }
+    clearIncompleteSignup();
+    clearNumberIncompleteSignup();
     clearDraftToken();
     setDraftToken('');
     toast.dismiss();
@@ -610,12 +820,13 @@ const GetStarted = () => {
     [form.company_country, form.company_state],
   );
   const prevCountry = useRef(form.company_country);
-  /* Zones for the country, plus America/Los_Angeles when that is the fallback default. */
+  /* Zones for the country. Los Angeles is only injected when the US default needs it. */
   const zonesForCountry = useMemo(() => {
     const base =
       (countryListJson as any[])?.find((c) => c?.isoCode === form.company_country)?.timezones || [];
     const chosen = chooseSignupTimezone({
       browserZone: readBrowserZone(),
+      countryIso: form.company_country,
       zones: base.map((z: { zoneName: string }) => z.zoneName),
     });
     return withPstOption(base, chosen);
@@ -628,15 +839,14 @@ const GetStarted = () => {
     if (changed || !form.timezone) {
       const chosen = chooseSignupTimezone({
         browserZone: readBrowserZone(),
+        countryIso: form.company_country,
         zones: zonesForCountry.map((z: { zoneName: string }) => z.zoneName),
       });
       set('timezone', chosen);
     }
-    if (changed) {
-      /* A restored form keeps its state and city; only a real change clears them. */
-      set('company_state', '');
-      set('company_city', '');
-    }
+    /* State/city are cleared only when the person picks a country in the
+       select — not here. Clearing on every country change wiped restored
+       draft values when applySignupDraft moved US → IN (etc.). */
     /* The dialling code is filled in and follows the country; typed digits are kept. */
     set('phone', phoneWithPrefix(form.phone, changed ? oldCode : newCode, newCode));
   }, [form.company_country]);
@@ -651,10 +861,18 @@ const GetStarted = () => {
       if (resending.current) {
         resending.current = false;
         setResentNote(`A new code is on its way to ${form.email.trim()}.`);
-        setResendAt(Date.now() + RESEND_COOLDOWN_SECONDS * 1000);
+        setResendIn(RESEND_COOLDOWN_SECONDS);
+        handleAlert({ text: 'OTP sent successfully', type: 'success' });
         return;
       }
-      setStep('verify');
+      /* Stay on identify: open the code field in the same form. */
+      setOtpSent(true);
+      setOtp('');
+      setOtpError('');
+      setResentNote('');
+      setResendIn(RESEND_COOLDOWN_SECONDS);
+      handleAlert({ text: 'OTP sent successfully', type: 'success' });
+      focusField('otp', 'select');
     },
     onError: (error: any) => {
       const wasResending = resending.current;
@@ -677,11 +895,11 @@ const GetStarted = () => {
         handleAlert({ text: 'The human check could not be completed. Finish the check on the form, then press Continue.', type: 'error' });
         return;
       }
-      /* From the pop-up's email box (first send) a refused email belongs under
-         that box; on the code pane it is the pop-up's own message. */
-      if (step === 'identify') {
+      /* The first send happens on the details step, so a refused email belongs
+         under that box. On the code step it is that step's own message. */
+      if (step === 'account' || step === 'identify') {
         if (/email/i.test(message)) {
-          setIdentifyError(accountServerError(message));
+          setFieldErrors((e) => ({ ...e, email: accountServerError(message) }));
           focusField('email', 'select');
         } else handleAlert({ text: `The code could not be sent: ${message}`, type: 'error' });
         return;
@@ -704,19 +922,31 @@ const GetStarted = () => {
     focusField('otp');
   };
 
-  /* "Continue with Google" on the welcome gate. A NEW identity (SSO_NEW_USER)
-     is proved here, then sent to /pricing to pick a plan; get-started resumes
-     on details when Pricing returns with planId. Existing Google accounts go
-     to the sign-in page. */
+  /* After identity is proved (Google on welcome, or email OTP): if they already
+     picked a plan (pricing CTA / deep link), continue onboarding with it.
+     Otherwise park identity and send them to /pricing. */
   const continueAfterIdentity = (opts: { email: string; name?: string; credential?: string }) => {
     const email = String(opts.email || '').trim();
     if (!email) return;
     setVerifiedEmail(email);
     if (opts.credential) {
       setGoogleCredential(opts.credential);
-      setGoogleNote('Verified with Google - pick a plan to continue.');
+      setGoogleNote(
+        planIdParam
+          ? 'Verified with Google - just a few more details.'
+          : 'Verified with Google - pick a plan to continue.',
+      );
     } else {
-      setGoogleNote('Email verified - pick a plan to continue.');
+      setGoogleNote(
+        planIdParam
+          ? 'Email verified - just a few more details.'
+          : 'Email verified - pick a plan to continue.',
+      );
+    }
+    if (planIdParam) {
+      clearPricingHandoff();
+      setStep(stepAfterPlanPicked({ skipOtp: true }));
+      return;
     }
     savePricingHandoff({
       email,
@@ -726,16 +956,45 @@ const GetStarted = () => {
     navigate('/pricing');
   };
 
-  /* Login (or a stale google_signup) landed here without a plan — send them to
-     the real Pricing page the same way email verify does. */
-  useEffect(() => {
-    if (!googleHandoff || planIdParam) return;
+  const beginGoogleSignup = (googleNew: { email: string; name: string; draftToken: string }) => {
+    const [first, ...rest] = googleNew.name.split(/\s+/).filter(Boolean);
+    setForm((f) => ({
+      ...f,
+      email: googleNew.email || f.email,
+      first_name: first || f.first_name,
+      last_name: rest.join(' ') || f.last_name,
+    }));
+    if (googleNew.draftToken) {
+      saveDraftToken(googleNew.draftToken);
+      setDraftToken(googleNew.draftToken);
+    }
     continueAfterIdentity({
-      email: googleHandoff.email,
-      name: googleHandoff.name,
-      credential: googleHandoff.credential,
+      email: googleNew.email,
+      name: googleNew.name,
+      credential: googleCredentialRef.current,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
+  };
+
+  /* Login Google handoff, or email OTP handoff without a plan yet — send them
+     to Pricing the same way. */
+  useEffect(() => {
+    if (planIdParam || storedIncomplete) return;
+    if (googleHandoff) {
+      continueAfterIdentity({
+        email: googleHandoff.email,
+        name: googleHandoff.name,
+        credential: googleHandoff.credential,
+      });
+      return;
+    }
+    if (pricingHandoff?.email) {
+      continueAfterIdentity({
+        email: pricingHandoff.email,
+        name: pricingHandoff.name,
+        credential: pricingHandoff.credential,
+      });
+    }
+     
   }, []);
 
   const googleCredentialRef = useRef('');
@@ -743,11 +1002,22 @@ const GetStarted = () => {
     mutationFn: googleLogin,
     onSuccess: (response: any) => {
       /* Same shapes verify-otp returns: unpaid resume, mid-funnel draft, or a
-         finished account (send them to sign-in). */
+         finished account (send them to sign-in). A brand-new Google identity
+         is SSO_NEW_USER — continue, do not toast "no account yet". */
+      const googleNew = readGoogleNewSignup(response);
+      if (googleNew) {
+        beginGoogleSignup(googleNew);
+        return;
+      }
       const { draftToken: nextToken, draft, incomplete } = readSignupDraftFromVerify(response);
       if (incomplete) {
         if (googleCredentialRef.current) setGoogleCredential(googleCredentialRef.current);
         applyIncompleteResume(incomplete);
+        return;
+      }
+      const numberIncomplete = readSignupNumberIncompletePayload(response);
+      if (numberIncomplete) {
+        applyNumberIncompleteResume(numberIncomplete);
         return;
       }
       if (draft) {
@@ -782,29 +1052,14 @@ const GetStarted = () => {
         applyIncompleteResume(incomplete);
         return;
       }
-      const data = error?.response?.data;
-      if (data?.code === 'SSO_NEW_USER') {
-        const email = String(data?.email || '').trim();
-        const name = String(data?.name || '').trim();
-        const nextDraftToken = String(data?.draft_token || '').trim();
-        const [first, ...rest] = name.split(/\s+/).filter(Boolean);
-        setForm((f) => ({
-          ...f,
-          email: email || f.email,
-          first_name: first || f.first_name,
-          last_name: rest.join(' ') || f.last_name,
-        }));
-        /* OTP verify always mints a draft token; Google must too or later
-           steps never PUT /signup/draft and resume has nothing to find. */
-        if (nextDraftToken) {
-          saveDraftToken(nextDraftToken);
-          setDraftToken(nextDraftToken);
-        }
-        continueAfterIdentity({
-          email,
-          name,
-          credential: googleCredentialRef.current,
-        });
+      const googleNew = readGoogleNewSignup(error);
+      if (googleNew) {
+        beginGoogleSignup(googleNew);
+        return;
+      }
+      const numberIncomplete = readSignupNumberIncompletePayload(error);
+      if (numberIncomplete) {
+        applyNumberIncompleteResume(numberIncomplete);
         return;
       }
       handleAlert({ text: errorText(error, 'Google sign-in failed.'), type: 'error' });
@@ -827,34 +1082,147 @@ const GetStarted = () => {
   };
 
   /* The same server check serves both screens that can be refused: the
-     pop-up asks it about the email alone, before a code is ever sent, and
-     the details screen asks it again about the company and the mobile. Which
-     screen asked decides what happens next and where the words land. */
+     identify modal asks it about the email alone, before a code is ever sent,
+     and the company screen asks it again about the company and the mobile.
+     Which screen asked decides what happens next and where the words land. */
   const { mutate: checkAccount, isPending: checking } = useMutation({
     mutationFn: validateAccountQuiet,
-    onSuccess: () => {
+    onSuccess: (response: any) => {
       captchaRetried.current = false;
-      /* The details screen: the email was settled in the pop-up, so the
-         company and the mobile were all that was left to check. */
+      /* Soft success: paid signup still needs a main number — same draft modal. */
+      const numberIncomplete =
+        readSignupNumberIncompletePayload(response) ||
+        readSignupNumberIncompletePayload(response?.data) ||
+        readSignupNumberIncompletePayload(response?.data?.data);
+      if (numberIncomplete) {
+        if (step === 'identify') {
+          lastCheckedEmail.current = String(numberIncomplete.email || form.email || '')
+            .trim()
+            .toLowerCase();
+          setEmailCheckedOk(false);
+          setExists(null);
+          setDraftPrompt(numberIncompleteAsDraftPrompt(numberIncomplete));
+          return;
+        }
+        applyNumberIncompleteResume(numberIncomplete);
+        return;
+      }
+      const credentialsIncomplete =
+        readSignupCredentialsIncompletePayload(response) ||
+        readSignupCredentialsIncompletePayload(response?.data) ||
+        readSignupCredentialsIncompletePayload(response?.data?.data);
+      if (credentialsIncomplete) {
+        if (step === 'identify') {
+          lastCheckedEmail.current = String(credentialsIncomplete.email || form.email || '')
+            .trim()
+            .toLowerCase();
+          setEmailCheckedOk(false);
+          setExists(null);
+          setDraftPrompt(credentialsIncompleteAsDraftPrompt(credentialsIncomplete));
+          return;
+        }
+        applyCredentialsIncompleteResume(credentialsIncomplete);
+        return;
+      }
+      if (step === 'identify') {
+        const email = form.email.trim().toLowerCase();
+        lastCheckedEmail.current = email;
+        setEmailCheckedOk(true);
+        setIdentifyNamesUnlocked(true);
+        setDraftPrompt(null);
+        setExists(null);
+        /* Create-new cleared the server draft — wipe local fields except email. */
+        if (checkMode.current === 'reset') {
+          setDraftIntent('fresh');
+          setForm((f) => ({ ...EMPTY_FORM, email: f.email }));
+          setFieldErrors({});
+          return;
+        }
+        /* Auto-check only marks the address free; Continue still sends the code. */
+        if (checkMode.current === 'auto') return;
+        /* Submit after an email edit: require names before the code goes out. */
+        const nameProblems = identifyProblems(form);
+        if (Object.keys(nameProblems).length) {
+          setFieldErrors(nameProblems);
+          const first = Object.keys(nameProblems)[0];
+          if (first) focusField(first);
+          return;
+        }
+        if (googleCredential) {
+          setVerifiedEmail(form.email.trim());
+          if (!planIdParam) {
+            continueAfterIdentity({
+              email: form.email.trim(),
+              name: `${form.first_name} ${form.last_name}`.trim(),
+              credential: googleCredential,
+            });
+            return;
+          }
+          setStep(nextStep(path, 'identify', { ...stepOptions, skipOtp: true }) || 'account');
+          return;
+        }
+        /* This check has just spent the token it was given; the verifier refuses
+           a second use, so the code request mints its own. */
+        void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
+        return;
+      }
+      /* Company name/phone accepted: move on to the address step. */
       if (step === 'account') {
-        setStep('company');
-        return;
+        setStep(nextStep(path, 'account', stepOptions) || 'company');
       }
-      /* An email that already passed its code is not asked for another one
-         (leaving the flow and coming back used to land on a consumed code). */
-      if (verifiedEmail && form.email.trim() === verifiedEmail) {
-        continueAfterIdentity({ email: verifiedEmail, credential: googleCredential });
-        return;
-      }
-      /* This check has just spent the token it was given; the verifier refuses
-         a second use, so the code request mints its own. */
-      void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
     },
     onError: (error: any) => {
       const incomplete = readIncompleteSignupPayload(error);
+      if (incomplete && step === 'identify') {
+        captchaRetried.current = false;
+        lastCheckedEmail.current = String(incomplete.email || '').trim().toLowerCase();
+        setEmailCheckedOk(false);
+        setExists(null);
+        /* Same continue / start-fresh modal as a mid-funnel draft — OTP first. */
+        setDraftPrompt(paymentIncompleteAsDraftPrompt(incomplete));
+        return;
+      }
       if (incomplete) {
         captchaRetried.current = false;
         applyIncompleteResume(incomplete);
+        return;
+      }
+      const numberIncomplete = readSignupNumberIncompletePayload(error);
+      if (numberIncomplete && step === 'identify') {
+        captchaRetried.current = false;
+        lastCheckedEmail.current = String(numberIncomplete.email || '').trim().toLowerCase();
+        setEmailCheckedOk(false);
+        setExists(null);
+        /* Same continue / start-fresh modal as a mid-funnel draft. */
+        setDraftPrompt(numberIncompleteAsDraftPrompt(numberIncomplete));
+        return;
+      }
+      if (numberIncomplete) {
+        captchaRetried.current = false;
+        applyNumberIncompleteResume(numberIncomplete);
+        return;
+      }
+      const credentialsIncomplete = readSignupCredentialsIncompletePayload(error);
+      if (credentialsIncomplete && step === 'identify') {
+        captchaRetried.current = false;
+        lastCheckedEmail.current = String(credentialsIncomplete.email || '').trim().toLowerCase();
+        setEmailCheckedOk(false);
+        setExists(null);
+        setDraftPrompt(credentialsIncompleteAsDraftPrompt(credentialsIncomplete));
+        return;
+      }
+      if (credentialsIncomplete) {
+        captchaRetried.current = false;
+        applyCredentialsIncompleteResume(credentialsIncomplete);
+        return;
+      }
+      const draftHit = readSignupDraftPrompt(error);
+      if (draftHit && step === 'identify') {
+        captchaRetried.current = false;
+        lastCheckedEmail.current = draftHit.email;
+        setEmailCheckedOk(false);
+        setExists(null);
+        setDraftPrompt(draftHit);
         return;
       }
       const message = errorText(error, 'That account could not be created.');
@@ -873,20 +1241,15 @@ const GetStarted = () => {
         captchaRetried.current = false;
         setCaptchaToken('');
         setCaptchaKey((k) => k + 1);
-        if (isGateStep(step)) setIdentifyError('The human check could not be completed. Finish the check above, then press the button.');
-        else handleAlert({ text: 'The human check could not be completed. Finish the check on the form, then press Continue.', type: 'error' });
+        handleAlert({ text: 'The human check could not be completed. Finish the check on the form, then press Continue.', type: 'error' });
         return;
       }
       const reason = existsReason(message);
       if (reason) {
+        setDraftPrompt(null);
+        setEmailCheckedOk(false);
         setExists({ reason, message });
         if (!isGateStep(step)) window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      /* The pop-up has one box, so everything it is told goes under that box. */
-      if (isGateStep(step)) {
-        setIdentifyError(accountServerError(message));
-        focusField('email', 'select');
         return;
       }
       /* A validation message lands under the field it is about, not in a toast. */
@@ -904,29 +1267,88 @@ const GetStarted = () => {
     mutationFn: verifyOtpQuiet,
     onSuccess: (response: any) => {
       const email = form.email.trim();
-      const { draftToken: nextToken, draft, incomplete } = readSignupDraftFromVerify(response);
+      /* Incomplete continue: OTP first, then payment or pick-number. */
+      if (pendingNumberResume.current) {
+        const inc = pendingNumberResume.current;
+        pendingNumberResume.current = null;
+        pendingPaymentResume.current = null;
+        pendingCredentialsResume.current = null;
+        setDraftIntent(null);
+        applyNumberIncompleteResume(inc);
+        return;
+      }
+      if (pendingPaymentResume.current) {
+        const inc = pendingPaymentResume.current;
+        pendingPaymentResume.current = null;
+        pendingCredentialsResume.current = null;
+        setDraftIntent(null);
+        applyIncompleteResume(inc);
+        return;
+      }
+      if (pendingCredentialsResume.current) {
+        const inc = pendingCredentialsResume.current;
+        pendingCredentialsResume.current = null;
+        setDraftIntent(null);
+        applyCredentialsIncompleteResume(inc);
+        return;
+      }
+      const { draftToken: nextToken, draft, incomplete, numberIncomplete } = readSignupDraftFromVerify(response);
       if (incomplete) {
+        setDraftIntent(null);
         applyIncompleteResume(incomplete);
+        return;
+      }
+      if (numberIncomplete) {
+        setDraftIntent(null);
+        applyNumberIncompleteResume(numberIncomplete);
         return;
       }
       if (nextToken) {
         saveDraftToken(nextToken);
         setDraftToken(nextToken);
       }
-      /* Cross-device / returning visitor: restore the saved mid-funnel step. */
-      if (draft) {
+      /* Create-new: ignore any leftover draft and start on company name/phone
+         (or pricing when no plan has been chosen yet). */
+      if (draftIntent === 'fresh') {
+        setDraftIntent(null);
+        setVerifiedEmail(email);
+        setOtpSent(false);
+        if (!planIdParam) {
+          continueAfterIdentity({
+            email,
+            name: `${form.first_name} ${form.last_name}`.trim(),
+          });
+          return;
+        }
+        setStep('account');
+        return;
+      }
+      /* A draft saved on identify/details is the page they just left. Only a
+         draft that is already further along (company, plan, payment) may resume
+         there. Otherwise the code moves them forward to company details —
+         or to pricing when identity came before a plan. */
+      if (
+        (draftIntent === 'resume' || draftIntent === null) &&
+        draft &&
+        draft.step !== 'account' &&
+        draft.step !== 'verify' &&
+        draft.step !== 'identify'
+      ) {
+        setDraftIntent(null);
         applySignupDraft(draft, email, nextToken);
         return;
       }
-      /* Email proved. If a plan is already chosen (link or prior handoff), continue
-         the form — do not bounce them through pricing again. */
+      setDraftIntent(null);
       setVerifiedEmail(email);
-      const alreadyHasPlan = Boolean(planIdParam || planUuid || plan?.uuid || saved?.planUuid);
-      if (alreadyHasPlan) {
-        setStep(stepAfterPlanPicked());
+      setOtpSent(false);
+      if (!planIdParam) {
+        continueAfterIdentity({
+          email,
+          name: `${form.first_name} ${form.last_name}`.trim(),
+        });
         return;
       }
-      continueAfterIdentity({ email });
+      setStep('account');
     },
     onError: (error: any) => {
       setOtpError(otpErrorText(errorText(error, 'That code did not match.')));
@@ -934,26 +1356,35 @@ const GetStarted = () => {
       focusField('otp');
     },
   });
-  /* The box is empty on every arrival at the code pane, and the email box is
-     the one the pop-up opens on. */
   useEffect(() => {
-    if (step === 'identify') {
-      focusField('email', 'select');
+    if (resendIn <= 0) return;
+    const t = window.setTimeout(() => setResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendIn]);
+
+  /* First minute on the done screen with no login email yet: Resend stays off. */
+  useEffect(() => {
+    if (step !== 'done' || credentialsSent === true) {
+      if (step !== 'done') credentialsCooldownStarted.current = false;
       return;
     }
-    if (step !== 'verify') return;
-    setOtp('');
-    setOtpError('');
-    setResentNote('');
-    focusField('otp', 'select');
-  }, [step]);
-  const [ticker, setTicker] = useState(Date.now());
+    if (credentialsCooldownStarted.current) return;
+    credentialsCooldownStarted.current = true;
+    setCredentialsResendIn(CREDENTIALS_RESEND_COOLDOWN_SECONDS);
+  }, [step, credentialsSent]);
+
   useEffect(() => {
-    if (resendAt <= Date.now()) return;
-    const id = window.setInterval(() => setTicker(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [resendAt]);
-  const resendWait = secondsLeft(resendAt, ticker);
+    if (credentialsResendIn <= 0) return;
+    const t = window.setTimeout(() => setCredentialsResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [credentialsResendIn]);
+
+  /* Auto-check the code once all six digits are in. */
+  useEffect(() => {
+    if (!otpSent || otp.length !== 6 || verifying) return;
+    verify({ email: form.email.trim(), otp, device_id: getDeviceId() });
+     
+  }, [otp, otpSent]);
 
   const { mutateAsync: quote, isPending: quoting } = useMutation({ mutationFn: getTaxesAndFeesQuiet });
 
@@ -998,7 +1429,7 @@ const GetStarted = () => {
     }
     setResult(res);
     if (res?.requires_action && paymentRef.current) {
-      paymentRef.current.handle3DSPayment(res.payment_intent);
+      paymentRef.current?.handle3DSPayment(res.payment_intent);
       return;
     }
     setStep('creating');
@@ -1085,7 +1516,10 @@ const GetStarted = () => {
   });
   /* A resumed flow whose number was already bought has nothing left to do. */
   useEffect(() => {
-    if (step === 'creating' && Number(status?.numbers) > 0) setStep('done');
+    if (step === 'creating' && Number(status?.numbers) > 0) {
+      clearNumberIncompleteSignup();
+      setStep('done');
+    }
   }, [step, status?.numbers]);
   /* Done screen: never claim email went out unless the server says so. */
   useEffect(() => {
@@ -1116,19 +1550,149 @@ const GetStarted = () => {
     checkAccount({ ...body, ...(human ? { captchaToken: human } : {}) });
   };
 
-  const submitIdentify = () => {
-    const problem = identifyProblem(form.email);
-    setIdentifyError(problem);
-    if (problem) {
-      focusField('email');
+  /** Auto-verify the email once it looks valid (and captcha is ready). */
+  const autoCheckEmail = (rawEmail?: string) => {
+    if (step !== 'identify' || otpSent || exists || draftPrompt) return;
+    const email = String(rawEmail ?? form.email).trim().toLowerCase();
+    if (identifyProblem(email)) return;
+    if (lastCheckedEmail.current === email && (emailCheckedOk || draftPrompt)) return;
+    if (checking || sendingOtp || gettingHuman) return;
+    checkMode.current = 'auto';
+    void runCheck(identifyCheckPayload(email));
+  };
+
+  /* When Turnstile finishes, re-check a typed email that was waiting on it. */
+  useEffect(() => {
+    if (step !== 'identify' || otpSent || !captchaToken) return;
+    const email = form.email.trim().toLowerCase();
+    if (!email || identifyProblem(email)) return;
+    if (lastCheckedEmail.current === email) return;
+    autoCheckEmail(email);
+     
+  }, [captchaToken, step, otpSent]);
+
+  /* Continue an unfinished draft / unpaid / no-number signup.
+     Always email a code first; incomplete resumes apply after verify. */
+  const continueDraftSignup = () => {
+    if (!draftPrompt) return;
+    const prompt = draftPrompt;
+    const incomplete =
+      prompt.numberResume || prompt.paymentResume || prompt.credentialsResume || null;
+    const nextForm = incomplete
+      ? formFromIncompleteSignup(incomplete)
+      : formFromSignupDraft(prompt.draft, prompt.email);
+    pendingNumberResume.current = prompt.numberResume || null;
+    pendingPaymentResume.current = prompt.paymentResume || null;
+    pendingCredentialsResume.current = prompt.credentialsResume || null;
+    setDraftIntent(incomplete ? null : 'resume');
+    setForm(nextForm);
+    setDraftPrompt(null);
+    setEmailCheckedOk(true);
+    setIdentifyNamesUnlocked(true);
+    lastCheckedEmail.current = prompt.email;
+    setFieldErrors({});
+    void humanToken(true).then((fresh) =>
+      sendOtp({
+        email: prompt.email,
+        device_id: getDeviceId(),
+        website_uuid: websiteUuid,
+        name: `${nextForm.first_name} ${nextForm.last_name}`.trim(),
+        ...(fresh ? { captchaToken: fresh } : {}),
+      }),
+    );
+  };
+
+  /* Start fresh on the same email: clear the server draft, then name fields.
+     Unpaid / no-number accounts cannot reuse the email — pick another. */
+  const startFreshDraftSignup = () => {
+    if (!draftPrompt) return;
+    if (draftPrompt.numberResume || draftPrompt.paymentResume || draftPrompt.credentialsResume) {
+      setDraftPrompt(null);
+      pendingNumberResume.current = null;
+      pendingPaymentResume.current = null;
+      pendingCredentialsResume.current = null;
+      lastCheckedEmail.current = '';
+      setEmailCheckedOk(false);
+      setIdentifyNamesUnlocked(false);
+      set('email', '');
+      focusField('email', 'select');
       return;
     }
+    checkMode.current = 'reset';
+    void runCheck({
+      ...identifyCheckPayload(draftPrompt.email),
+      reset_signup_draft: true,
+    });
+  };
+
+  /* The identify modal: name + email, then the code in the same form. */
+  const submitIdentify = () => {
+    if (otpSent) {
+      if (otp.length !== 6 || verifying) return;
+      verify({ email: form.email.trim(), otp, device_id: getDeviceId() });
+      return;
+    }
+    if (draftPrompt) return;
+    const email = form.email.trim().toLowerCase();
+    const problems = identifyProblems(form);
+    if (Object.keys(problems).length) {
+      setFieldErrors(problems);
+      const first = Object.keys(problems)[0];
+      if (first) focusField(first);
+      return;
+    }
+    const emailReady = emailCheckedOk && lastCheckedEmail.current === email;
     setExists(null);
+    setDraftPrompt(null);
+    /* Email already cleared by auto-check — skip a second validator round-trip. */
+    if (emailReady) {
+      if (googleCredential) {
+        setVerifiedEmail(form.email.trim());
+        if (!planIdParam) {
+          continueAfterIdentity({
+            email: form.email.trim(),
+            name: `${form.first_name} ${form.last_name}`.trim(),
+            credential: googleCredential,
+          });
+          return;
+        }
+        setStep(nextStep(path, 'identify', { ...stepOptions, skipOtp: true }) || 'account');
+        return;
+      }
+      void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
+      return;
+    }
+    checkMode.current = 'submit';
     void runCheck(identifyCheckPayload(form.email));
   };
 
-  /* The details screen. The email is settled, so the check that runs here is
-     about the company name and the mobile. */
+  const clearOtpGate = () => {
+    setOtpSent(false);
+    setOtp('');
+    setOtpError('');
+    setResentNote('');
+    setResendIn(0);
+    pendingNumberResume.current = null;
+    pendingPaymentResume.current = null;
+    pendingCredentialsResume.current = null;
+  };
+
+  const onEmailChange = (value: string) => {
+    if (otpSent) clearOtpGate();
+    const next = value.trim().toLowerCase();
+    if (next !== lastCheckedEmail.current) {
+      setEmailCheckedOk(false);
+      setDraftPrompt(null);
+      setExists(null);
+      setDraftIntent(null);
+      pendingNumberResume.current = null;
+      pendingPaymentResume.current = null;
+      pendingCredentialsResume.current = null;
+    }
+    set('email', value);
+  };
+
+  /* Company name + phone after OTP. Full uniqueness check runs here. */
   const submitAccount = () => {
     const problems = detailsProblems(form);
     setFieldErrors(problems);
@@ -1141,10 +1705,7 @@ const GetStarted = () => {
     void runCheck(accountCheckPayload(form, plan?.uuid || ''));
   };
 
-  /* The company address, on a screen of its own. It is the last thing asked
-     before the path's own steps because it is the last thing needed: the tax
-     quote and the sign-up body both read it, and a plan with no fee signs up
-     from here with nothing left to choose. */
+  /* Street address only. Tax and emergency routing read this next. */
   const submitCompany = () => {
     const problems = addressProblems(form);
     setFieldErrors(problems);
@@ -1153,8 +1714,7 @@ const GetStarted = () => {
       focusField(first);
       return;
     }
-    if (path === 'free') submitFree();
-    else setStep(nextStep(path, 'company', stepOptions) || 'creating');
+    setStep(nextStep(path, 'company', stepOptions) || 'plan');
   };
   const fieldErr = (key: AccountField) => (fieldErrors[key] ? <small className="gs-err" role="alert">{fieldErrors[key]}</small> : null);
   const fieldClass = (key: AccountField, extra = '') => `mcm-field${extra ? ` ${extra}` : ''}${fieldErrors[key] ? ' invalid' : ''}`;
@@ -1165,32 +1725,39 @@ const GetStarted = () => {
     setSeatNote(entry.note);
   };
 
-  /* The sign-up API insists on a tax calculation id even for a trial (the
-     old flow quotes before it checks the account), so the trial quotes for
-     one seat, monthly, and hands the id over. A quote that fails is shown
-     with the real reason and the trial cannot start; nothing is charged either way. */
+  /* Trial charges $0 today. Tax is worked out when the paid plan starts, so a
+     missing quote must not block Start my trial. The id is sent when Stripe
+     has one, and left blank when it does not. */
   const submitTrial = async (paymentMethodId?: string) => {
     if (!plan) return;
-    let taxCalculationId = '';
-    try {
-      const res: any = await quote({
-        plan_uuid: plan.uuid,
-        licenses: 1,
-        plan_duration: CYCLE_TO_DURATION.MONTHLY,
-        line1: form.company_address,
-        country: form.company_country,
-        state: form.company_state,
-        ...(form.company_city ? { city: form.company_city } : {}),
-        postal_code: form.company_postal_code,
-        type: 'SIGNUP',
-      });
-      taxCalculationId = String((res?.data?.data?.result || res?.data?.data || {})?.tax_calculation_id || '');
-    } catch (error: any) {
-      handleAlert({ text: errorText(error, 'The plan could not be priced.'), type: 'error' });
-      return;
+    let taxCalculationId = taxCalculationIdOf(tax);
+    if (!taxCalculationId) {
+      try {
+        const res: any = await quote(taxQuoteBody({
+          planUuid: plan.uuid,
+          licenses: 1,
+          planDuration: CYCLE_TO_DURATION.MONTHLY,
+          form,
+          websiteUuid,
+        }));
+        const quoted = taxFromQuoteResponse(res);
+        if (quoted) setTax(quoted);
+        taxCalculationId = taxCalculationIdOf(quoted);
+      } catch (error: any) {
+        /* 695: /api/signup-on-trial validates with the same schema as a paid
+           sign-up, which requires a non-empty tax_calculation_id
+           (default-api validators/UserValidator.js signupUser). Sending ''
+           would only come back as "not allowed to be empty", so the real
+           reason the quote failed is shown instead. */
+        handleAlert({ text: errorText(error, 'The tax could not be worked out.'), type: 'error' });
+        return;
+      }
     }
     if (!taxCalculationId) {
-      handleAlert({ text: 'Tax could not be worked out for this address. Check the company address and try again.', type: 'error' });
+      handleAlert({
+        text: 'Tax could not be worked out for this address. Check the company address and try again.',
+        type: 'error',
+      });
       return;
     }
     if (incompleteResume) {
@@ -1212,69 +1779,62 @@ const GetStarted = () => {
     });
   };
 
-  /* A plan with no monthly fee: the account is created straight after the
-     code, with nothing to pay and no card to add. */
-  const submitFree = async () => {
-    if (!plan) return;
-    let taxCalculationId = '';
-    try {
-      const res: any = await quote({ plan_uuid: plan.uuid, licenses: 1, plan_duration: CYCLE_TO_DURATION.MONTHLY, line1: form.company_address, country: form.company_country, state: form.company_state, ...(form.company_city ? { city: form.company_city } : {}), postal_code: form.company_postal_code, type: 'SIGNUP' });
-      taxCalculationId = String((res?.data?.data?.result || res?.data?.data || {})?.tax_calculation_id || '');
-    } catch (error: any) {
-      handleAlert({ text: errorText(error, 'The plan could not be priced.'), type: 'error' });
-      return;
-    }
-    if (!taxCalculationId) {
-      handleAlert({ text: 'Tax could not be worked out for this address. Check the company address and try again.', type: 'error' });
-      return;
-    }
-    createPaid({
-      ...signupPayload({ form, planUuid: plan.uuid, seats: 1, cycle: 'MONTHLY', isTrial: false, taxCalculationId, deviceId: getDeviceId(), websiteUuid, captchaToken }),
-      otp,
-    });
-  };
-
   const refreshQuote = async () => {
-    if (!plan) return;
+    if (!plan) return null;
     try {
-      const res: any = await quote({
-        plan_uuid: plan.uuid,
+      const res: any = await quote(taxQuoteBody({
+        planUuid: plan.uuid,
         licenses: seats,
-        plan_duration: CYCLE_TO_DURATION[cycle],
-        line1: form.company_address,
-        country: form.company_country,
-        state: form.company_state,
-        ...(form.company_city ? { city: form.company_city } : {}),
-        postal_code: form.company_postal_code,
-        type: 'SIGNUP',
-      });
-      setTax(res?.data?.data?.result || res?.data?.data || null);
+        planDuration: CYCLE_TO_DURATION[cycle],
+        form,
+        websiteUuid,
+      }));
+      const quoted = taxFromQuoteResponse(res);
+      setTax(quoted);
+      return quoted;
     } catch (error: any) {
       setTax(null);
       handleAlert({ text: errorText(error, 'The tax could not be worked out.'), type: 'error' });
+      return null;
     }
   };
+  /* A saved draft or an older session can arrive at payment with the company
+     address half empty; the server refuses that at the very last click. Send
+     the person back to the address screen with the gaps marked instead. An
+     unpaid account being resumed already has its address on the server. */
+  useEffect(() => {
+    if (step !== 'payment' || incompleteResume) return;
+    const problems = addressProblems(form);
+    if (Object.keys(problems).length === 0) return;
+    setFieldErrors(problems);
+    setStep('company');
+    handleAlert({ text: 'Please complete the company address (state and city) before paying.', type: 'error' });
+  }, [step]);
   useEffect(() => {
     if (step === 'payment') refreshQuote();
   }, [step, seats, cycle]);
 
-  const onCardReady = (card: any) => {
+  const onCardReady = async (card: any) => {
     card?.setLoader?.(false);
     if (!plan || !agreed) {
       handleAlert({ text: 'Tick the agreement first.', type: 'error' });
       return;
     }
-    const taxCalculationId = String(tax?.tax_calculation_id || '').trim();
-    if (!taxCalculationId) {
-      handleAlert({
-        text: 'Tax could not be worked out for this address yet. Check the company address, wait for the quote, then try again.',
-        type: 'error',
-      });
-      void refreshQuote();
-      return;
-    }
     if (path === 'trial') {
       submitTrial(card?.id);
+      return;
+    }
+    let quoted = tax;
+    let taxCalculationId = taxCalculationIdOf(quoted);
+    if (!taxCalculationId) {
+      quoted = await refreshQuote();
+      taxCalculationId = taxCalculationIdOf(quoted);
+    }
+    if (!taxCalculationId) {
+      handleAlert({
+        text: 'Tax could not be worked out for this address. Check the company address and try again.',
+        type: 'error',
+      });
       return;
     }
     if (incompleteResume) {
@@ -1298,7 +1858,7 @@ const GetStarted = () => {
         cycle,
         isTrial: false,
         taxCalculationId,
-        amount: tax?.total_amount || subtotal(plan, seats, cycle),
+        amount: quoted?.total_amount || subtotal(plan, seats, cycle),
         paymentMethodId: card?.id,
         deviceId: getDeviceId(),
         websiteUuid,
@@ -1309,9 +1869,9 @@ const GetStarted = () => {
   };
 
   /* --- the number step ---
-     Picking a main number is mandatory. Numbers come from Free stock as a
-     dropdown. There is no skip. Empty shelf blocks finish until stock is
-     refilled. Local DEV preview: ?preview=number&step=number */
+     Picking a main number is mandatory. Numbers come from Free stock as
+     the same five-tile picker as Add Number. There is no skip. Empty shelf
+     blocks finish until stock is refilled. */
   const onNumberStep = step === 'number';
   const auth = useMemo(() => ({ headers: token ? { Authorization: `Bearer ${token}` } : undefined, hideToastOnError: true, allowUnauthorized: true }), [token]);
   const userUuid = String(result?.auth?.uuid || '');
@@ -1326,21 +1886,21 @@ const GetStarted = () => {
     queryKey: ['gsPlanInfo', plan?.uuid],
     queryFn: () => getPlanInfo(plan?.uuid || ''),
     select: (res: any) => res?.data?.data?.result,
-    enabled: onNumberStep && Boolean(plan?.uuid) && !numberPreview,
+    enabled: onNumberStep && Boolean(plan?.uuid),
   });
   const planCountries = useMemo(() => getPlanDidCountries(planInfo), [planInfo]);
   const { data: fallbackCountries = [], isLoading: fallbackLoading, error: fallbackError } = useQuery({
-    queryKey: ['gsCountryList', token, numberPreview],
+    queryKey: ['gsCountryList', token],
     queryFn: () => countryList(auth),
     select: (res: any) => res?.data?.data?.result?.rows || [],
-    enabled: onNumberStep && !numberPreview && !planInfoLoading && planCountries.length === 0 && Boolean(token),
+    enabled: onNumberStep && !planInfoLoading && planCountries.length === 0 && Boolean(token),
     retry: 1,
   });
-  const countryOptions = useMemo(() => {
-    if (numberPreview) return [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK }];
-    return numberCountryOptions(planCountries, fallbackCountries);
-  }, [numberPreview, planCountries, fallbackCountries]);
-  const countriesLoading = !numberPreview && (planInfoLoading || fallbackLoading);
+  const countryOptions = useMemo(
+    () => numberCountryOptions(planCountries, fallbackCountries),
+    [planCountries, fallbackCountries],
+  );
+  const countriesLoading = planInfoLoading || fallbackLoading;
   useEffect(() => {
     if (!onNumberStep || country || !countryOptions.length) return;
     setCountry((countryOptions.find((c) => c.value === 'US') || countryOptions[0]).value);
@@ -1352,17 +1912,17 @@ const GetStarted = () => {
     error: stockError,
     refetch: refetchStock,
   } = useQuery({
-    queryKey: ['gsStockNumbers', country, numberPreview],
+    queryKey: ['gsStockNumbers', country],
     queryFn: () =>
       lookupInventory({
         countryIso: country || 'US',
         numberType: { label: 'Local', value: 'local' },
         regionName: null,
         noTypeMeans: 'local',
-        limit: 50,
+        limit: 5,
         config: auth,
       }),
-    enabled: onNumberStep && Boolean(country) && (Boolean(token) || numberPreview),
+    enabled: onNumberStep && Boolean(country) && Boolean(token),
   });
   const stockRows = stock?.source === 'inventory' ? stock.rows : [];
   const pick = stockRows.find((n) => String(n.id) === pickId) || null;
@@ -1395,6 +1955,7 @@ const GetStarted = () => {
       setMainNumber(String(pick?.number || ''));
       setCredentialsSent(credentialsSentFromBuyResult(payload));
       setCredentialsResendError('');
+      clearNumberIncompleteSignup();
       setStep('done');
     },
     onError: (error: any) => {
@@ -1408,19 +1969,18 @@ const GetStarted = () => {
       if (sent) {
         setCredentialsSent(true);
         setCredentialsResendError('');
+        setCredentialsResendIn(0);
       } else {
         setCredentialsResendError('We could not send your login details. Please try again.');
+        setCredentialsResendIn(CREDENTIALS_RESEND_COOLDOWN_SECONDS);
       }
     },
     onError: (error: any) => {
       setCredentialsResendError(errorText(error, 'We could not send your login details. Please try again.'));
+      setCredentialsResendIn(CREDENTIALS_RESEND_COOLDOWN_SECONDS);
     },
   });
   const submitNumber = () => {
-    if (numberPreview) {
-      setBuyError('Preview only — finish a real signup to add a number.');
-      return;
-    }
     const input = { number: String(pick?.number || ''), didId: String(pick?.id || ''), userUuid, companyUuid };
     const problems = buyNumberProblems(input);
     if (problems.length) {
@@ -1441,55 +2001,58 @@ const GetStarted = () => {
     error ? <p className="gs-fault">{label}: {errorText(error, 'the request failed.')}</p> : null;
 
   /* --- rail --- */
-  /* The two gate steps are drawn in a pop-up over the welcome screen, so the
-     welcome screen stays mounted behind them and the rail stays away. */
-  const onGate = isGateStep(step);
-  const showWelcome = step === 'welcome' || onGate;
-  const gateRef = useRef<HTMLDivElement>(null);
-  const closeGate = () => {
-    setExists(null);
-    setIdentifyError('');
-    setStep('welcome');
-  };
-  /* Escape closes the pop-up, and the page behind it does not scroll while it
-     is open. The card takes the focus on arrival so a screen reader starts
-     inside it rather than at the top of the page it covers. */
-  useEffect(() => {
-    if (!onGate) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeGate();
-    };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    /* The detour pane has no field of its own to draw the focus, and the page
-       behind is aria-hidden, so the card takes it. */
-    if (exists) gateRef.current?.focus();
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onGate, exists]);
+  const showWelcome = step === 'welcome';
 
-  const rail = stepsFor(path, stepOptions);
+  const rail = railStepsFor(path, stepOptions);
   const railIndex = railIndexFor(path, step, stepOptions);
+  const accountStepPrev = prevStep(path, 'account', stepOptions);
+
+  const brand = (
+    <a className="gs-brand" onClick={() => navigate('/')}>
+      <img src={mainSiteInfo?.small_logo ? `${getEnv().VITE_API_BASE_URL}/${mainSiteInfo.small_logo}` : LogoIcon} alt="" />
+    </a>
+  );
+  const help = (
+    <span className="gs-help">
+      Need help? <a href="/pricing">See plans</a> · <a onClick={leaveForLogin}>Log in</a>
+    </span>
+  );
 
   const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || resumingPayment || gettingHuman;
+  const showIdentify = step === 'identify' && !exists;
+  /* Names + captcha stay once unlocked; only the "available" badge needs a
+     fresh match so editing one digit does not collapse the form. */
+  const emailStatusOk =
+    emailCheckedOk && lastCheckedEmail.current === form.email.trim().toLowerCase();
+  const identifyEmailReady = !identifyProblem(form.email.trim());
+  const showRail = !showWelcome && !isGateStep(step);
+
+  /* Do not open the identify form with a field already focused — blue ring only
+     after the person clicks into an input. Only on modal open: tying this to
+     showIdentifyNames used to blur the email mid-edit and re-trigger checks. */
+  useEffect(() => {
+    if (!showIdentify) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (!active) return;
+    if (active.getAttribute('name')?.startsWith('gs-')) active.blur();
+  }, [showIdentify]);
+
+  useEffect(() => {
+    if (step !== 'identify') setIdentifyNamesUnlocked(false);
+  }, [step]);
 
   return (
-    <div className="mcm-page gs-page">
+    <div className={`mcm-page gs-page${showWelcome ? '' : ' gs-topbar-page'}`}>
       <McmIconSprite />
-      <header className="gs-header" aria-hidden={onGate || undefined}>
-        <a className="gs-brand" onClick={() => navigate('/')}>
-          <img src={mainSiteInfo?.small_logo ? `${getEnv().VITE_API_BASE_URL}/${mainSiteInfo.small_logo}` : LogoIcon} alt="" />
-        </a>
-        <span className="gs-help">
-          Need help? <a href="/pricing">See plans</a> · <a onClick={leaveForLogin}>Log in</a>
-        </span>
+      {/* The header stays white on every step. After the welcome screen the
+          step progress sits under it, directly above the form. */}
+      <header className="gs-header">
+        {brand}
+        {help}
       </header>
 
-      <main className={`gs-main${showWelcome ? ' gs-main-welcome' : ''}`} aria-hidden={onGate || undefined}>
-        {!showWelcome && (
+      <main className={`gs-main${showWelcome ? ' gs-main-welcome' : ''}`}>
+        {showRail && (
           <ol className="gs-rail" aria-label="Steps">
             {rail.map((s, i) => (
               <li key={s} className={i < railIndex ? 'done' : i === railIndex ? 'current' : ''}>
@@ -1500,7 +2063,7 @@ const GetStarted = () => {
           </ol>
         )}
 
-        {resumedNote && step !== 'account' && !showWelcome ? <div className="gs-note gs-resumed">{resumedNote}</div> : null}
+        {resumedNote && step !== 'identify' && !showWelcome ? <div className="gs-note gs-resumed">{resumedNote}</div> : null}
 
         {showWelcome && (
           <section className="gs-welcome">
@@ -1510,19 +2073,43 @@ const GetStarted = () => {
               <p className="gs-sub gs-welcome-sub">
                 Built-in AI transcribes calls, takes notes, and tracks action items - so your team works smarter, not harder.
               </p>
-              <div className="gs-oauth-wrap" ref={googleBtnWrapRef}>
-                <GoogleLogin
-                  onSuccess={handleGoogleCredential}
-                  onError={() => handleAlert({ text: 'Google sign-in failed.', type: 'error' })}
-                  theme="outline"
-                  size="large"
-                  shape="pill"
-                  text="continue_with"
-                  width={googleBtnWidth}
-                />
-                {googleChecking ? <p className="gs-sub gs-oauth-status">Checking your Google account…</p> : null}
-              </div>
-              <button type="button" className="gs-email-link" onClick={() => setStep('identify')}>
+              {SHOW_GOOGLE_SIGNIN && (
+                <div className="gs-oauth-wrap" ref={googleBtnWrapRef}>
+                  <div className="gs-google-btn">
+                    <div className="gs-google-btn-face" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+                        <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3.1l5.7-5.7C34.2 6.1 29.4 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.7-.4-3.5z" />
+                        <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19 12 24 12c3.1 0 5.8 1.2 8 3.1l5.7-5.7C34.2 6.1 29.4 4 24 4 16.3 4 9.6 8.3 6.3 14.7z" />
+                        <path fill="#4CAF50" d="M24 44c5.2 0 10-2 13.6-5.2l-6.3-5.3C29.2 35.1 26.7 36 24 36c-5.3 0-9.7-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+                        <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-1.1 3.2-3.5 5.8-6.4 7.5l6.3 5.3C38.9 37.3 44 31.5 44 24c0-1.3-.1-2.7-.4-3.5z" />
+                      </svg>
+                      Continue with Google
+                    </div>
+                    <div className="gs-google-btn-gis">
+                      <GoogleLogin
+                        onSuccess={handleGoogleCredential}
+                        onError={() => handleAlert({ text: 'Google sign-in failed.', type: 'error' })}
+                        theme="outline"
+                        size="large"
+                        shape="pill"
+                        text="continue_with"
+                        width={googleBtnWidth}
+                        auto_select={false}
+                        use_fedcm_for_button={false}
+                      />
+                    </div>
+                  </div>
+                  {googleChecking ? <p className="gs-sub gs-oauth-status">Checking your Google account…</p> : null}
+                </div>
+              )}
+              <button
+                type="button"
+                className="gs-email-link"
+                onClick={() => {
+                  clearPricingHandoff();
+                  setStep('identify');
+                }}
+              >
                 Sign up with your email <Ic n="arrow-in" size={13} />
               </button>
               <p className="gs-fine gs-welcome-fine">
@@ -1570,37 +2157,403 @@ const GetStarted = () => {
           </section>
         )}
 
+        {showIdentify && (
+          <div className="gs-gate" role="dialog" aria-modal="true" aria-labelledby="gs-identify-title">
+            <div className="gs-gate-card gs-identify-card" tabIndex={-1}>
+              <button
+                type="button"
+                className="gs-gate-x"
+                aria-label={planIdParam ? 'Back to plans' : 'Back'}
+                onClick={dismissIdentify}
+              >
+                <Ic n="x" size={16} />
+              </button>
+              {draftPrompt ? (
+                <div className="gs-identify-resume">
+                  <header className="gs-identify-head">
+                    <h1 id="gs-identify-title">You already started signing up</h1>
+                    <p className="gs-sub">
+                      Unfinished signup for <strong>{draftPrompt.email}</strong>
+                      {draftPrompt.draft ||
+                      draftPrompt.numberResume ||
+                      draftPrompt.paymentResume ||
+                      draftPrompt.credentialsResume
+                        ? ` · last at ${
+                            draftPrompt.credentialsResume
+                              ? 'sending login details'
+                              : draftPrompt.numberResume
+                                ? 'choosing your main number'
+                                : draftPrompt.paymentResume
+                                  ? 'payment'
+                                  : draftResumeLabel(draftPrompt.draft)
+                          }`
+                        : ''}
+                      .
+                    </p>
+                  </header>
+                  <div className="gs-choice-list">
+                    <button
+                      type="button"
+                      className="gs-choice gs-choice-primary"
+                      disabled={busy}
+                      onClick={() => continueDraftSignup()}
+                    >
+                      <strong>Continue where I left off</strong>
+                      <span>
+                        {draftPrompt.credentialsResume
+                          ? 'We will email a code to prove this address, then send your login details.'
+                          : draftPrompt.numberResume
+                            ? 'We will email a code to prove this address, then you pick your main number.'
+                            : draftPrompt.paymentResume
+                              ? 'We will email a code to prove this address, then finish payment.'
+                              : 'We will email a code to prove this address, then restore your saved progress.'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="gs-choice gs-choice-secondary"
+                      disabled={busy}
+                      onClick={() => startFreshDraftSignup()}
+                    >
+                      <strong>Start fresh</strong>
+                      <span>
+                        {draftPrompt.numberResume ||
+                        draftPrompt.paymentResume ||
+                        draftPrompt.credentialsResume
+                          ? 'This email already has a signup in progress. Use a different email to start over.'
+                          : 'Clear the saved draft and enter new details for this email.'}
+                      </span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="gs-identify-text-link"
+                    onClick={() => {
+                      setDraftPrompt(null);
+                      lastCheckedEmail.current = '';
+                      setEmailCheckedOk(false);
+                      setIdentifyNamesUnlocked(false);
+                    }}
+                  >
+                    Use a different email
+                  </button>
+                </div>
+              ) : (
+              <form
+                className="gs-identify-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!busy) void submitIdentify();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') {
+                    e.preventDefault();
+                    if (!busy) void submitIdentify();
+                  }
+                }}
+              >
+                <header className="gs-identify-head">
+                  <h1 id="gs-identify-title">
+                    {planIdParam
+                      ? path === 'trial'
+                        ? trialHeading(plan)
+                        : 'Create your account'
+                      : 'Create your account'}
+                  </h1>
+                  <p className="gs-sub">
+                    {!planIdParam
+                      ? 'Prove your work email with a code, then choose a plan.'
+                      : path === 'trial'
+                        ? trialNeedsCard(plan)
+                          ? `${plan?.plan_name || 'Your plan'} · a card is asked for, nothing is charged until the trial ends · cancel any time.`
+                          : `${plan?.plan_name || 'Your plan'} · no card needed today · cancel any time.`
+                        : path === 'free'
+                          ? `${plan?.plan_name || 'Your plan'} · no monthly fee · you pay for the numbers you keep and the calls you make.`
+                          : `${plan?.plan_name || 'Your plan'} · you choose seats and pay on the next screens.`}
+                  </p>
+                </header>
+                {planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath) ? (
+                  <p className="gs-warn">{planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath)}</p>
+                ) : null}
+
+                <label className="gs-field gs-identify-email">
+                  <span>Work email</span>
+                  <input
+                    name="gs-email"
+                    className={`${fieldClass('email')} gs-identify-email-input`}
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(e) => onEmailChange(e.target.value)}
+                    onBlur={() => autoCheckEmail()}
+                    readOnly={otpSent}
+                  />
+                  {fieldErr('email') ||
+                    (otpSent ? (
+                      <small className="gs-identify-status">
+                        Code sent ·{' '}
+                        <button
+                          type="button"
+                          className="gs-otp-resend"
+                          onClick={() => {
+                            clearOtpGate();
+                          }}
+                        >
+                          Change email
+                        </button>
+                      </small>
+                    ) : checking && checkMode.current === 'auto' ? (
+                      <small className="gs-identify-status" role="status">Checking this email…</small>
+                    ) : emailStatusOk ? (
+                      <small className="gs-ok gs-identify-status" role="status">
+                        This email is available — enter your name and continue.
+                      </small>
+                    ) : identifyNamesUnlocked && identifyEmailReady ? (
+                      <small className="gs-identify-status" role="status">
+                        Finish editing, then we will check this email again.
+                      </small>
+                    ) : identifyEmailReady ? (
+                      <small className="gs-identify-status">We will send a 6-digit code to prove it is yours.</small>
+                    ) : (
+                      <small className="gs-identify-status">Use the work address where you want sign-in details.</small>
+                    ))}
+                </label>
+
+                <div className="gs-identify-names">
+                  <div className="gs-grid2">
+                    <label className="gs-field">
+                      <span>First name</span>
+                      <input
+                        name="gs-first_name"
+                        className={fieldClass('first_name')}
+                        value={form.first_name}
+                        onChange={(e) => set('first_name', e.target.value)}
+                        autoComplete="given-name"
+                        readOnly={otpSent}
+                      />
+                      {fieldErr('first_name')}
+                    </label>
+                    <label className="gs-field">
+                      <span>Last name</span>
+                      <input
+                        name="gs-last_name"
+                        className={fieldClass('last_name')}
+                        value={form.last_name}
+                        onChange={(e) => set('last_name', e.target.value)}
+                        autoComplete="family-name"
+                        readOnly={otpSent}
+                      />
+                      {fieldErr('last_name')}
+                    </label>
+                  </div>
+                  {!otpSent ? (
+                    <div className="gs-captcha">
+                      <Turnstile
+                        ref={turnstileRef}
+                        key={captchaKey}
+                        action="signup"
+                        onVerify={(token) => {
+                          setCaptchaToken(token);
+                        }}
+                        onExpire={() => setCaptchaToken('')}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+
+                {otpSent ? (
+                  <div className="gs-identify-otp">
+                    <span className="gs-identify-otp-label">Verification code</span>
+                    <div className="gs-otp-row">
+                      <OtpInput
+                        value={otp}
+                        onChange={(value) => {
+                          setOtp(otpDigits(value));
+                          setOtpError('');
+                        }}
+                        numInputs={6}
+                        inputType="tel"
+                        shouldAutoFocus={false}
+                        containerStyle="gs-otp-boxes"
+                        inputStyle={`gs-otp-digit${otpError ? ' invalid' : ''}`}
+                        skipDefaultStyles
+                        renderInput={(props) => (
+                          <input
+                            {...props}
+                            name="gs-otp"
+                            disabled={verifying}
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            style={{ ...(props.style || {}), width: undefined }}
+                          />
+                        )}
+                      />
+                    </div>
+                    {otpError ? <small className="gs-err" role="alert">{otpError}</small> : null}
+                    {resentNote ? <small className="gs-ok" role="status">{resentNote}</small> : null}
+                    <p className="gs-fine gs-otp-hint">
+                      {resendIn > 0 ? (
+                        <>Resend available in <strong>{resendIn}s</strong></>
+                      ) : (
+                        <>
+                          Nothing arrived?{' '}
+                          <button
+                            type="button"
+                            className="gs-otp-resend"
+                            onClick={() => {
+                              void resendCode();
+                            }}
+                            disabled={sendingOtp || gettingHuman}
+                          >
+                            Resend code
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                ) : null}
+
+                <div className="gs-actions">
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => {
+                      if (otpSent) {
+                        setFieldErrors({});
+                        setOtpError('');
+                        clearOtpGate();
+                        return;
+                      }
+                      dismissIdentify();
+                    }}
+                  >
+                    {otpSent ? 'Back' : planIdParam ? 'Change plan' : 'Back'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn primary"
+                    disabled={busy || (otpSent && otp.length !== 6)}
+                    aria-busy={checking || sendingOtp || verifying}
+                  >
+                    {otpSent
+                      ? verifying
+                        ? 'Checking…'
+                        : 'Verify'
+                      : checking
+                        ? 'Checking…'
+                        : sendingOtp || gettingHuman
+                          ? 'Sending…'
+                          : 'Submit'}{' '}
+                    <Ic n="arrow-in" size={14} />
+                  </button>
+                </div>
+                {!otpSent ? (
+                  <p className="gs-fine">
+                    By continuing you agree to the{' '}
+                    <a href={TERMS_URL} target="_blank" rel="noreferrer">
+                      Terms of Service
+                    </a>{' '}
+                    and{' '}
+                    <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
+                      Privacy Policy
+                    </a>
+                    . Already have an account? <a onClick={leaveForLogin}>Log in</a>
+                  </p>
+                ) : null}
+              </form>
+              )}
+            </div>
+          </div>
+        )}
+
         {step === 'account' && !exists && (
-          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) void submitAccount(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) void submitAccount(); } }}>
-            <h1>{path === 'trial' ? trialHeading(plan) : 'A few details about you'}</h1>
+          <form
+            className="gs-card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) void submitAccount();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') {
+                e.preventDefault();
+                if (!busy) void submitAccount();
+              }
+            }}
+          >
+            <h1>A few details about your company</h1>
             <p className="gs-sub">
-              {path === 'trial'
-                ? trialNeedsCard(plan)
-                  ? `${plan?.plan_name || 'Your plan'} · a card is asked for, nothing is charged until the trial ends · cancel any time.`
-                  : `${plan?.plan_name || 'Your plan'} · no card needed today · cancel any time.`
-                : path === 'free'
-                  ? `${plan?.plan_name || 'Your plan'} · no monthly fee · you pay for the numbers you keep and the calls you make.`
-                  : `${plan?.plan_name || 'Your plan'} · you choose seats and pay on the next screens.`}
+              Company name and a mobile number — your second sign-in factor.
+              {emailProved ? (
+                <>
+                  {' '}
+                  Signed up as <strong>{form.email.trim()}</strong>
+                  {form.first_name.trim()
+                    ? ` (${form.first_name.trim()}${form.last_name.trim() ? ` ${form.last_name.trim()}` : ''})`
+                    : ''}
+                  .
+                </>
+              ) : null}
             </p>
-            {planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath) ? <p className="gs-warn">{planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath)}</p> : null}
             {googleNote ? <p className="gs-ok">{googleNote}</p> : null}
-            {/* The email is settled: it is shown, not asked for again. Changing
-                it means proving the new one, so the link reopens the pop-up. */}
-            <div className="gs-verified">
-              <span className="gs-verified-tick"><Ic n="check" size={12} /></span>
-              <span className="gs-verified-mail">{form.email.trim()}</span>
-              {googleCredential ? <small>Verified with Google</small> : <small>Verified</small>}
-              {googleCredential ? null : <button type="button" className="gs-verified-change" onClick={() => { setVerifiedEmail(''); setOtp(''); setStep('identify'); }}>Use a different email</button>}
-            </div>
+            {emailProved ? (
+              <div className="gs-verified">
+                <span className="gs-verified-tick">
+                  <Ic n="check" size={12} />
+                </span>
+                <span className="gs-verified-mail">{form.email.trim()}</span>
+                {googleCredential ? <small>Verified with Google</small> : <small>Verified</small>}
+                {googleCredential ? null : (
+                  <button
+                    type="button"
+                    className="gs-verified-change"
+                    onClick={() => {
+                      setVerifiedEmail('');
+                      clearOtpGate();
+                      setStep('identify');
+                    }}
+                  >
+                    Use a different email
+                  </button>
+                )}
+              </div>
+            ) : null}
+            <label className="gs-field">
+              <span>Company name</span>
+              <input
+                name="gs-company_name"
+                className={fieldClass('company_name')}
+                value={form.company_name}
+                onChange={(e) => {
+                  set('company_name', e.target.value);
+                  setCompanyHint('');
+                }}
+                autoComplete="organization"
+              />
+              {fieldErr('company_name') ||
+                (companyHint ? <small className="gs-hint">{companyHint}</small> : null)}
+            </label>
             <div className="gs-grid2">
-              <label className="gs-field"><span>First name</span><input name="gs-first_name" className={fieldClass('first_name')} value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" />{fieldErr('first_name')}</label>
-              <label className="gs-field"><span>Last name</span><input name="gs-last_name" className="mcm-field" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" /></label>
-            </div>
-            <label className="gs-field"><span>Company name</span><input name="gs-company_name" className={fieldClass('company_name')} value={form.company_name} onChange={(e) => { set('company_name', e.target.value); setCompanyHint(''); }} autoComplete="organization" />{fieldErr('company_name') || (companyHint ? <small className="gs-hint">{companyHint}</small> : null)}</label>
-            <div className="gs-grid2">
-              <label className="gs-field"><span>Country</span>
-                <select name="gs-company_country" className="mcm-field" value={form.company_country} onChange={(e) => set('company_country', e.target.value)}>
-                  {countries.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
+              <label className="gs-field">
+                <span>Country</span>
+                <select
+                  name="gs-company_country"
+                  className="mcm-field"
+                  value={form.company_country}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      company_country: next,
+                      company_state: '',
+                      company_city: '',
+                    }));
+                  }}
+                >
+                  {countries.map((c) => (
+                    <option key={c.isoCode} value={c.isoCode}>
+                      {c.name}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="gs-field">
@@ -1612,64 +2565,163 @@ const GetStarted = () => {
                   onChange={(e) => set('timezone', e.target.value)}
                 >
                   {zonesForCountry.map((z: { zoneName: string }) => (
-                    <option key={z.zoneName} value={z.zoneName}>{z.zoneName}</option>
+                    <option key={z.zoneName} value={z.zoneName}>
+                      {z.zoneName}
+                    </option>
                   ))}
                 </select>
               </label>
             </div>
-            <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
-            <p className="gs-sub">Your sign-in details are emailed to you once you have your main number. You can change the password from your profile.</p>
+            <label className="gs-field">
+              <span>Mobile number</span>
+              <input
+                name="gs-phone"
+                className={fieldClass('phone', 'num')}
+                inputMode="tel"
+                placeholder={phonePlaceholder(phoneCode)}
+                value={form.phone}
+                onChange={(e) => set('phone', e.target.value)}
+                autoComplete="tel"
+              />
+              {fieldErr('phone') || (
+                <small>A mobile, not a landline: it is your second sign-in factor.</small>
+              )}
+            </label>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => navigate('/pricing')}>Change plan</button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  if (accountStepPrev === 'identify') {
+                    clearOtpGate();
+                    setStep('identify');
+                    return;
+                  }
+                  if (!accountStepPrev) {
+                    navigate('/pricing');
+                    return;
+                  }
+                  setStep(accountStepPrev);
+                }}
+              >
+                {accountStepPrev === 'identify' ? 'Back' : 'Change plan'}
+              </button>
               <button type="submit" className="btn primary" disabled={busy} aria-busy={checking}>
                 {checking ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
-            <p className="gs-fine">By continuing you agree to the <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms of Service</a> and <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>. Already have an account? <a onClick={leaveForLogin}>Log in</a></p>
           </form>
         )}
 
         {step === 'company' && !exists && (
-          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) submitCompany(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) submitCompany(); } }}>
+          <form
+            className="gs-card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) submitCompany();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') {
+                e.preventDefault();
+                if (!busy) submitCompany();
+              }
+            }}
+          >
             <h1>Where is {form.company_name.trim() || 'your company'} based?</h1>
-            <p className="gs-sub">Where emergency calls from your numbers are sent, and what tax is worked out from. You can change it later under Company.</p>
-            <label className="gs-field"><span>Street address</span><input name="gs-company_address" className={fieldClass('company_address')} value={form.company_address} onChange={(e) => set('company_address', e.target.value)} autoComplete="street-address" />{fieldErr('company_address')}</label>
+            <p className="gs-sub">
+              Where emergency calls from your numbers are sent, and what tax is worked out from. You
+              can change it later under Company.
+            </p>
+            <label className="gs-field">
+              <span>Street address</span>
+              <input
+                name="gs-company_address"
+                className={fieldClass('company_address')}
+                value={form.company_address}
+                onChange={(e) => set('company_address', e.target.value)}
+                autoComplete="street-address"
+              />
+              {fieldErr('company_address')}
+            </label>
             <div className="gs-grid3">
-              <label className="gs-field"><span>State or region</span>
-                <select name="gs-company_state" className={fieldClass('company_state')} value={form.company_state} onChange={(e) => set('company_state', e.target.value)}>
+              <label className="gs-field">
+                <span>State or region</span>
+                <select
+                  name="gs-company_state"
+                  className={fieldClass('company_state')}
+                  value={form.company_state}
+                  onChange={(e) => set('company_state', e.target.value)}
+                >
                   <option value="">Choose</option>
-                  {states.map((s) => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
+                  {states.map((s) => (
+                    <option key={s.isoCode} value={s.isoCode}>
+                      {s.name}
+                    </option>
+                  ))}
                 </select>
                 {fieldErr('company_state')}
               </label>
-              <label className="gs-field"><span>City</span>
-                <select name="gs-company_city" className="mcm-field" value={form.company_city} onChange={(e) => set('company_city', e.target.value)} disabled={!form.company_state}>
-                  <option value="">{!form.company_state ? 'Choose a state first' : cities.length ? 'Choose' : 'Not needed'}</option>
-                  {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+              <label className="gs-field">
+                <span>City</span>
+                <select
+                  name="gs-company_city"
+                  className="mcm-field"
+                  value={form.company_city}
+                  onChange={(e) => set('company_city', e.target.value)}
+                  disabled={!form.company_state}
+                >
+                  <option value="">
+                    {!form.company_state
+                      ? 'Choose a state first'
+                      : cities.length
+                        ? 'Choose'
+                        : 'Not needed'}
+                  </option>
+                  {cities.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
                 </select>
               </label>
-              <label className="gs-field"><span>Postal code</span><input name="gs-company_postal_code" className={fieldClass('company_postal_code', 'num')} value={form.company_postal_code} onChange={(e) => set('company_postal_code', e.target.value)} autoComplete="postal-code" />{fieldErr('company_postal_code')}</label>
+              <label className="gs-field">
+                <span>Postal code</span>
+                <input
+                  name="gs-company_postal_code"
+                  className={fieldClass('company_postal_code', 'num')}
+                  value={form.company_postal_code}
+                  onChange={(e) => set('company_postal_code', e.target.value)}
+                  autoComplete="postal-code"
+                />
+                {fieldErr('company_postal_code')}
+              </label>
             </div>
-            <p className="gs-sub">The country is the one on the last screen ({countries.find((c) => c.isoCode === form.company_country)?.name || form.company_country}). Go back to change it.</p>
+            <p className="gs-sub">
+              The country is the one on the last screen (
+              {countries.find((c) => c.isoCode === form.company_country)?.name || form.company_country}
+              ). Go back to change it.
+            </p>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
-              <button type="submit" className="btn primary" disabled={busy || quoting} aria-busy={creatingPaid || quoting}>
-                {path === 'free' ? (creatingPaid || quoting ? 'Creating…' : 'Create my account') : 'Continue'} <Ic n="arrow-in" size={14} />
+              <button type="button" className="btn ghost" onClick={() => setStep('account')}>
+                Back
+              </button>
+              <button type="submit" className="btn primary" disabled={busy}>
+                Continue <Ic n="arrow-in" size={14} />
               </button>
             </div>
           </form>
         )}
 
-        {exists && !onGate ? (
+        {exists ? (
           <section className="gs-card">
             <h1>{exists?.reason ? EXISTS_COPY[exists.reason].title : 'That account could not be created'}</h1>
             <p className="gs-sub">{exists?.reason ? EXISTS_COPY[exists.reason].body : exists?.message}</p>
             <div className="gs-choice-list">
               <button type="button" className="gs-choice" onClick={leaveForLogin}><strong>That account is mine</strong><span>Log in instead, or reset the password. Your email is filled in for you.</span></button>
               {exists?.reason === 'company' ? (
-                <button type="button" className="gs-choice" onClick={() => { setExists(null); setCompanyHint(companyNameHint(form.company_name, form.company_city || states.find((x) => x.isoCode === form.company_state)?.name)); focusField('company_name', 'end'); }}><strong>This is a different company with the same name</strong><span>Carry on: add a word to the name so people can tell them apart.</span></button>
+                <button type="button" className="gs-choice" onClick={() => { setExists(null); setStep('account'); setCompanyHint(companyNameHint(form.company_name, form.company_city || states.find((x) => x.isoCode === form.company_state)?.name)); focusField('company_name', 'end'); }}><strong>This is a different company with the same name</strong><span>Carry on: add a word to the name so people can tell them apart.</span></button>
               ) : (
-                <button type="button" className="gs-choice" onClick={() => { setExists(null); if (exists?.reason === 'phone') { focusField('phone', 'select'); return; } setVerifiedEmail(''); setOtp(''); setIdentifyError(''); setStep('identify'); }}><strong>Use different details</strong><span>Go back and change the {exists?.reason === 'phone' ? 'mobile number' : 'email'}.</span></button>
+                <button type="button" className="gs-choice" onClick={() => { setExists(null); if (exists?.reason === 'phone') { setStep('account'); focusField('phone', 'select'); return; } setVerifiedEmail(''); clearOtpGate(); setStep('identify'); focusField('email', 'select'); }}><strong>Use different details</strong><span>Go back and change the {exists?.reason === 'phone' ? 'mobile number' : 'email'}.</span></button>
               )}
             </div>
           </section>
@@ -1693,7 +2745,7 @@ const GetStarted = () => {
               {trialNoun(plan)} starts on <strong>{plan?.plan_name || 'the trial plan'}</strong>{team.size === 'More than 50' ? '. For more than 50 people, talk to sales before the trial ends.' : '. Change plans any time from Billing.'}
             </div>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
+              <button type="button" className="btn ghost" onClick={() => setStep('company')}>Back</button>
               <button type="submit" className="btn primary" disabled={!plan || creatingTrial || quoting} aria-busy={!trialNeedsCard(plan) && (creatingTrial || quoting)}>
                 {trialNeedsCard(plan) ? 'Continue: add a card' : creatingTrial || quoting ? 'Starting…' : 'Start my trial'} <Ic n="arrow-in" size={14} />
               </button>
@@ -1716,7 +2768,7 @@ const GetStarted = () => {
             </div>
             <SettingCard title="Billing cycle and seats" description="One seat per person who makes or takes calls. Add more any time; we only charge for seats you have bought.">
               <SettingRow label="Billing cycle" description="Annual is cheaper per month. Moving from monthly to annual later is pro-rated." control={
-                <select className="mcm-field" value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} aria-label="Billing cycle">
+                <select className="mcm-field gs-cycle" value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} aria-label="Billing cycle">
                   {cyclesFor(plan).map((c) => <option key={c} value={c}>{CYCLE_LABELS[c]}</option>)}
                 </select>
               } />
@@ -1767,7 +2819,7 @@ const GetStarted = () => {
                 showIsSaveCard={false}
               />
             </div>
-            <p className="gs-fine">Card details go straight to the payment provider. We never see or store the number.</p>
+            <p className="gs-fine gs-secure"><Ic n="shield" size={14} /> Card details go straight to the payment provider. We never see or store the number.</p>
           </section>
         )}
 
@@ -1797,13 +2849,13 @@ const GetStarted = () => {
                 isSavedPaymentCard={true}
                 onSuccess3dsPayment={() => setStep('creating')}
                 onFailure3dsPayment={() => handleAlert({ text: 'The bank did not approve the payment. Nothing was charged; try another card.', type: 'error' })}
-                isApiLoad={creatingPaid}
+                isApiLoad={creatingPaid || quoting}
                 submitButtonText={`Place order · ${money(tax?.total_amount ?? subtotal(plan, seats, cycle))}`}
                 enableSaveCard={false}
                 showIsSaveCard={false}
               />
             </div>
-            <p className="gs-fine">Card details go straight to the payment provider. We never see or store the number.</p>
+            <p className="gs-fine gs-secure"><Ic n="shield" size={14} /> Card details go straight to the payment provider. We never see or store the number.</p>
           </section>
         )}
 
@@ -1818,8 +2870,7 @@ const GetStarted = () => {
         )}
 
         {step === 'creating' && !setupExpired && (
-          <section className="gs-card gs-narrow">
-            {provision === 'working' ? <div className="gs-working-badge" aria-hidden="true"><span className="gs-spin-ring" /></div> : null}
+          <section className="gs-card gs-setup">
             <h1>{provision === 'ready' ? 'Your workspace is ready' : provision === 'stuck' ? 'This is taking longer than it should' : 'Setting things up'}</h1>
             <p className="gs-sub">
               {provision === 'ready'
@@ -1829,9 +2880,9 @@ const GetStarted = () => {
                   : 'Your account is created. Building the company workspace takes about half a minute.'}
             </p>
             <ul className="gs-progress">
-              <li className="done"><Ic n="check" size={12} /> Account and sign-in created</li>
-              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.round((Math.min(polls, PROVISION_MAX_POLLS) * PROVISION_POLL_MS) / 1000)}s)`}</li>
-              <li className={status?.numbers ? 'done' : ''}>{status?.numbers ? <Ic n="check" size={12} /> : null} Main number {status?.numbers ? 'active' : 'next step'}</li>
+              <li className="done"><span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> Account and sign-in created</li>
+              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.round((Math.min(polls, PROVISION_MAX_POLLS) * PROVISION_POLL_MS) / 1000)}s)`}</li>
+              <li className={status?.numbers ? 'done' : ''}>{status?.numbers ? <span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> : null} Main number {status?.numbers ? 'active' : 'next step'}</li>
             </ul>
             {pollError ? <p className="gs-fine" style={{ color: 'var(--crit)' }}>Last check: {pollError}</p> : null}
             <div className="gs-actions">
@@ -1844,12 +2895,7 @@ const GetStarted = () => {
           <form className="gs-card gs-wide" onSubmit={(e) => { e.preventDefault(); if (pick && !buying) submitNumber(); }}>
             <h1>Choose your main number</h1>
             <p className="gs-sub">Pick a number from our stock. It is required to finish set-up — the number your customers call and see.</p>
-            {numberPreview ? (
-              <p className="gs-fault" role="status">
-                Local preview only. Buying is disabled. Opened via <code>?preview=number&amp;step=number</code>.
-              </p>
-            ) : null}
-            {planCountries.length ? <p className="gs-sub">{numberCountriesLine(countryOptions.map((c) => c.label))}</p> : null}
+            {planCountries.length ? <p className="gs-sub gs-where">{numberCountriesLine(countryOptions.map((c) => c.label))}</p> : null}
 
             {countriesLoading ? <p className="gs-sub">Loading countries…</p> : null}
             {!countriesLoading && !countryOptions.length ? (
@@ -1864,57 +2910,49 @@ const GetStarted = () => {
             ) : null}
 
             {country ? (
-              <label className="gs-field">
-                <span>
-                  Available numbers
-                  {stockRows.length ? (
-                    <span className="gs-countdown num" style={{ marginLeft: '0.5rem' }}>
-                      List refreshes in {countdownLabel(left)}
-                    </span>
-                  ) : null}
-                </span>
-                {stockLoading ? <p className="gs-sub">Loading numbers from stock…</p> : null}
+              <div>
                 {numberFault('Stock could not be read', stockError)}
                 {stockEmpty ? (
-                  <p className="gs-fault">
-                    No numbers are free in stock right now. An administrator must refill Number Stock before you can finish set-up. Try refreshing in a moment.
-                  </p>
-                ) : null}
-                {!stockLoading && stockRows.length > 0 ? (
-                  <select
-                    className="mcm-field num"
-                    value={pickId}
-                    onChange={(e) => {
-                      setPickId(e.target.value);
+                  <div className="gs-stock-empty" role="status">
+                    <strong>No numbers are free right now</strong>
+                    <p>An administrator must refill Number Stock before you can finish set-up. Check again in a moment.</p>
+                  </div>
+                ) : (
+                  <NumberPicker
+                    loading={stockLoading}
+                    numbers={stockRows.map((n) => ({
+                      id: String(n.id),
+                      number: String(n.number),
+                      area_code: n.area_code ?? null,
+                      area_name: n.area_name ?? null,
+                      region_name: n.region_name ?? null,
+                      from_inventory: true,
+                      features: Array.isArray(n.features) ? n.features : null,
+                    }))}
+                    selectedId={pickId || null}
+                    onSelect={(item) => {
+                      setPickId(String(item.id));
                       setBuyError('');
                     }}
-                    required
-                  >
-                    <option value="">Select a number</option>
-                    {stockRows.map((n) => {
-                      const place = [n.area_name, n.region_name].filter(Boolean).join(', ');
-                      return (
-                        <option key={`${n.id}-${n.number}`} value={String(n.id)}>
-                          {prettyNumber(n.number)}{place ? ` — ${place}` : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : null}
-                {!stockEmpty && stockRows.length > 0 ? (
-                  <small>Choose one number to continue. You can add more later under Numbers.</small>
-                ) : null}
-              </label>
+                    types={[{ label: 'Local', value: 'local' }]}
+                    selectedType={{ label: 'Local', value: 'local' }}
+                    refreshSeconds={stockRows.length ? left : null}
+                    limit={5}
+                    emptyMessage=""
+                    finePrint="Choose one number to continue. You can add more later under Numbers."
+                  />
+                )}
+              </div>
             ) : null}
 
             {buyError ? <p className="gs-fault">{buyError}</p> : null}
-            <div className="gs-actions">
+            <div className={`gs-actions${stockEmpty ? ' gs-actions-pair' : ''}`}>
               {stockEmpty ? (
                 <button type="button" className="btn ghost" disabled={stockLoading} onClick={() => refetchStock()}>
                   Check stock again
                 </button>
               ) : null}
-              <button type="submit" className="btn primary" disabled={!pick || buying || stockEmpty || numberPreview} aria-busy={buying}>
+              <button type="submit" className="btn primary" disabled={!pick || buying || stockEmpty} aria-busy={buying}>
                 {buying ? 'Adding…' : pick ? `Add ${prettyNumber(pick.number)} as my main number` : 'Pick a number'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
@@ -1938,9 +2976,9 @@ const GetStarted = () => {
             <p className="gs-sub">Your main number is live. Calls to it reach you as soon as you log in.</p>
             {mainNumber ? <div className="gs-main-number num">{prettyNumber(mainNumber) || mainNumber}</div> : null}
             <ul className="gs-progress">
-              <li className="done"><Ic n="check" size={12} /> Account and sign-in created</li>
-              <li className="done"><Ic n="check" size={12} /> Company workspace created</li>
-              <li className="done"><Ic n="check" size={12} /> Main number active</li>
+              <li className="done"><span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> Account and sign-in created</li>
+              <li className="done"><span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> Company workspace created</li>
+              <li className="done"><span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> Main number active</li>
             </ul>
             {credentialsSent === true ? (
               <p className="gs-sub">Your sign-in details were emailed to <strong>{form.email.trim()}</strong>. Use them to log in; you can change the password from your profile.</p>
@@ -1955,14 +2993,18 @@ const GetStarted = () => {
                 <button
                   type="button"
                   className="btn ghost"
-                  disabled={resendingCredentials || !token}
+                  disabled={resendingCredentials || !token || credentialsResendIn > 0}
                   aria-busy={resendingCredentials}
                   onClick={() => {
                     setCredentialsResendError('');
                     resendCredentials();
                   }}
                 >
-                  {resendingCredentials ? 'Sending…' : 'Resend login details'}
+                  {resendingCredentials
+                    ? 'Sending…'
+                    : credentialsResendIn > 0
+                      ? `Resend in ${credentialsResendIn}s`
+                      : 'Resend login details'}
                 </button>
               ) : null}
               <button type="button" className="btn primary" onClick={leaveForLogin}>Log in <Ic n="arrow-in" size={14} /></button>
@@ -1971,77 +3013,6 @@ const GetStarted = () => {
         )}
 
       </main>
-
-      {/* The pop-up. It sits over the welcome screen rather than replacing it,
-          and it asks for one thing at a time: the work email, then the code
-          sent to it. Both panes are real steps, so they are in the address bar
-          and the browser's Back walks out of the pop-up instead of leaving
-          the site. */}
-      {onGate ? (
-        <div className="gs-gate" onMouseDown={(e) => { if (e.target === e.currentTarget) closeGate(); }}>
-          <div className="gs-gate-card" role="dialog" aria-modal="true" aria-labelledby="gs-gate-title" ref={gateRef} tabIndex={-1}>
-            <button type="button" className="gs-gate-x" onClick={closeGate} aria-label="Close">
-              <Ic n="x" size={14} />
-            </button>
-
-            {exists ? (
-              <>
-                <h1 id="gs-gate-title">{exists?.reason ? EXISTS_COPY[exists.reason].title : 'That account could not be created'}</h1>
-                <p className="gs-sub">{exists?.reason ? EXISTS_COPY[exists.reason].body : exists?.message}</p>
-                <div className="gs-choice-list">
-                  <button type="button" className="gs-choice" onClick={leaveForLogin}><strong>That account is mine</strong><span>Log in instead, or reset the password. Your email is filled in for you.</span></button>
-                  <button type="button" className="gs-choice" onClick={() => { setExists(null); setIdentifyError(''); setStep('identify'); focusField('email', 'select'); }}><strong>Use a different email</strong><span>Go back and type another address.</span></button>
-                </div>
-              </>
-            ) : step === 'identify' ? (
-              <form onSubmit={(e) => { e.preventDefault(); if (!busy) submitIdentify(); }}>
-                <h1 id="gs-gate-title">{path === 'trial' ? trialHeading(plan) : 'Create your account'}</h1>
-                <p className="gs-sub">Start with your work email. We send a six-digit code there to prove it is yours - nothing else is asked until it arrives.</p>
-                <label className="gs-field">
-                  <span>Work email</span>
-                  <input
-                    name="gs-email"
-                    className={`mcm-field${identifyError ? ' invalid' : ''}`}
-                    type="email"
-                    autoComplete="email"
-                    value={form.email}
-                    onChange={(e) => { set('email', e.target.value); setIdentifyError(''); }}
-                  />
-                  {identifyError ? <small className="gs-err" role="alert">{identifyError}</small> : <small>Your sign-in details are emailed here once you have your main number.</small>}
-                </label>
-                <div className="gs-captcha"><Turnstile ref={turnstileRef} key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
-                <div className="gs-actions">
-                  <button type="submit" className="btn primary" disabled={busy} aria-busy={checking || sendingOtp}>
-                    {checking || sendingOtp || gettingHuman ? 'Sending…' : 'Send me a code'} <Ic n="arrow-in" size={14} />
-                  </button>
-                </div>
-                <p className="gs-fine">
-                  By continuing you agree to the <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms of Service</a> and{' '}
-                  <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>. Already have an account? <a onClick={leaveForLogin}>Log in</a>
-                </p>
-              </form>
-            ) : (
-              <form onSubmit={(e) => { e.preventDefault(); if (otp.length === 6 && !verifying) verify({ email: form.email.trim(), otp, device_id: getDeviceId() }); }}>
-                <h1 id="gs-gate-title">Enter the 6-digit code</h1>
-                <p className="gs-sub">Sent to <strong>{form.email.trim()}</strong>. The code proves the email is really yours.</p>
-                <input name="gs-otp" className={`mcm-field gs-otp${otpError ? ' invalid' : ''}`} inputMode="numeric" value={otp} onChange={(e) => { setOtp(otpNext(otp, e.target.value, (e.nativeEvent as InputEvent)?.data)); setOtpError(''); }} onFocus={(e) => e.target.select()} aria-label="Verification code" autoFocus />
-                {otpError ? <p className="gs-fault" role="alert">{otpError}</p> : null}
-                {resentNote ? <p className="gs-ok" role="status">{resentNote}</p> : null}
-                <div className="gs-actions">
-                  <button type="button" className="btn ghost" onClick={() => setStep('identify')}>Back</button>
-                  <button type="submit" className="btn primary" disabled={otp.length !== 6 || verifying} aria-busy={verifying}>
-                    {verifying ? 'Checking…' : 'Verify'} <Ic n="arrow-in" size={14} />
-                  </button>
-                </div>
-                <p className="gs-fine">
-                  Nothing arrived? Check the spam folder, or{' '}
-                  {resendWait > 0 ? <span>send it again in {resendWait} s</span> : sendingOtp ? <span>sending…</span> : <a onClick={resendCode}>send it again</a>}.
-                </p>
-              </form>
-            )}
-          </div>
-        </div>
-      ) : null}
 
       {plansPending ? <div className="gs-loading">Loading plans…</div> : null}
     </div>

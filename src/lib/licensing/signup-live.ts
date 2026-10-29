@@ -30,6 +30,7 @@ import {
   detailsProblems,
   identifyCheckPayload,
   identifyProblem,
+  identifyProblems,
   parseIncompleteSignup,
   requestErrorText,
   seatCeiling,
@@ -68,7 +69,8 @@ const only = (all: Partial<Record<keyof AccountForm, string>>, keys: (keyof Acco
 
 /** Step 1 before a code is sent: the names (the code e-mail carries them) and the address. */
 export const liveDetailsErrors = (form: AccountForm): FieldErrors => {
-  const out = only(detailsProblems(form), ['first_name', 'last_name']);
+  /* The names moved from the details checks to the identify checks (get-started-flow). */
+  const out = only(identifyProblems(form), ['first_name', 'last_name']);
   const email = identifyProblem(form.email);
   if (email) out.email = email;
   return out;

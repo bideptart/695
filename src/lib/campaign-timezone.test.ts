@@ -91,3 +91,23 @@ test('signup: browser zone not in the list falls back to PST (no alias rewrite)'
     PST_ZONE,
   );
 });
+
+test('get-started (countryIso given): US falls back to PST, other countries to their first zone', () => {
+  assert.equal(
+    chooseSignupTimezone({ browserZone: 'Europe/London', countryIso: 'US', zones: ['America/New_York', PST_ZONE] }),
+    PST_ZONE,
+  );
+  assert.equal(
+    chooseSignupTimezone({ browserZone: 'Europe/London', countryIso: 'us', zones: ['America/New_York'] }),
+    'America/New_York',
+  );
+  assert.equal(
+    chooseSignupTimezone({ browserZone: 'Europe/London', countryIso: 'IN', zones: ['Asia/Kolkata'] }),
+    'Asia/Kolkata',
+  );
+  assert.equal(chooseSignupTimezone({ browserZone: 'Europe/London', countryIso: 'IN', zones: [] }), '');
+  assert.equal(
+    chooseSignupTimezone({ browserZone: 'Asia/Kolkata', countryIso: 'IN', zones: ['Asia/Kolkata'] }),
+    'Asia/Kolkata',
+  );
+});
