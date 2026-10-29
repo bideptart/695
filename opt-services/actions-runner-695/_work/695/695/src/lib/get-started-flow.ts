@@ -3,18 +3,14 @@ import { pricingTabsFor, productOf, type PricingPlan } from '@/lib/pricing-cards
 /* The get-started flow: the order of the steps, and every decision the screens
  * make that does not need a server.
  *
- * The flow opens with a gate, not a form. "Sign up with your email" on the
- * welcome screen opens a pop-up over it that asks one question - the work
- * email - and then the six-digit code sent to it. Google does the same job
- * in one press. After the email is proved the customer is sent to /pricing
- * to pick a plan (the real pricing page), then returns here with planId to
- * finish details → company → payment → number.
+ * Both Google and "Sign up with your email" prove identity before /pricing.
+ * Google proves the email on the welcome screen; email sign-up opens the
+ * identify modal (name, work email, then the six-digit code) first. After a
+ * plan is chosen, both paths return here with identity already proved and
+ * land on company name/phone — then street address, then the path's own steps.
  *
- * Everything after the gate (once a plan is chosen) is a full page with the
- * progress rail: the details (name, company, mobile), the company address,
- * then the path's own steps. A free trial goes details -> company -> about
- * your team -> setting things up -> number. Buy now goes details -> company
- * -> plan and seats -> payment -> setting things up -> number.
+ * A deep link that already has a planId but no proved email still opens the
+ * identify modal, then continues into onboarding (no second trip to pricing).
  */
 
 export type StartPath = 'trial' | 'buy' | 'free';
@@ -34,19 +30,22 @@ export type StartStep =
   | 'done'
   | 'exists';
 
-/** The steps asked for in the pop-up over the welcome screen: the work email,
-    then the code sent to it. They carry no progress rail - there is nothing to
-    show progress through yet - and they are never in a path's step list. */
-export const GATE_STEPS: StartStep[] = ['identify', 'verify'];
+/** Identify is a modal (no rail). The code ("verify") is a real rail step for
+    email sign-up. Legacy saved sessions that still name "account" map to
+    identify or company in safeStep. */
+export const GATE_STEPS: StartStep[] = ['identify'];
 
 /** Is this step asked for in the pop-up rather than on a page of its own? */
 export const isGateStep = (step: StartStep): boolean => GATE_STEPS.includes(step);
 
 /**
- * Once identity is proved and Pricing has returned a planId, get-started
- * resumes on the account (details) step — not welcome, not an in-app plan picker.
+ * After a plan is already chosen (pricing CTA or return from /pricing):
+ * proved identity (email OTP / Google) goes to company name/phone; otherwise
+ * the welcome signup screen so they can pick Google or email — not the
+ * identify modal alone.
  */
-export const stepAfterPlanPicked = (): StartStep => 'account';
+export const stepAfterPlanPicked = (options: { skipOtp?: boolean } = {}): StartStep =>
+  options.skipOtp ? 'account' : 'welcome';
 
 /** Session key: verified identity while the customer picks a plan on /pricing. */
 export const PRICING_HANDOFF_STORAGE_KEY = 'gs_pricing_handoff';
@@ -75,6 +74,9 @@ export const parsePricingHandoff = (raw: unknown): PricingHandoff | null => {
 
 /** Session key: incomplete unpaid signup — resume directly on payment (plan already chosen). */
 export const INCOMPLETE_SIGNUP_STORAGE_KEY = 'gs_incomplete_signup';
+
+/** Session key: paid signup with no main number — resume on setting-up / number. */
+export const NUMBER_INCOMPLETE_SIGNUP_STORAGE_KEY = 'gs_number_incomplete_signup';
 
 export type IncompleteSignupResume = {
   email: string;
@@ -139,6 +141,153 @@ export const readIncompleteSignupPayload = (errorOrData: unknown): IncompleteSig
   return parseIncompleteSignup({ ...inner, ...data, ...(inner?.result || {}) });
 };
 
+/**
+ * Paid signup that never bought a main number. Same payload shape as payment
+ * incomplete, but get-started resumes on setting-up / number instead of payment.
+ */
+export const readSignupNumberIncompletePayload = (
+  errorOrData: unknown,
+): IncompleteSignupResume | null => {
+  const res = errorOrData as any;
+  /* Error: response.data | Success axios: .data | Soft success body: data.result */
+  const root = res?.response?.data ?? res?.data ?? res;
+  const result =
+    root?.data?.result ??
+    root?.result ??
+    (root?.data && typeof root.data === 'object' && root.data.code ? root.data : null) ??
+    root;
+  const code = String(result?.code || root?.code || root?.data?.code || '').trim();
+  const message = String(
+    root?.message || root?.data?.message || result?.message || '',
+  ).toLowerCase();
+  const isNumberIncomplete =
+    code === 'SIGNUP_NUMBER_INCOMPLETE' ||
+    message.includes('signup number incomplete') ||
+    message.includes('pending signup') ||
+    (message.includes('main number') && message.includes('finish'));
+  if (!isNumberIncomplete) return null;
+  return parseIncompleteSignup({ ...result, ...(typeof root?.data === 'object' ? root.data : {}), ...root });
+};
+
+/**
+ * Account that has a main number but never received the Login Credentials email.
+ * Soft success — resume after OTP to the done screen and resend.
+ */
+export const readSignupCredentialsIncompletePayload = (
+  errorOrData: unknown,
+): IncompleteSignupResume | null => {
+  const res = errorOrData as any;
+  const root = res?.response?.data ?? res?.data ?? res;
+  const result =
+    root?.data?.result ??
+    root?.result ??
+    (root?.data && typeof root.data === 'object' && root.data.code ? root.data : null) ??
+    root;
+  const code = String(result?.code || root?.code || root?.data?.code || '').trim();
+  const message = String(
+    root?.message || root?.data?.message || result?.message || '',
+  ).toLowerCase();
+  const isCredentialsIncomplete =
+    code === 'SIGNUP_CREDENTIALS_INCOMPLETE' ||
+    (message.includes('login details') && message.includes('not sent')) ||
+    (message.includes('credentials') && message.includes('incomplete'));
+  if (!isCredentialsIncomplete) return null;
+  return parseIncompleteSignup({ ...result, ...(typeof root?.data === 'object' ? root.data : {}), ...root });
+};
+
+/** Mid-funnel draft detected on email check (before OTP). */
+export type SignupDraftPrompt = {
+  email: string;
+  draft: SignupDraftView;
+  /** Paid account with no main number yet — same continue modal as a draft. */
+  numberResume?: IncompleteSignupResume;
+  /** Created account that never finished payment — resume payment after OTP. */
+  paymentResume?: IncompleteSignupResume;
+  /** Has number but Login Credentials email never sent — resume done / resend. */
+  credentialsResume?: IncompleteSignupResume;
+};
+
+/** Read SIGNUP_DRAFT_EXISTS from a failed /validator/account call. */
+export const readSignupDraftPrompt = (errorOrData: unknown): SignupDraftPrompt | null => {
+  const res = errorOrData as any;
+  const data = res?.response?.data ?? res?.data ?? res;
+  const inner = data?.data ?? data;
+  const code = String(data?.code || inner?.code || '').trim();
+  const message = String(data?.message || inner?.message || '').toLowerCase();
+  const isDraft =
+    code === 'SIGNUP_DRAFT_EXISTS' ||
+    message.includes('already started signing up') ||
+    message.includes('continue where you left off');
+  if (!isDraft) return null;
+  const email = String(inner?.email || data?.email || '').trim().toLowerCase();
+  const draft = parseSignupDraft(inner?.signup_draft ?? data?.signup_draft);
+  if (!email || !draft) return null;
+  return { email, draft };
+};
+
+/** Short label for where a draft left off (shown in the resume choice). */
+export const draftResumeLabel = (draft: SignupDraftView | null | undefined): string => {
+  const step = String(draft?.step || '').trim();
+  if (step === 'payment') return 'payment';
+  if (step === 'plan') return 'choosing a plan';
+  if (step === 'team') return 'telling us about your team';
+  if (step === 'company') return 'your company address';
+  if (step === 'account') return 'company details';
+  if (step === 'number' || step === 'creating') return 'choosing your main number';
+  return 'signing up';
+};
+
+/** Build the identify resume prompt for a paid signup that still needs a number. */
+export const numberIncompleteAsDraftPrompt = (
+  inc: IncompleteSignupResume,
+): SignupDraftPrompt => ({
+  email: String(inc.email || '').trim().toLowerCase(),
+  draft: {
+    step: 'number',
+    path: inc.is_trial ? 'trial' : 'buy',
+    payload: {
+      form: formFromIncompleteSignup(inc),
+      planUuid: inc.plan_uuid,
+      seats: inc.licenses,
+    },
+  },
+  numberResume: inc,
+});
+
+/** Build the identify resume prompt for a signup that still needs payment. */
+export const paymentIncompleteAsDraftPrompt = (
+  inc: IncompleteSignupResume,
+): SignupDraftPrompt => ({
+  email: String(inc.email || '').trim().toLowerCase(),
+  draft: {
+    step: 'payment',
+    path: inc.is_trial ? 'trial' : 'buy',
+    payload: {
+      form: formFromIncompleteSignup(inc),
+      planUuid: inc.plan_uuid,
+      seats: inc.licenses,
+    },
+  },
+  paymentResume: inc,
+});
+
+/** Build the identify resume prompt when Login Credentials were never emailed. */
+export const credentialsIncompleteAsDraftPrompt = (
+  inc: IncompleteSignupResume,
+): SignupDraftPrompt => ({
+  email: String(inc.email || '').trim().toLowerCase(),
+  draft: {
+    step: 'creating',
+    path: inc.is_trial ? 'trial' : 'buy',
+    payload: {
+      form: formFromIncompleteSignup(inc),
+      planUuid: inc.plan_uuid,
+      seats: inc.licenses,
+    },
+  },
+  credentialsResume: inc,
+});
+
 /** Form fields restored from an incomplete signup row. */
 export const formFromIncompleteSignup = (inc: IncompleteSignupResume) => ({
   first_name: inc.first_name,
@@ -192,16 +341,25 @@ export const parseSignupDraft = (raw: unknown): SignupDraftView | null => {
 /** Read draft + token from a verify-otp success body. */
 export const readSignupDraftFromVerify = (
   response: unknown,
-): { draftToken: string; draft: SignupDraftView | null; incomplete: IncompleteSignupResume | null } => {
+): {
+  draftToken: string;
+  draft: SignupDraftView | null;
+  incomplete: IncompleteSignupResume | null;
+  numberIncomplete: IncompleteSignupResume | null;
+} => {
   const res = response as any;
   const result = res?.data?.result ?? res?.result ?? res?.data?.data?.result ?? {};
   const incomplete =
     result?.signup_payment_incomplete || result?.code === 'SIGNUP_PAYMENT_INCOMPLETE'
       ? parseIncompleteSignup(result)
       : readIncompleteSignupPayload(response);
+  const numberIncomplete =
+    result?.signup_number_incomplete || result?.code === 'SIGNUP_NUMBER_INCOMPLETE'
+      ? parseIncompleteSignup(result)
+      : readSignupNumberIncompletePayload(response);
   const draftToken = String(result?.draft_token || '').trim();
   const draft = parseSignupDraft(result?.signup_draft);
-  return { draftToken, draft, incomplete };
+  return { draftToken, draft, incomplete, numberIncomplete };
 };
 
 /** Build the body for PUT /api/signup/draft (never includes password). */
@@ -246,28 +404,41 @@ export const formFromSignupDraft = (draft: SignupDraftView, emailFallback = ''):
   };
 };
 
-/** The steps a path walks once the email has passed its code, in order.
-    "exists" is a detour, never in the list, and neither are the gate steps. */
-export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } = {}): StartStep[] =>
-  path === 'trial'
-    ? /* A card is asked for before the trial starts (saved, not charged) so the
-         plan carries on by itself when the trial ends - the shape most paid
-         business tools use. The super-admin can switch it off per plan. */
-      options.trialNeedsCard === false
-      ? ['account', 'company', 'team', 'creating', 'number']
-      : ['account', 'company', 'team', 'payment', 'creating', 'number']
-    : path === 'free'
-      ? /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
-        ['account', 'company', 'creating', 'number']
-      : ['account', 'company', 'plan', 'payment', 'creating', 'number'];
+/** The steps a path walks once a plan is chosen, in order. Identity is proved
+    before pricing (email identify modal, or Google on welcome). When returning
+    with a plan, `skipOtp` leaves identify out and starts at company name/phone,
+    then address, then the path's own steps. A deep link with a plan but no
+    proved email still includes identify. "exists" is a detour and is never in
+    the list. Gate steps stay in the list for next/prev but are filtered out of
+    the progress rail. */
+export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean; skipOtp?: boolean } = {}): StartStep[] => {
+  const rest: StartStep[] =
+    path === 'trial'
+      ? /* A card is asked for before the trial starts (saved, not charged) so the
+           plan carries on by itself when the trial ends - the shape most paid
+           business tools use. The super-admin can switch it off per plan. */
+        options.trialNeedsCard === false
+        ? ['account', 'company', 'team', 'creating', 'number']
+        : ['account', 'company', 'team', 'payment', 'creating', 'number']
+      : path === 'free'
+        ? /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
+          ['account', 'company', 'creating', 'number']
+        : ['account', 'company', 'plan', 'payment', 'creating', 'number'];
+  if (options.skipOtp) return rest;
+  return ['identify', ...rest];
+};
+
+/** Rail steps only — identify is a modal and is left out. */
+export const railStepsFor = (path: StartPath, options: { trialNeedsCard?: boolean; skipOtp?: boolean } = {}): StartStep[] =>
+  stepsFor(path, options).filter((s) => !isGateStep(s));
 
 /** The labels the progress rail shows for a path. */
 export const RAIL_LABELS: Record<StartStep, string> = {
   welcome: 'Account',
   identify: 'Email',
   verify: 'Verify',
-  account: 'Your details',
-  company: 'Company',
+  account: 'Company',
+  company: 'Address',
   team: 'Your team',
   plan: 'Plan',
   payment: 'Payment',
@@ -281,22 +452,23 @@ export const RAIL_LABELS: Record<StartStep, string> = {
 /** Where the rail's highlight sits for a step: detours map onto the step they
     belong to, and the finished screen sits past the last dot so every dot is
     ticked. */
-export const railIndexFor = (path: StartPath, step: StartStep, options: { trialNeedsCard?: boolean } = {}): number => {
-  const list = stepsFor(path, options);
-  /* The pop-up draws no rail: -1 lights nothing rather than the first dot. */
+export const railIndexFor = (path: StartPath, step: StartStep, options: { trialNeedsCard?: boolean; skipOtp?: boolean } = {}): number => {
+  const list = railStepsFor(path, options);
+  /* Welcome and the identify modal draw no rail. The code step does, when
+     this path includes it. */
   if (isGateStep(step) || step === 'welcome') return -1;
   if (step === 'exists') return list.indexOf('account');
   if (step === 'done') return list.length;
   return list.indexOf(step);
 };
 
-export const nextStep = (path: StartPath, current: StartStep, options: { trialNeedsCard?: boolean } = {}): StartStep | null => {
+export const nextStep = (path: StartPath, current: StartStep, options: { trialNeedsCard?: boolean; skipOtp?: boolean } = {}): StartStep | null => {
   const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i >= 0 && i < list.length - 1 ? list[i + 1] : null;
 };
 
-export const prevStep = (path: StartPath, current: StartStep, options: { trialNeedsCard?: boolean } = {}): StartStep | null => {
+export const prevStep = (path: StartPath, current: StartStep, options: { trialNeedsCard?: boolean; skipOtp?: boolean } = {}): StartStep | null => {
   const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i > 0 ? list[i - 1] : null;
@@ -474,6 +646,18 @@ export type ExistsReason = 'phone' | 'company' | 'email' | null;
  */
 export const existsReason = (message: unknown): ExistsReason => {
   const text = String(message || '').toLowerCase();
+  /* Mid-funnel draft / number-incomplete / credentials-incomplete are not a finished account. */
+  if (
+    text.includes('already started signing up') ||
+    text.includes('continue where you left off') ||
+    text.includes('signup number incomplete') ||
+    text.includes('pending signup') ||
+    text.includes('signup incomplete') ||
+    (text.includes('login details') && text.includes('not sent')) ||
+    (text.includes('main number') && text.includes('finish'))
+  ) {
+    return null;
+  }
   /* "Please use a valid mobile phone number." also contains "phone"; only a
      message that says the thing is taken is a duplicate. */
   if (!/(already|exist|taken|in use|duplicate)/.test(text)) return null;
@@ -634,6 +818,32 @@ export const signupPayload = (input: {
       : {}),
   };
 };
+
+/** Body for POST /api/plan/calculate-tax from the company address already on the form. */
+export const taxQuoteBody = (input: {
+  planUuid: string;
+  licenses: number;
+  planDuration: number;
+  form: Pick<AccountForm, 'company_address' | 'company_country' | 'company_state' | 'company_city' | 'company_postal_code'>;
+  websiteUuid?: string;
+}) => ({
+  plan_uuid: input.planUuid,
+  licenses: input.licenses,
+  plan_duration: input.planDuration,
+  line1: input.form.company_address,
+  country: input.form.company_country,
+  state: input.form.company_state,
+  city: String(input.form.company_city || ''),
+  postal_code: input.form.company_postal_code,
+  type: 'SIGNUP',
+  ...(input.websiteUuid ? { website_uuid: input.websiteUuid } : {}),
+});
+
+/** Unwrap the tax quote from the API client's nested success envelope. */
+export const taxFromQuoteResponse = (res: any): any =>
+  res?.data?.data?.result || res?.data?.result || res?.data?.data || res?.data || null;
+
+export const taxCalculationIdOf = (tax: any): string => String(tax?.tax_calculation_id || '').trim();
 
 /** The state the existing number-choice screen expects, from the sign-up answer. */
 export const numberScreenState = (result: any, planUuid: string, didCountries: unknown[] = []) => {
@@ -828,7 +1038,7 @@ export const emailLooksValid = (value: unknown): boolean => /^[^\s@]+@[^\s@]+\.[
 
 export type AccountField = keyof AccountForm;
 
-/** The pop-up's only question, checked before the server is asked anything.
+/** The pop-up's only email question, checked before the server is asked anything.
     Empty string means the address is worth sending a code to. */
 export const identifyProblem = (email: unknown): string => {
   const text = String(email || '').trim();
@@ -855,7 +1065,7 @@ const nameFieldProblem = (
   if (!/[A-Za-z]/.test(trimmed)) return `${label} must contain at least one letter.`;
   if (!opts.allowDigits) {
     if (/\d/.test(trimmed)) return `${label} cannot contain numbers.`;
-    if (!/^[A-Za-z]+(?:[ '\-][A-Za-z]+)*$/.test(trimmed)) {
+    if (!/^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/.test(trimmed)) {
       return `${label} can only use letters, spaces, hyphens and apostrophes.`;
     }
   }
@@ -875,28 +1085,34 @@ const addressLineProblem = (raw: unknown, label: string, min: number, max: numbe
   return '';
 };
 
-/** The details screen, which runs after the email has passed its code: who
-    they are, the company name, and the mobile that is their second factor.
-    The email is not among them - it is settled by then. */
+/** The identify modal: work email, then first name and last name. */
+export const identifyProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
+  const out: Partial<Record<AccountField, string>> = {};
+  const email = identifyProblem(form.email);
+  if (email) out.email = email;
+  const first = nameFieldProblem(form.first_name, 'First name', 3, 20);
+  if (first) out.first_name = first;
+  const last = nameFieldProblem(form.last_name, 'Last name', 3, 20);
+  if (last) out.last_name = last;
+  return out;
+};
+
+/** Same length band as classic /sign-up (react-phone-input-2 min 9 / max 15). */
 export const phoneProblem = (raw: unknown): string => {
   const text = String(raw || '').trim();
   if (!text) return 'A mobile number is needed: it is your second sign-in factor.';
   /* Digits, spaces, +, -, (, ) only — letters like "+1 rtgrb" are refused. */
   if (/[A-Za-z]/.test(text)) return 'Enter a mobile number using digits only.';
   if (/[^0-9+\s().-]/.test(text)) return 'Enter a mobile number using digits only.';
-  /* Same length band as classic /sign-up (react-phone-input-2 min 9 / max 15). */
   const digits = text.replace(/\D/g, '');
   if (digits.length < 9) return 'That mobile number is too short.';
   if (digits.length > 15) return 'That mobile number is too long.';
   return '';
 };
 
+/** Company name/phone step after OTP (not the street address). */
 export const detailsProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
   const out: Partial<Record<AccountField, string>> = {};
-  const first = nameFieldProblem(form.first_name, 'First name', 3, 20);
-  if (first) out.first_name = first;
-  const last = nameFieldProblem(form.last_name, 'Last name', 3, 20);
-  if (last) out.last_name = last;
   const company = nameFieldProblem(form.company_name, 'Company name', 2, 60, { allowDigits: true });
   if (company) out.company_name = company;
   const phone = phoneProblem(form.phone);
@@ -918,6 +1134,12 @@ export const addressProblems = (form: AccountForm): Partial<Record<AccountField,
   return out;
 };
 
+/** @deprecated Use detailsProblems + addressProblems; kept for callers that want both. */
+export const companyProblems = (form: AccountForm): Partial<Record<AccountField, string>> => ({
+  ...detailsProblems(form),
+  ...addressProblems(form),
+});
+
 /** One field's complaint for live typing checks. Empty when the value is fine
     or (for live mode) still blank — "needed" waits for Continue. */
 export const fieldProblem = (
@@ -938,26 +1160,21 @@ export const fieldProblem = (
     if (onlyPhoneChars && digits.length <= 3) return '';
   }
 
+  const identify = identifyProblems(form);
   const details = detailsProblems(form);
   const address = addressProblems(form);
-  return details[key] || address[key] || '';
+  return identify[key] || details[key] || address[key] || '';
 };
 
 /** Every field the sign-up needs, with the words shown under it. Order is the
     order the screens ask in, so the first key is the one to focus. Nothing
     reaches the server until each screen's own check has passed, so this is
     the belt-and-braces read used before the account is created. */
-export const accountProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
-  const out: Partial<Record<AccountField, string>> = {};
-  const details = detailsProblems(form);
-  const email = identifyProblem(form.email);
-  if (details.first_name) out.first_name = details.first_name;
-  if (details.last_name) out.last_name = details.last_name;
-  if (email) out.email = email;
-  if (details.company_name) out.company_name = details.company_name;
-  if (details.phone) out.phone = details.phone;
-  return { ...out, ...addressProblems(form) };
-};
+export const accountProblems = (form: AccountForm): Partial<Record<AccountField, string>> => ({
+  ...identifyProblems(form),
+  ...detailsProblems(form),
+  ...addressProblems(form),
+});
 
 /** The mobile field's placeholder and prefix for a country's dialling code. */
 export const phonePrefix = (phonecode: unknown): string => {
@@ -1000,6 +1217,10 @@ export const otpNext = (prev: unknown, next: unknown, typed: unknown): string =>
 };
 
 export const RESEND_COOLDOWN_SECONDS = 30;
+
+/* How long the done screen waits before "Resend login details" can be pressed.
+   Stops a burst of clicks the moment the page appears after buy. */
+export const CREDENTIALS_RESEND_COOLDOWN_SECONDS = 60;
 
 /* --- money on the screen ----------------------------------------------- */
 
@@ -1056,6 +1277,31 @@ export type GoogleSignupHandoff = {
   email: string;
   name: string;
   credential: string;
+};
+
+/** Google on Get Started: a new identity is the next step, not an error. */
+export type GoogleNewSignup = {
+  email: string;
+  name: string;
+  draftToken: string;
+};
+
+const googleNewSignupCodes = new Set(['SSO_NEW_USER', 'SSO_NEEDS_SIGNUP']);
+
+/** Read SSO_NEW_USER from the Google auth body or a 404. Null when it is not that. */
+export const readGoogleNewSignup = (source: unknown): GoogleNewSignup | null => {
+  const bag = source as any;
+  const data = bag?.response?.data ?? bag?.data ?? bag;
+  const result = data?.result ?? data?.data?.result ?? {};
+  const code = String(result?.code || data?.code || '').trim();
+  if (!googleNewSignupCodes.has(code)) return null;
+  const email = String(result?.email || data?.email || '').trim();
+  if (!email) return null;
+  return {
+    email,
+    name: String(result?.name || data?.name || '').trim(),
+    draftToken: String(result?.draft_token || data?.draft_token || '').trim(),
+  };
 };
 
 /** Parse sessionStorage['google_signup'] from Login. Null when missing or unusable. */
@@ -1134,18 +1380,15 @@ export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow |
 
 /**
  * The step that is safe to show for a step someone asked for (a reload, the
- * browser's Back or Forward, a typed URL). A consumed or half-done step is
- * never shown as it was: the code step asks for a fresh code, so it reopens
- * the pop-up at the email; anything past the pop-up needs an email that
- * passed its code; and anything after the account exists goes to "setting
- * things up", which reads the server's status and moves on by itself.
+ * browser's Back or Forward, a typed URL). The identify modal and the code
+ * step are open before the email is proved. Anything after the code needs an
+ * email that passed it. Account is company name/phone; company is the street
+ * address. Anything after the account exists goes to "setting things up".
  */
 export const safeStep = (
   target: StartStep,
-  ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean; allowNumberPreview?: boolean },
+  ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean },
 ): StartStep => {
-  /* Local-only UI preview of the number step (no signup token required). */
-  if (ctx.allowNumberPreview && target === 'number') return 'number';
   /* Incomplete unpaid signup may hold a token but must stay on payment. */
   if (ctx.incompletePayment) return 'payment';
   /* Once the account exists (the sign-up answered with a token) there is no
@@ -1153,12 +1396,14 @@ export const safeStep = (
      which reads the server's status and moves on, and the finished screen. */
   if (ctx.token) return target === 'done' ? 'done' : 'creating';
   if (target === 'welcome') return 'welcome';
-  /* A code already typed is of no use, and a detour has nothing to show, so
-     both reopen the pop-up at its first question. */
-  if (isGateStep(target) || target === 'exists') return 'identify';
-  /* Everything else is behind the gate. Without a verified email the pop-up
-     opens instead; with one, the step past the account is shown as asked and
-     the ones that need a token fall back to the details screen. */
+  /* Exists detour maps onto the company-name step for the rail. */
+  if (target === 'exists') return 'account';
+  /* The code used to be its own step; it now lives inside the identify modal.
+     Old links that name verify open identify (or company name once proved). */
+  if (target === 'verify') return ctx.verifiedEmail ? 'account' : 'identify';
+  if (target === 'identify') return 'identify';
+  /* Company name, address, plan, payment and the rest wait until the code
+     (or Google) has proved the address. */
   if (!ctx.verifiedEmail) return 'identify';
   if (target === 'creating' || target === 'number' || target === 'done') return 'account';
   return target;

@@ -1,20 +1,20 @@
 /* The get-started flow's decisions, without a server.
- *   npx esbuild src/lib/get-started-flow.ts --format=cjs --outfile=tests/get-started-flow.build.cjs
+ *   npx esbuild src/lib/get-started-flow.ts --bundle --platform=node --format=cjs --outfile=tests/get-started-flow.build.cjs --alias:@=./src
  *   node tests/get-started-flow-test.cjs */
 const f = require('./get-started-flow.build.cjs');
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
 const pro = { uuid: 'p', plan_name: 'Pro', licenses: 50, cost: [{ type: 'MONTHLY', original_price: 30 }, { type: 'YEARLY', original_price: 360, discount_enabled: true, discount_price: 270, discount: 25 }] };
 console.log('  --- steps ---');
-t('the pop-up steps are not in any path: the rail starts after the code', f.stepsFor('trial').every((s) => !f.isGateStep(s)) && f.GATE_STEPS.join() === 'identify,verify' && f.isGateStep('identify') && f.isGateStep('verify') && !f.isGateStep('account'));
-t('after pricing returns a planId, details are next', f.stepAfterPlanPicked() === 'account');
-t('trial asks for a card after the team questions', f.stepsFor('trial').join() === 'account,company,team,payment,creating,number');
-t('a no-fee plan goes straight to setup', f.stepsFor('free').join() === 'account,company,creating,number');
-t('the admin can switch the trial card off per plan', f.stepsFor('trial', { trialNeedsCard: false }).join() === 'account,company,team,creating,number' && f.trialNeedsCard({ trial_requires_card: 'N' }) === false && f.trialNeedsCard({}) === true && f.trialNeedsCard({ trial_requires_card: 'Y' }) === true);
-t('next step after verify follows the switch', f.nextStep('trial', 'team', { trialNeedsCard: false }) === 'creating' && f.nextStep('trial', 'team') === 'payment' && f.railIndexFor('trial', 'done', { trialNeedsCard: false }) === 5);
-t('buy now goes through payment and review', f.stepsFor('buy').join() === 'account,company,plan,payment,creating,number');
-t('next and previous walk the list', f.nextStep('buy', 'company') === 'plan' && f.prevStep('buy', 'plan') === 'company' && f.nextStep('trial', 'number') === null && f.prevStep('trial', 'account') === null);
-t('the pop-up lights no dot on the rail', f.railIndexFor('buy', 'identify') === -1 && f.railIndexFor('buy', 'verify') === -1 && f.railIndexFor('buy', 'welcome') === -1 && f.railIndexFor('buy', 'company') === 1);
+t('email sign-up starts at identify gate; the code lives in that modal', f.stepsFor('trial')[0] === 'identify' && f.stepsFor('trial').indexOf('verify') === -1 && f.GATE_STEPS.join() === 'identify' && f.isGateStep('identify') && !f.isGateStep('account'));
+t('after a planId with no proof, welcome is next; proved identity skips to company name', f.stepAfterPlanPicked() === 'welcome' && f.stepAfterPlanPicked({ skipOtp: true }) === 'account');
+t('trial, free and buy keep company name then address after identify', f.stepsFor('trial').join() === 'identify,account,company,team,payment,creating,number' && f.stepsFor('trial', { trialNeedsCard: false }).join() === 'identify,account,company,team,creating,number' && f.stepsFor('free').join() === 'identify,account,company,creating,number' && f.stepsFor('buy').join() === 'identify,account,company,plan,payment,creating,number');
+t('the card switch still decides whether a trial asks for a card', f.trialNeedsCard({ trial_requires_card: 'N' }) === false && f.trialNeedsCard({}) === true && f.trialNeedsCard({ trial_requires_card: 'Y' }) === true && f.nextStep('free', 'identify') === 'account' && f.nextStep('free', 'account') === 'company' && f.nextStep('free', 'company') === 'creating' && f.stepsFor('trial', { trialNeedsCard: false }).indexOf('payment') === -1 && f.stepsFor('trial').includes('payment'));
+t('google skips identify and keeps each path', f.stepsFor('trial', { skipOtp: true }).join() === 'account,company,team,payment,creating,number' && f.stepsFor('free', { skipOtp: true }).join() === 'account,company,creating,number' && f.stepsFor('buy', { skipOtp: true }).join() === 'account,company,plan,payment,creating,number' && f.railIndexFor('buy', 'done', { skipOtp: true }) === 6);
+t('buy now goes through identify, company name, address, then payment', f.stepsFor('buy').join() === 'identify,account,company,plan,payment,creating,number');
+t('next and previous walk the list', f.nextStep('buy', 'identify') === 'account' && f.nextStep('buy', 'account') === 'company' && f.nextStep('buy', 'company') === 'plan' && f.prevStep('buy', 'company') === 'account' && f.prevStep('buy', 'plan') === 'company' && f.nextStep('trial', 'number') === null && f.prevStep('trial', 'identify') === null && f.nextStep('buy', 'account', { skipOtp: true }) === 'company');
+t('company name lights the first rail dot; welcome and identify light none', f.railIndexFor('buy', 'identify') === -1 && f.railIndexFor('buy', 'verify') === -1 && f.railIndexFor('buy', 'welcome') === -1 && f.railIndexFor('buy', 'account') === 0 && f.railIndexFor('buy', 'company') === 1 && f.railIndexFor('buy', 'account', { skipOtp: true }) === 0);
+t('railStepsFor drops the identify gate', f.railStepsFor('buy').join() === 'account,company,plan,payment,creating,number' && f.railStepsFor('buy', { skipOtp: true }).join() === 'account,company,plan,payment,creating,number');
 t('pricing handoff needs an email', f.parsePricingHandoff(null) === null && f.parsePricingHandoff(JSON.stringify({ name: 'A' })) === null && f.PRICING_HANDOFF_STORAGE_KEY === 'gs_pricing_handoff');
 t('pricing handoff keeps email name credential', (() => { const h = f.parsePricingHandoff(JSON.stringify({ email: ' a@b.com ', name: 'C', credential: ' tok ' })); return h && h.email === 'a@b.com' && h.name === 'C' && h.credential === 'tok'; })());
 
@@ -50,17 +50,22 @@ console.log('  --- payloads ---');
 t('one name becomes first and last', f.splitName('Saurabh').last_name === 'Saurabh' && f.splitName('Saurabh Powar').last_name === 'Powar');
 t('phone is +digits', f.e164('+1 (605) 971-3935') === '+16059713935' && f.e164('') === '');
 t('password rules', f.passwordProblems('short').length === 3 && f.passwordProblems('CorrectHorse42x').length === 0);
-const form = { first_name: 'A', last_name: 'B', email: ' a@b.com ', phone: '+1 605 971 3935', company_name: 'Co', password: 'CorrectHorse42x', company_country: 'US', company_state: 'SD', company_city: 'Sioux Falls', company_address: '1 Main', company_postal_code: '57105', timezone: 'America/Chicago' };
+const form = { first_name: 'Ada', last_name: 'Lovelace', email: ' a@b.com ', phone: '+1 605 971 3935', company_name: 'Co', password: 'CorrectHorse42x', company_country: 'US', company_state: 'SD', company_city: 'Sioux Falls', company_address: '1 Main', company_postal_code: '57105', timezone: 'America/Chicago' };
 const trial = f.signupPayload({ form, planUuid: 'p', seats: 3, cycle: 'YEARLY', isTrial: true, deviceId: 'd', websiteUuid: 'w' });
 t('trial payload: Y, no payment, no password, trimmed email, duration in months', trial.is_trial === 'Y' && !trial.payment && !('password' in trial) && trial.email === 'a@b.com' && trial.plan_duration === 12 && trial.website_uuid === 'w');
 t('buy monthly sends 1, and only 1 or 12 are offered', f.signupPayload({ form, planUuid: 'p', seats: 1, cycle: 'MONTHLY', isTrial: false, deviceId: 'd' }).plan_duration === 1 && f.SIGNUP_CYCLES.join() === 'YEARLY,MONTHLY');
 const buy = f.signupPayload({ form, planUuid: 'p', seats: 5, cycle: 'MONTHLY', isTrial: false, taxCalculationId: 'tx', amount: 161.1, paymentMethodId: 'pm_1', deviceId: 'd', captchaToken: 'ct' });
 t('buy payload carries card, tax and captcha', buy.payment.payment_method_id === 'pm_1' && buy.payment.amount === '161.1' && buy.tax_calculation_id === 'tx' && buy.captchaToken === 'ct');
+t('trial payload may omit the tax id', trial.tax_calculation_id === '');
+const quoteBody = f.taxQuoteBody({ planUuid: 'p', licenses: 2, planDuration: 1, form, websiteUuid: 'w' });
+t('tax quote sends city and website', quoteBody.city === 'Sioux Falls' && quoteBody.website_uuid === 'w' && quoteBody.type === 'SIGNUP');
+t('tax id unwraps nested success', f.taxCalculationIdOf(f.taxFromQuoteResponse({ data: { data: { result: { tax_calculation_id: 'taxcalc_1' } } } })) === 'taxcalc_1');
+t('tax id is empty when the quote has none', f.taxCalculationIdOf(f.taxFromQuoteResponse({ data: { data: { message: 'ok' } } })) === '');
 t('account check payload', f.accountCheckPayload(form, 'p').phone === '+16059713935');
 const st = f.numberScreenState({ auth: { uuid: 'u', company_uuid: 'c' }, token: 'tok' }, 'p', ['US']);
 t('number screen state matches the old hand-off', st.signUpResponseData.current.token === 'tok' && st.accessToken === 'tok' && st.planUuid === 'p' && st.isLogin === false);
 console.log('  --- the number step ---');
-t('rail: exists sits on account, done sits past the end', f.railIndexFor('trial', 'exists') === 0 && f.railIndexFor('trial', 'done') === 6 && f.railIndexFor('buy', 'creating') === 4);
+t('rail: exists sits on company name, done sits past the end', f.railIndexFor('trial', 'exists') === 0 && f.railIndexFor('trial', 'done') === 6 && f.railIndexFor('buy', 'creating') === 4);
 t('countries: plan list first, de-duplicated and upper-cased', f.numberCountryOptions([{ country_name: 'United States', country_code_iso2: 'us' }, { country_name: 'United States', country_code_iso2: 'US' }], [{ name: 'Canada', isoCode: 'CA' }]).map((c) => c.value).join() === 'US');
 t('countries: only the allow-list comes out, so Canada is dropped and the United States kept', f.SIGNUP_NUMBER_COUNTRIES.join() === 'US' && f.numberCountryOptions([{ country_name: 'Canada', country_code_iso2: 'CA' }, { country_name: 'United States', country_code_iso2: 'US' }], []).map((c) => c.value).join() === 'US' && f.isSignupNumberCountry('us') === true && f.isSignupNumberCountry('CA') === false);
 t('countries: the general list is narrowed the same way', f.numberCountryOptions([], [{ name: 'Canada', isoCode: 'CA' }, { name: 'United States', isoCode: 'us' }, { name: '', isoCode: 'XX' }]).map((c) => c.label).join() === 'United States');
@@ -80,12 +85,15 @@ t('credentials sent only when the buy answer says so', f.credentialsSentFromBuyR
 console.log('  --- account form checks ---');
 t('email format', f.emailLooksValid('adnan@mcmbpo.com') && !f.emailLooksValid('adnan@mcmbpo') && !f.emailLooksValid('') && !f.emailLooksValid('a b@c.com'));
 const empty = { first_name: '', last_name: '', email: '', phone: '', company_name: '', password: '', company_country: 'US', company_state: '', company_city: '', company_address: '', company_postal_code: '', timezone: '' };
-t('empty form: every needed field named, first name first', Object.keys(f.accountProblems(empty)).join() === 'first_name,email,company_name,phone,company_address,company_state,company_postal_code');
+t('empty form: every needed field named, email first', Object.keys(f.accountProblems(empty)).join() === 'email,first_name,last_name,company_name,phone,company_address,company_state,company_city,company_postal_code');
 t('bad email and short phone are named', f.accountProblems({ ...form, email: 'adnan@mcmbpo' }).email.includes('email address') && f.accountProblems({ ...form, phone: '+1 5' }).phone.includes('short') && Object.keys(f.accountProblems(form)).length === 0);
-t('the pop-up asks for an email and nothing else', f.identifyProblem('') .includes('work email is needed') && f.identifyProblem('adnan@mcmbpo').includes('email address') && f.identifyProblem('  adnan@mcmbpo.com  ') === '');
-t('the details screen does not ask for the email again', Object.keys(f.detailsProblems(empty)).join() === 'first_name,company_name,phone' && Object.keys(f.detailsProblems({ ...empty, email: '' })).includes('email') === false);
-t('the address screen asks only for the address', Object.keys(f.addressProblems(empty)).join() === 'company_address,company_state,company_postal_code');
-t('the two screens together are the whole form', Object.keys({ ...f.detailsProblems(empty), ...f.addressProblems(empty) }).length + 1 === Object.keys(f.accountProblems(empty)).length);
+t('the pop-up asks for an email and nothing else on identifyProblem', f.identifyProblem('') .includes('work email is needed') && f.identifyProblem('adnan@mcmbpo').includes('email address') && f.identifyProblem('  adnan@mcmbpo.com  ') === '');
+t('the identify modal asks for email then names', Object.keys(f.identifyProblems(empty)).join() === 'email,first_name,last_name' && Object.keys(f.identifyProblems({ ...empty, first_name: 'Ada', last_name: 'Lee', email: 'a@b.com' })).length === 0);
+t('the company details screen asks for company and phone, not the email', Object.keys(f.detailsProblems(empty)).join() === 'company_name,phone' && Object.keys(f.detailsProblems({ ...empty, email: '' })).includes('email') === false);
+t('the address screen asks only for the address', Object.keys(f.addressProblems(empty)).join() === 'company_address,company_state,company_city,company_postal_code');
+t('identify plus company name plus address are the whole form', Object.keys({ ...f.identifyProblems(empty), ...f.detailsProblems(empty), ...f.addressProblems(empty) }).join() === Object.keys(f.accountProblems(empty)).join());
+t('short names are refused like classic sign-up', f.identifyProblems({ ...empty, first_name: 'A', last_name: 'B', email: 'a@b.com' }).first_name.includes('at least 3') && f.identifyProblems({ ...empty, first_name: 'A', last_name: 'B', email: 'a@b.com' }).last_name.includes('at least 3'));
+t('live fieldProblem skips empty until Continue', f.fieldProblem(empty, 'company_name', { requirePresence: false }) === '' && f.fieldProblem(empty, 'company_name').includes('needed'));
 t('the pop-up check carries the email alone, lower case and trimmed', JSON.stringify(f.identifyCheckPayload('  Adnan@MCMBPO.com ')) === '{"email":"adnan@mcmbpo.com"}');
 t('phone prefix follows the country, never over typed digits', f.phonePrefix('91') === '+91 ' && f.phonePlaceholder('91') === '+91 555 0100' && f.phoneWithPrefix('', '1', '91') === '+91 ' && f.phoneWithPrefix('+1 ', '1', '91') === '+91 ' && f.phoneWithPrefix('+1 605 555', '1', '91') === '+1 605 555');
 console.log('  --- code step ---');
@@ -137,12 +145,12 @@ const saved = f.serializeFlow({ step: 'plan', path: 'buy', form: { ...form, pass
 t('saved flow drops the password and keeps the step', !saved.includes('secret') && f.restoreFlow(saved).step === 'plan' && f.restoreFlow(saved).seats === 3);
 t('saved flow refused when old, junk or missing', f.restoreFlow(saved, Date.now() + f.FLOW_MAX_AGE_MS + 1) === null && f.restoreFlow('{bad') === null && f.restoreFlow('{"step":"nope","form":{"email":"x"},"savedAt":1}') === null && f.restoreFlow(null) === null);
 const rs = (step, result) => f.resumeStep({ ...f.restoreFlow(saved), step, result });
-t('resume: detours and the code step reopen the pop-up', rs('exists') === 'identify' && rs('verify') === 'identify' && rs('identify') === 'identify' && rs('plan') === 'plan' && rs('payment') === 'payment');
+t('resume: identify stays identify; old verify links open identify; account and address stay', rs('exists') === 'account' && rs('verify') === 'account' && rs('identify') === 'identify' && rs('account') === 'account' && rs('company') === 'company' && rs('plan') === 'plan' && rs('payment') === 'payment');
 t('resume: after the account exists, setting up decides', rs('number', { token: 't' }) === 'creating' && rs('creating', { token: 't' }) === 'creating' && rs('number', null) === 'account' && rs('done', { token: 't' }) === 'done' && rs('done', null) === 'account');
 t('safe step: with a token only setting up and done exist', f.safeStep('team', { verifiedEmail: 'a@b.com', token: 't' }) === 'creating' && f.safeStep('account', { token: 't' }) === 'creating' && f.safeStep('done', { token: 't' }) === 'done');
 t('trial noun', f.trialNoun({ trial_period: 14 }) === 'Your 14-day trial' && f.trialNoun({ trial_period: 0 }) === 'Your trial');
-t('safe step: nothing past the pop-up without a verified email', f.safeStep('plan', {}) === 'identify' && f.safeStep('account', {}) === 'identify' && f.safeStep('company', {}) === 'identify' && f.safeStep('team', { verifiedEmail: 'a@b.com' }) === 'team' && f.safeStep('verify', { verifiedEmail: 'a@b.com' }) === 'identify' && f.safeStep('creating', {}) === 'identify');
-t('safe step: a verified email lands on the details, never on a step that needs a token', f.safeStep('account', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('company', { verifiedEmail: 'a@b.com' }) === 'company' && f.safeStep('creating', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('number', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('done', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('welcome', { verifiedEmail: 'a@b.com' }) === 'welcome');
+t('safe step: identify is open before the email is proved; later steps are not', f.safeStep('plan', {}) === 'identify' && f.safeStep('identify', {}) === 'identify' && f.safeStep('verify', {}) === 'identify' && f.safeStep('company', {}) === 'identify' && f.safeStep('account', {}) === 'identify' && f.safeStep('team', { verifiedEmail: 'a@b.com' }) === 'team' && f.safeStep('verify', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('creating', {}) === 'identify');
+t('safe step: a verified email lands on company name, never on a step that needs a token', f.safeStep('account', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('company', { verifiedEmail: 'a@b.com' }) === 'company' && f.safeStep('creating', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('number', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('done', { verifiedEmail: 'a@b.com' }) === 'account' && f.safeStep('welcome', { verifiedEmail: 'a@b.com' }) === 'welcome');
 console.log('  --- back and forward ---');
 t('step from the address', f.stepFromParam('plan') === 'plan' && f.stepFromParam('exists') === null && f.stepFromParam('nope') === null && f.stepFromParam(null) === null);
 t('step written into the address, the welcome screen bare', f.withStep('planId=p&isTrial=true', 'verify') === '?planId=p&isTrial=true&step=verify' && f.withStep('planId=p&step=verify', 'account') === '?planId=p&step=account' && f.withStep('planId=p&step=verify', 'welcome') === '?planId=p' && f.withStep('', 'welcome') === '');
@@ -151,7 +159,7 @@ console.log('  --- Login Google handoff ---');
 t('parse google_signup needs a credential', f.parseGoogleSignupHandoff(null) === null && f.parseGoogleSignupHandoff('{bad') === null && f.parseGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', name: 'A B' })) === null);
 t('parse google_signup keeps email name credential', (() => { const h = f.parseGoogleSignupHandoff(JSON.stringify({ email: ' a@b.com ', name: 'C developer', credential: ' tok ' })); return h && h.email === 'a@b.com' && h.name === 'C developer' && h.credential === 'tok' && f.GOOGLE_SIGNUP_STORAGE_KEY === 'google_signup'; })());
 t('handoff applies with no saved flow or still at the gate', !!f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), null) && !!f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'welcome') && !!f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'identify'));
-t('handoff ignored once past the gate', f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'account') === null && f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'company') === null && f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'payment') === null);
+t('handoff ignored once past the gate', f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'verify') === null && f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'company') === null && f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'payment') === null);
 console.log('  --- words ---');
 t('landline and bad email in plain words', f.accountServerError('Please use a valid mobile phone number.').includes('landline') && f.accountServerError('Please enter valid email address.').includes('email address') && f.accountServerError('Something else') === 'Something else');
 t('company hint uses the place', f.companyNameHint('QA Trial 1221', 'Pune') === 'Add a word so it is different, for example "QA Trial 1221 Pune".' && f.companyNameHint('Co', '') === 'Add a word so it is different, for example "Co HQ".');
@@ -171,7 +179,28 @@ t('readSignupDraftFromVerify prefers incomplete over draft', (() => {
 })());
 t('readSignupDraftFromVerify returns draft when no incomplete', (() => {
   const r = f.readSignupDraftFromVerify({ data: { result: { draft_token: 'd1', signup_draft: { step: 'company', path: 'trial', payload: { form: { first_name: 'Sam' } } } } } });
-  return r.incomplete === null && r.draftToken === 'd1' && r.draft?.step === 'company' && r.draft?.path === 'trial';
+  return r.incomplete === null && r.numberIncomplete === null && r.draftToken === 'd1' && r.draft?.step === 'company' && r.draft?.path === 'trial';
+})());
+t('readSignupDraftFromVerify prefers number-incomplete over draft', (() => {
+  const r = f.readSignupDraftFromVerify({ data: { result: { signup_number_incomplete: true, code: 'SIGNUP_NUMBER_INCOMPLETE', email: 'a@b.com', uuid: 'u', company_uuid: 'c', plan_uuid: 'p', token: 't', draft_token: 'd' } } });
+  return r.numberIncomplete && r.numberIncomplete.email === 'a@b.com' && r.incomplete === null;
 })());
 t('CONTROL: SIGNUP_DRAFT_TOKEN_KEY is session-scoped name', f.SIGNUP_DRAFT_TOKEN_KEY === 'gs_draft_token');
+t('readSignupDraftPrompt recognises SIGNUP_DRAFT_EXISTS', (() => {
+  const r = f.readSignupDraftPrompt({ response: { data: { code: 'SIGNUP_DRAFT_EXISTS', message: 'You already started signing up with this email. Continue where you left off, or start fresh.', data: { code: 'SIGNUP_DRAFT_EXISTS', email: 'a@b.com', signup_draft: { step: 'company', path: 'buy', payload: { form: { first_name: 'Sam' } } } } } } });
+  return r && r.email === 'a@b.com' && r.draft?.step === 'company' && r.draft?.payload?.form?.first_name === 'Sam';
+})());
+t('draft resume label names the step', f.draftResumeLabel({ step: 'payment', path: 'buy', payload: {} }) === 'payment' && f.draftResumeLabel({ step: 'company', path: 'buy', payload: {} }) === 'your company address');
+t('draft message is not an exists reason', f.existsReason('You already started signing up with this email. Continue where you left off, or start fresh.') === null && f.existsReason('Email Already Exists.') === 'email');
+t('readSignupNumberIncompletePayload recognises no-number paid signup', (() => {
+  const r = f.readSignupNumberIncompletePayload({ response: { data: { code: 'SIGNUP_NUMBER_INCOMPLETE', message: 'Signup number incomplete. Choose your main number to finish.', data: { code: 'SIGNUP_NUMBER_INCOMPLETE', email: 'a@b.com', uuid: 'u', company_uuid: 'c', plan_uuid: 'p', token: 't' } } } });
+  return r && r.email === 'a@b.com' && r.token === 't';
+})());
+t('number-incomplete message is not an exists reason', f.existsReason('Signup number incomplete. Choose your main number to finish.') === null && f.existsReason('You still have a pending signup. Please complete that.') === null);
+t('readSignupCredentialsIncompletePayload recognises missing login email', (() => {
+  const r = f.readSignupCredentialsIncompletePayload({ response: { data: { code: 'SIGNUP_CREDENTIALS_INCOMPLETE', message: 'Signup incomplete. Login details were not sent yet. Continue to finish.', data: { code: 'SIGNUP_CREDENTIALS_INCOMPLETE', email: 'a@b.com', uuid: 'u', company_uuid: 'c', plan_uuid: 'p', token: 't' } } } });
+  const p = f.credentialsIncompleteAsDraftPrompt(r);
+  return r && r.email === 'a@b.com' && p && p.credentialsResume && p.credentialsResume.token === 't';
+})());
+t('credentials-incomplete message is not an exists reason', f.existsReason('Signup incomplete. Login details were not sent yet. Continue to finish.') === null);
 console.log(`\n  ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

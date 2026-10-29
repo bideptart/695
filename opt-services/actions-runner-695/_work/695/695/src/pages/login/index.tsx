@@ -31,6 +31,7 @@ import {
 import {
   INCOMPLETE_SIGNUP_STORAGE_KEY,
   readIncompleteSignupPayload,
+  readSignupNumberIncompletePayload,
 } from '@/lib/get-started-flow';
 import { absorbDeviceSecret, clearDeviceSecret, readDeviceSecret } from '@/lib/device-trust';
 import packageJson from '../../../package.json';
@@ -276,6 +277,37 @@ const Login = () => {
         });
         sessionStorage.setItem(RENEW_PLAN_FROM_APP_KEY, '1');
         navigate('/renew-plan', { replace: true });
+        return;
+      }
+      /* An unfinished sign-up: an unpaid one resumes on /get-started at the
+         payment step; a paid one with no main number is asked to finish it
+         (get-started picks it up again from the e-mail). */
+      const paymentIncomplete = readIncompleteSignupPayload(err);
+      if (paymentIncomplete) {
+        try {
+          if (paymentIncomplete.token) {
+            localStorage.setItem(SESSION_NAME, paymentIncomplete.token);
+            localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
+          }
+          sessionStorage.setItem(INCOMPLETE_SIGNUP_STORAGE_KEY, JSON.stringify(paymentIncomplete));
+        } catch {
+          /* private mode */
+        }
+        handleAlert({
+          text: 'Finish payment to open your account. Your plan and details are already saved.',
+          type: 'error',
+        });
+        navigate('/get-started?step=payment', { replace: true });
+        return;
+      }
+      const numberIncomplete = readSignupNumberIncompletePayload(err);
+      if (numberIncomplete) {
+        handleAlert({
+          text: 'You still have a pending signup. Please complete that.',
+          type: 'error',
+        });
+        setCaptchaToken(null);
+        turnstileRef.current?.reset();
         return;
       }
       setCaptchaToken(null);
@@ -553,6 +585,14 @@ const Login = () => {
           type: 'error',
         });
         navigate('/get-started?step=payment', { replace: true });
+        return;
+      }
+      const numberIncomplete = readSignupNumberIncompletePayload(err);
+      if (numberIncomplete) {
+        handleAlert({
+          text: 'You still have a pending signup. Please complete that.',
+          type: 'error',
+        });
         return;
       }
       const res = err?.response?.data;
