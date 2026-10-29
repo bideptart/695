@@ -3,8 +3,14 @@
    build, or in production only when VITE_LICENSING_ENABLED=1.
 
    Without ?planId= it shows the public Pricing view; a plan button sends the
-   visitor here with ?planId= (and &isTrial=true) and the steps begin. */
-import { useEffect, useMemo, useState } from 'react';
+   visitor here with ?planId= (and &isTrial=true) and the steps begin.
+
+   Which steps: a production build ALWAYS draws live.tsx, which creates the
+   real account through the existing sign-up endpoints. The preview steps
+   (steps.tsx, in-memory driver, simulated code/card/numbers) exist only in a
+   dev or preview build: the import below is behind a build-time constant, so
+   a production bundle does not contain them. */
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useGetPlans } from '@/hooks/common';
 import { loadDriver, usesDemoDriver, type Driver } from '@/pages/admin-settings/licensing/driver';
@@ -13,7 +19,9 @@ import '@/pages/pricing/pricing.css';
 import { initialProduct, orderPlans, publicTabSlug, visibleProducts, TALK_TO_SALES_PATH, type Cycle, type PricingPlan, type ProductLine } from '@/lib/pricing-cards';
 import { signupEnabled } from '@/lib/licensing/signup';
 import type { LicensingSettings } from '@/lib/licensing/types';
-import SignUpSteps from './steps';
+import LiveSignUpSteps from './live';
+
+const PreviewSteps = import.meta.env.MODE !== 'production' ? lazy(() => import('./steps')) : null;
 
 export const SIGNUP_PATH = '/sign-up/licensing';
 
@@ -34,7 +42,8 @@ const SignUpLicensing = () => {
   const live = useGetPlans(!usesDemoDriver());
 
   useEffect(() => {
-    if (!enabled) return;
+    /* The real sign-up needs no driver: it talks to the sign-up endpoints. */
+    if (!enabled || !usesDemoDriver()) return;
     let alive = true;
     loadDriver().then(async (d) => {
       if (!alive) return;
@@ -67,20 +76,23 @@ const SignUpLicensing = () => {
   const planId = params.get('planId');
   const starting = Boolean(planId) && planId !== 'custom';
 
-  if (starting && driver && source) {
+  const stepProps = {
+    plans,
+    today: source?.today ?? '',
+    initialPlanUuid: planId ?? '',
+    initialTrial: params.get('isTrial') === 'true',
+    initialCycle: cycle,
+    onExit: () => setParams({}, { replace: true }),
+  };
+  if (starting && source && PreviewSteps && driver?.demo) {
     return (
-      <SignUpSteps
-        api={driver.api}
-        demo={Boolean(driver.demo)}
-        plans={plans}
-        settings={source.settings}
-        today={source.today}
-        initialPlanUuid={planId!}
-        initialTrial={params.get('isTrial') === 'true'}
-        initialCycle={cycle}
-        onExit={() => setParams({}, { replace: true })}
-      />
+      <Suspense fallback={null}>
+        <PreviewSteps api={driver.api} demo settings={source.settings} {...stepProps} />
+      </Suspense>
     );
+  }
+  if (starting && source && !usesDemoDriver()) {
+    return <LiveSignUpSteps settings={source.settings} {...stepProps} />;
   }
 
   const product = initialProduct(params.get('product'), null, plans);

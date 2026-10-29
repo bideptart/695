@@ -11,7 +11,8 @@ Marker: MCM_LICENSING_V1. docs/LICENSING-CONTRACT.md is the specification.
 
 What it does:
   new files   dist/helpers/licensing/{rules,gateway,gateway.simulated,licensingService,
-              store.sequelize,licensingRoutes,renewalJob,backfill}.js
+              store.sequelize,licensingRoutes,renewalJob,backfill,
+              ensureSubscription}.js
               (installed whenever they differ from this folder's copy)
   app.js      mounts /api/licensing (AuthMiddleware) and /api/admin/licensing
               (AdminMiddleware); schedules the licensing renewal at 00:15 UTC ONLY
@@ -62,6 +63,8 @@ HELPERS = {
     "helpers/licensing/licensingRoutes.js": "lib/licensingRoutes.js",
     "helpers/licensing/renewalJob.js": "lib/renewalJob.js",
     "helpers/licensing/backfill.js": "scripts/backfill.js",
+    # a company signed up after the backfill gets its subscription on the first Licensing read
+    "helpers/licensing/ensureSubscription.js": "lib/ensureSubscription.js",
     "helpers/licensing/billingGuard.js": "lib/billingGuard.js",
     "helpers/licensing/tax.stripe.js": "lib/tax.stripe.js",
     "helpers/licensing/lifecycle.js": "lib/lifecycle.js",

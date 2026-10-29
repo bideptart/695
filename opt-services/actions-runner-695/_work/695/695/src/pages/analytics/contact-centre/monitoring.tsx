@@ -9,6 +9,7 @@ import { PageHead, SkelBlock, TabBar, Timer, type KpiProps } from '../kit/ui';
 import { useMonitorActions } from '../phone/use-monitor-actions';
 import { AgentsView } from './monitor-agents';
 import { AllCallsView } from './monitor-calls';
+import { LiveReportView } from './monitor-report';
 import { EndedView, endedWithin, isMissedOutcome, useJustEnded, useMinuteClock } from './monitor-ended';
 import {
   useLiveBoard,
@@ -27,7 +28,9 @@ import './monitoring.css';
 
 /*
  * Contact centre › Live › Monitoring, as the approved prototype (Layout B v8):
- * the headline tiles, a strip with each queue right now, and five tabs -
+ * the headline tiles, a strip with each queue right now, and six tabs -
+ * Live report (the default: service level, speed of answer, abandon rate,
+ * handle time, occupancy, what needs attention and an agent scorecard),
  * All calls, By queue, By agent, Just ended and Sessions.
  *
  * Live figures come from the socket's live-call board (refreshed every 5 s
@@ -39,7 +42,7 @@ import './monitoring.css';
  * 695 keeps no record of monitoring sessions, which the Sessions tab says.
  */
 
-const TABS = ['all', 'queues', 'agents', 'ended', 'sessions'] as const;
+const TABS = ['report', 'all', 'queues', 'agents', 'ended', 'sessions'] as const;
 type Tab = (typeof TABS)[number];
 /* Addresses from before the rebuild (and the old /monitoring/... redirects). */
 const ALIAS: Record<string, Tab> = { 'all-calls': 'all', campaigns: 'queues', 'call-queue': 'queues' };
@@ -127,11 +130,11 @@ const CcMonitoringPage = () => {
 
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab') || '';
-  const tab: Tab = (TABS as readonly string[]).includes(raw) ? (raw as Tab) : ALIAS[raw] || 'all';
+  const tab: Tab = (TABS as readonly string[]).includes(raw) ? (raw as Tab) : ALIAS[raw] || 'report';
   const setTab = useCallback(
     (t: Tab) => {
       const p = new URLSearchParams(params);
-      if (t === 'all') p.delete('tab');
+      if (t === 'report') p.delete('tab');
       else p.set('tab', t);
       p.delete('call');
       setParams(p, { replace: true });
@@ -210,6 +213,7 @@ const CcMonitoringPage = () => {
       ) : null}
       <TabBar
         tabs={[
+          { key: 'report' as const, label: 'Live report' },
           { key: 'all' as const, label: 'All calls', count: ready ? board.rows.length : undefined },
           { key: 'queues' as const, label: 'By queue' },
           { key: 'agents' as const, label: 'By agent' },
@@ -219,6 +223,9 @@ const CcMonitoringPage = () => {
         value={tab}
         onChange={setTab}
       />
+      {tab === 'report' ? (
+        <LiveReportView people={people} rows={board.rows} queues={queues} presence={presence} active={board.calls} feed={feed} />
+      ) : null}
       {tab === 'all' ? (
         ready ? (
           <AllCallsView rows={board.rows} queues={queues} people={people} monitor={monitor} lateAfter={lateAfter} />

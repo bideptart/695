@@ -29,10 +29,10 @@ export const COUNTRIES = [
 
 /* ------------------------------------------------------------- the gate */
 
-/* The route exists in a development build, or in production only when the
-   build was made with VITE_LICENSING_ENABLED=1. */
-export const signupEnabled = (env: { DEV?: boolean; VITE_LICENSING_ENABLED?: string }): boolean =>
-  Boolean(env.DEV) || env.VITE_LICENSING_ENABLED === '1';
+/* The route is available in every build (owner decision 29 Oct 2026). It is not
+   linked from the Pricing page yet: it is reached by its address until it has
+   been tested with a real e-mail code and the Stripe test card. */
+export const signupEnabled = (_env?: { DEV?: boolean; VITE_LICENSING_ENABLED?: string }): boolean => true;
 
 /* ----------------------------------------------------------- validation */
 

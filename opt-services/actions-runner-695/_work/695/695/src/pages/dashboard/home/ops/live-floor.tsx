@@ -252,7 +252,7 @@ const LiveFloor = ({
           tone="blue"
           label="Calls in progress"
           busy={inProgress > 0}
-          to={access.monitoring ? '/analytics/contact-centre/monitoring' : undefined}
+          to={access.monitoring ? '/analytics/contact-centre/monitoring?tab=all' : undefined}
           foot={inProgress > 0 ? 'Live right now' : 'No live calls'}
         >
           <Eased value={inProgress} />

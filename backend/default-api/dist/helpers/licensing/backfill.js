@@ -65,14 +65,40 @@ function planFor(company, existingSub) {
   return out;
 }
 
-async function main(s = load(), doApply = APPLY) {
-  const T = s.QueryTypes.SELECT;
-  const companies = await s.query(`
+/** The company row planFor reads; callers add the WHERE clause. */
+const COMPANY_SQL = `
     SELECT c.uuid, c.plan_uuid, c.plan_duration, c.plan_expiration_date, c.plan_status, c.is_trial, c.licenses,
            (SELECT COUNT(*) FROM company_licenses l WHERE l.company_uuid = c.uuid AND l.plan_uuid IS NULL) AS licences_without_plan,
            (SELECT COUNT(*) FROM company_licenses l WHERE l.company_uuid = c.uuid AND l.is_license_revoked = 0) AS licence_rows,
            (SELECT COUNT(*) FROM company_licenses l JOIN users u ON u.uuid = l.user_uuid WHERE l.company_uuid = c.uuid AND u.role = 'ADMIN') AS owner_has_licence
-    FROM companies c WHERE c.deleted_at IS NULL ORDER BY c.created_at`, { type: T });
+    FROM companies c`;
+
+/** Writes one company's planFor decision inside the caller's transaction. Shared
+    with lib/ensureSubscription.js, so a company created after the backfill gets
+    exactly what the backfill would have written for it. */
+async function writePlan(s, companyUuid, p, transaction, seatEvent = "Added by the licensing backfill (paid in companies.licenses)") {
+  for (const w of p.writes) {
+    if (w.what === "license_plan") {
+      await s.query("UPDATE company_licenses SET plan_uuid = :plan, updated_at = NOW() WHERE company_uuid = :c AND plan_uuid IS NULL", { replacements: { plan: w.plan, c: companyUuid }, transaction });
+    } else if (w.what === "subscription") {
+      await s.query(`INSERT IGNORE INTO licensing_subscriptions (company_uuid, cycle, renewal_date, state, main_plan_uuid, trial_start, trial_end, cancel_at_renewal, renewal_attempts, created_at, updated_at)
+                     VALUES (:c, :cycle, :renewal, :state, :plan, NULL, :te, 0, 0, NOW(), NOW())`, { replacements: { c: companyUuid, cycle: w.cycle, renewal: w.renewal, state: w.state, plan: w.mainPlan, te: w.trialEnd }, transaction });
+    } else if (w.what === "add_seats") {
+      for (let n = 0; n < w.count; n++) {
+        await s.query(`INSERT INTO company_licenses (uuid, company_uuid, user_uuid, is_license_revoked, plan_uuid, seat_status, bought_on, history, created_at, updated_at)
+                       VALUES (UUID(), :c, NULL, 0, :plan, 'unassigned', CURDATE(), JSON_ARRAY(JSON_OBJECT('at', CURDATE(), 'event', :event)), NOW(), NOW())`, { replacements: { c: companyUuid, plan: w.plan, event: seatEvent }, transaction });
+      }
+    } else if (w.what === "licenses") {
+      await s.query("UPDATE companies SET licenses = :n, updated_at = NOW() WHERE uuid = :c", { replacements: { n: w.to, c: companyUuid }, transaction });
+    } else if (w.what === "settings") {
+      await s.query("INSERT IGNORE INTO licensing_settings (company_uuid, created_at, updated_at) VALUES (:c, NOW(), NOW())", { replacements: { c: companyUuid }, transaction });
+    }
+  }
+}
+
+async function main(s = load(), doApply = APPLY) {
+  const T = s.QueryTypes.SELECT;
+  const companies = await s.query(`${COMPANY_SQL} WHERE c.deleted_at IS NULL ORDER BY c.created_at`, { type: T });
   const subs = new Set((await s.query("SELECT company_uuid FROM licensing_subscriptions", { type: T })).map((r) => r.company_uuid));
   let wrote = 0;
   for (const c of companies) {
@@ -85,29 +111,11 @@ async function main(s = load(), doApply = APPLY) {
     }[w.what]()));
     console.log(`${c.uuid}: ${lines.join("; ") || "nothing to write"}${p.report.length ? `  | REPORT: ${p.report.join("; ")}` : ""}`);
     if (!doApply) continue;
-    await s.transaction(async (transaction) => {
-      for (const w of p.writes) {
-        if (w.what === "license_plan") {
-          await s.query("UPDATE company_licenses SET plan_uuid = :plan, updated_at = NOW() WHERE company_uuid = :c AND plan_uuid IS NULL", { replacements: { plan: w.plan, c: c.uuid }, transaction });
-        } else if (w.what === "subscription") {
-          await s.query(`INSERT IGNORE INTO licensing_subscriptions (company_uuid, cycle, renewal_date, state, main_plan_uuid, trial_start, trial_end, cancel_at_renewal, renewal_attempts, created_at, updated_at)
-                         VALUES (:c, :cycle, :renewal, :state, :plan, NULL, :te, 0, 0, NOW(), NOW())`, { replacements: { c: c.uuid, cycle: w.cycle, renewal: w.renewal, state: w.state, plan: w.mainPlan, te: w.trialEnd }, transaction });
-        } else if (w.what === "add_seats") {
-          for (let n = 0; n < w.count; n++) {
-            await s.query(`INSERT INTO company_licenses (uuid, company_uuid, user_uuid, is_license_revoked, plan_uuid, seat_status, bought_on, history, created_at, updated_at)
-                           VALUES (UUID(), :c, NULL, 0, :plan, 'unassigned', CURDATE(), JSON_ARRAY(JSON_OBJECT('at', CURDATE(), 'event', 'Added by the licensing backfill (paid in companies.licenses)')), NOW(), NOW())`, { replacements: { c: c.uuid, plan: w.plan }, transaction });
-          }
-        } else if (w.what === "licenses") {
-          await s.query("UPDATE companies SET licenses = :n, updated_at = NOW() WHERE uuid = :c", { replacements: { n: w.to, c: c.uuid }, transaction });
-        } else if (w.what === "settings") {
-          await s.query("INSERT IGNORE INTO licensing_settings (company_uuid, created_at, updated_at) VALUES (:c, NOW(), NOW())", { replacements: { c: c.uuid }, transaction });
-        }
-      }
-    });
+    await s.transaction((transaction) => writePlan(s, c.uuid, p, transaction));
     wrote++;
   }
   console.log(doApply ? `\nWritten for ${wrote} compan${wrote === 1 ? "y" : "ies"}.` : `\nREPORT ONLY - nothing was written. ${companies.length} companies read. Re-run with --apply to write.`);
 }
 
-module.exports = { planFor, run: main };
+module.exports = { planFor, writePlan, COMPANY_SQL, run: main };
 if (require.main === module) main().then(() => load().close(), (e) => { console.error(e); process.exit(1); });
