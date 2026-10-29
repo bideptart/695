@@ -18,3 +18,12 @@ export const tabOfSlug = (slug: string): string => Object.keys(SLUG).find((k) =>
 export const tabPath = (tabId: string): string => `${BILLING_BASE}/${slugOf(tabId)}`;
 
 export const LICENSING_SLUGS: string[] = LICENSING_TABS.map((t) => slugOf(t.id));
+
+/* The tab word in an address like /admin-settings/billing/subscription/people.
+   The routes are written one per tab (billing/<tab>/:sub?), so the address is
+   the only place the tab can be read from. */
+export const tabSlugFromPath = (pathname: string): string => {
+  const parts = pathname.split('/').filter(Boolean);
+  const i = parts.indexOf('billing');
+  return i >= 0 ? (parts[i + 1] ?? '') : '';
+};

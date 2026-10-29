@@ -7,7 +7,7 @@
    yet shows "coming soon" instead of breaking the build. */
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 
 import DemoBar from './demo-bar';
-import { BILLING_BASE, slugOf, tabOfSlug } from './slugs';
+import { BILLING_BASE, slugOf, tabOfSlug, tabSlugFromPath } from './slugs';
 import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
 import { Banner, GetStarted, Header, SummaryCard } from './shell-parts';
@@ -75,6 +75,8 @@ const Loading = () => (
 
 export default function LicensingPage() {
   const params = useParams();
+  const { pathname } = useLocation();
+  const tabSlug = tabSlugFromPath(pathname);
   const navigate = useNavigate();
 
   const [driver, setDriver] = useState<Driver | null>(null);
@@ -145,13 +147,13 @@ export default function LicensingPage() {
   /* The tabs this person may open. A Super Admin sees them all, read only. */
   const role = snap?.me.role;
   const tabs = useMemo(() => LICENSING_TABS.filter((t) => !role || role === 'super_admin' || (t.roles as readonly string[]).includes(role)), [role]);
-  const tabId = tabs.find((t) => t.id === tabOfSlug(params.tab ?? ''))?.id ?? tabs[0]?.id ?? 'my-plans';
+  const tabId = tabs.find((t) => t.id === tabOfSlug(tabSlug))?.id ?? tabs[0]?.id ?? 'my-plans';
   const sub = params.sub ?? null;
 
   /* An address for a tab this role may not open is replaced by the first one. */
   useEffect(() => {
-    if (snap && params.tab && params.tab !== slugOf(tabId)) navigate(`${BASE}/${slugOf(tabId)}`, { replace: true });
-  }, [snap, params.tab, tabId, navigate]);
+    if (snap && tabSlug && tabSlug !== slugOf(tabId)) navigate(`${BASE}/${slugOf(tabId)}`, { replace: true });
+  }, [snap, tabSlug, tabId, navigate]);
 
   useEffect(() => {
     let cancel = false;
