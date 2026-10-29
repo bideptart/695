@@ -286,87 +286,89 @@ const DncScreen = () => {
 
   return (
     <CxPage className="cx-dnc">
-      <PageHead
-        eyebrow="Campaign · setup"
-        title="Do-not-call"
-        desc="Numbers no campaign will ever dial. Checked when a list is uploaded and again just before every call, for every campaign in the company."
-        actions={
-          <>
-            <Btn
-              icon={ShieldCheck}
-              reason={uploadWhy || (statsMissing ? UPDATE_NEEDED : isSyncing ? 'Starting the sync…' : '')}
-              title="Adds the US national do-not-call registry's new numbers from the last 7 days"
-              onClick={() => startSync()}
-            >
-              Sync national registry
-            </Btn>
-            <Btn icon={Upload} reason={uploadWhy} onClick={() => setOpenUpload(true)}>
-              Upload
-            </Btn>
-            <Btn icon={Plus} tone="primary" reason={addWhy} onClick={() => setOpenAdd(true)}>
-              Add a number
-            </Btn>
-          </>
-        }
-      />
+      <section className="cx-dnc-top">
+        <PageHead
+          eyebrow="Campaign · setup"
+          title="Do-not-call"
+          desc="Numbers no campaign will ever dial. Checked when a list is uploaded and again just before every call, for every campaign in the company."
+          actions={
+            <>
+              <Btn
+                icon={ShieldCheck}
+                reason={uploadWhy || (statsMissing ? UPDATE_NEEDED : isSyncing ? 'Starting the sync…' : '')}
+                title="Adds the US national do-not-call registry's new numbers from the last 7 days"
+                onClick={() => startSync()}
+              >
+                Sync national registry
+              </Btn>
+              <Btn icon={Upload} reason={uploadWhy} onClick={() => setOpenUpload(true)}>
+                Upload
+              </Btn>
+              <Btn icon={Plus} tone="primary" reason={addWhy} onClick={() => setOpenAdd(true)}>
+                Add a number
+              </Btn>
+            </>
+          }
+        />
 
-      <Kpis
-        cols={5}
-        items={[
-          {
-            label: 'Numbers blocked',
-            icon: ShieldBan,
-            value: total.isPending ? '…' : total.isError ? 'Not loaded' : fmtNum(total.data),
-            compact: total.isError,
-            sub: 'whole company',
-          },
-          {
-            label: 'Added in the last 7 days',
-            icon: UserPlus,
-            value: week.isPending ? '…' : week.isError ? 'Not loaded' : fmtNum(stats.data?.addedThisWeek ?? week.data),
-            compact: week.isError,
-            sub:
-              stats.data?.addedThisWeekByAgents != null
-                ? `${fmtNum(stats.data.addedThisWeekByAgents)} by agents at wrap-up`
-                : 'typed in or uploaded',
-          },
-          {
-            label: 'Calls prevented today',
-            icon: PhoneOff,
-            value: prevented.isPending ? '…' : prevented.isError ? 'Not counted yet' : fmtNum(Number(prevented.data?.count) || 0),
-            compact: prevented.isError,
-            sub: prevented.isError
-              ? 'Needs the campaign service update (apply-campaign-team-leads.sh)'
-              : 'held back by the dialler, not attempts',
-          },
-          {
-            label: 'Expiring in 30 days',
-            icon: CalendarClock,
-            value: stats.isPending ? '…' : statsMissing ? 'Not shown yet' : fmtNum(stats.data?.expiringIn30Days ?? 0),
-            compact: statsMissing,
-            sub: statsMissing ? UPDATE_NEEDED : 'then they stop blocking',
-          },
-          {
-            label: 'Last registry sync',
-            icon: RefreshCw,
-            value: stats.isPending
-              ? '…'
-              : statsMissing
-                ? 'Not shown yet'
-                : lastSync?.finishedAt || lastSync?.startedAt
-                  ? whenText(lastSync.finishedAt || lastSync.startedAt)
-                  : 'Never',
-            compact: true,
-            sub: statsMissing
-              ? UPDATE_NEEDED
-              : lastSync
-                ? lastSync.error
-                  ? `Failed: ${lastSync.error}`
-                  : `${fmtNum(Number(lastSync.added) || 0)} numbers added · US only`
-                : 'US national registry',
-          },
-        ]}
-      />
+        <Kpis
+          cols={5}
+          items={[
+            {
+              label: 'Numbers blocked',
+              icon: ShieldBan,
+              value: total.isPending ? '…' : total.isError ? 'Not loaded' : fmtNum(total.data),
+              compact: total.isError,
+              sub: 'whole company',
+            },
+            {
+              label: 'Added in the last 7 days',
+              icon: UserPlus,
+              value: week.isPending ? '…' : week.isError ? 'Not loaded' : fmtNum(stats.data?.addedThisWeek ?? week.data),
+              compact: week.isError,
+              sub:
+                stats.data?.addedThisWeekByAgents != null
+                  ? `${fmtNum(stats.data.addedThisWeekByAgents)} by agents at wrap-up`
+                  : 'typed in or uploaded',
+            },
+            {
+              label: 'Calls prevented today',
+              icon: PhoneOff,
+              value: prevented.isPending ? '…' : prevented.isError ? 'Not counted yet' : fmtNum(Number(prevented.data?.count) || 0),
+              compact: prevented.isError,
+              sub: prevented.isError
+                ? 'Needs the campaign service update (apply-campaign-team-leads.sh)'
+                : 'held back by the dialler, not attempts',
+            },
+            {
+              label: 'Expiring in 30 days',
+              icon: CalendarClock,
+              value: stats.isPending ? '…' : statsMissing ? 'Not shown yet' : fmtNum(stats.data?.expiringIn30Days ?? 0),
+              compact: statsMissing,
+              sub: statsMissing ? UPDATE_NEEDED : 'then they stop blocking',
+            },
+            {
+              label: 'Last registry sync',
+              icon: RefreshCw,
+              value: stats.isPending
+                ? '…'
+                : statsMissing
+                  ? 'Not shown yet'
+                  : lastSync?.finishedAt || lastSync?.startedAt
+                    ? whenText(lastSync.finishedAt || lastSync.startedAt)
+                    : 'Never',
+              compact: true,
+              sub: statsMissing
+                ? UPDATE_NEEDED
+                : lastSync
+                  ? lastSync.error
+                    ? `Failed: ${lastSync.error}`
+                    : `${fmtNum(Number(lastSync.added) || 0)} numbers added · US only`
+                  : 'US national registry',
+            },
+          ]}
+        />
+      </section>
 
       <Card
         className="cx-dnc-card"
