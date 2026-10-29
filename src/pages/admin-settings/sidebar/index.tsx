@@ -8,11 +8,12 @@ import {
 } from '@/components/ui/accordion';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
 import { tabPath } from '@/pages/admin-settings/licensing/slugs';
+import { prefetchBilling } from '@/pages/admin-settings/licensing/memory';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
 import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
@@ -634,6 +635,16 @@ const Sidebar = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user = {} } = useUser();
+  /* Get the Billing data and screens ready while the person is elsewhere in Admin,
+     so that opening Billing shows a finished page. */
+  const prefetchUid = String((user as { user_info?: { uuid?: string } })?.user_info?.uuid ?? '');
+  useEffect(() => {
+    if (!prefetchUid) return;
+    const w = window as unknown as { requestIdleCallback?: (f: () => void) => number };
+    const run = () => void prefetchBilling(prefetchUid);
+    if (w.requestIdleCallback) w.requestIdleCallback(run);
+    else window.setTimeout(run, 1200);
+  }, [prefetchUid]);
   const { features, companyFeatures } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
