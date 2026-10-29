@@ -4,7 +4,7 @@ import { ME_UUID, OTHER_UUID, mockApi, signedIn, socketConnected, socketEmits } 
 /*
  * Analytics › Contact centre › Monitoring, rebuilt as the approved prototype
  * (Layout B v8): five tiles, a strip with each queue right now, and the tabs
- * All calls, By queue, By agent, Just ended and Sessions.
+ * Live report (the default), All calls, By queue, By agent, Just ended and Sessions.
  *
  * Every figure here comes from a mocked source the page really reads:
  *  - calls in progress: dash-live-calls-response rows in the call manager's
@@ -19,7 +19,11 @@ import { ME_UUID, OTHER_UUID, mockApi, signedIn, socketConnected, socketEmits } 
  *  - queues: POST /api/call-queue/list and the queue-involvement list;
  *    campaigns: POST /api/campaign/member-based;
  *  - calls that just ended: POST /api/tenant/report/calls/list (capability
- *    "calls-list"), in the contract's row shape (CONTRACT-calls-list.md).
+ *    "calls-list"), in the contract's row shape (CONTRACT-calls-list.md);
+ *  - Live report: the queue service-level series (POST
+ *    /api/tenant/report/call-queue/series), the agent-day summary and breaks
+ *    (POST /api/call-queue/agent-day/summary|breaks) and the duty list (POST
+ *    /api/call-queue/agent/duty/list).
  */
 
 const PLAN = (moves: Record<string, boolean>) => ({
@@ -226,6 +230,94 @@ const day = (extension: string, total: number, incoming: number, incomingAnswere
 });
 const AGENT_DAY = [day('1001', 9, 6, 5, 3, 7, 1260), day('1002', 14, 12, 10, 2, 12, 2880), day('1003', 4, 0, 0, 4, 3, 300), day('1004', 3, 3, 0, 0, 0, 0)];
 
+/* Live report. Today's queue figures, in the series report's shape: Support
+   answered 28 of 38 judged calls within 20 s (74%, under its 80% goal) and lost
+   4 of 40 (10%); Billing answered all 10 in time. */
+let seriesStatus = 200;
+const counts = (offered: number, answered: number, within: number, abandoned: number, short: number, voicemail: number, asa: number) => ({
+  offered,
+  answered,
+  answered_measured: answered,
+  answered_unmeasured: 0,
+  answered_within_target: within,
+  answered_wait_total: asa * answered,
+  abandoned,
+  short_abandons: short,
+  voicemail,
+  flow_outs: 0,
+  service_level_percent: answered + abandoned ? (within / (answered + abandoned)) * 100 : null,
+  abandon_percent: offered ? (abandoned / offered) * 100 : null,
+  asa_seconds: answered ? asa : null,
+  waiting: 0,
+});
+const hourOf = (back: number) => {
+  const d = new Date(Date.now() - back * 3_600_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:00`;
+};
+const seriesNow = () => {
+  const support = counts(40, 34, 28, 4, 2, 2, 18);
+  const billing = counts(10, 10, 10, 0, 0, 0, 6);
+  const total = counts(50, 44, 38, 4, 2, 2, 672 / 44);
+  /* Today's hours so far: everything landed in the current hour. */
+  const series = [{ bucket: hourOf(0), ...total }];
+  return {
+    granularity: 'hour',
+    timezone: 'UTC',
+    from: hourOf(0).slice(0, 10),
+    to: hourOf(0).slice(0, 10),
+    buckets: series.map((b) => b.bucket),
+    queues: [
+      { queue_uuid: 'q-1', queue_name: 'Support', target: { percent: 80, seconds: 20, short_abandon_seconds: 5 }, totals: support, series: [{ bucket: hourOf(0), ...support }] },
+      { queue_uuid: 'q-2', queue_name: 'Billing', target: { percent: 80, seconds: 20, short_abandon_seconds: 5 }, totals: billing, series: [{ bucket: hourOf(0), ...billing }] },
+    ],
+    totals: { totals: total, series },
+  };
+};
+/* Agent time today (agent-day summary): Grace 4800 s talk + 600 s wrap-up over
+   12 calls (AHT 7:30) and 3600 s free (occupancy 60%); Katherine 1800 + 300 over
+   6 (5:50), 2100 free (50%); Mary all free, on a lunch break now. */
+const work = (user_uuid: string, signed: number, talk: number, wrap: number, free: number, brk: number, calls: number) => ({
+  user_uuid,
+  date: hourOf(0).slice(0, 10),
+  signed_in_s: signed,
+  on_duty_s: talk + wrap + free,
+  on_call_s: talk,
+  wrapup_s: wrap,
+  free_s: free,
+  break_s: brk,
+  missed_s: 0,
+  connected_calls: calls,
+  occupancy_pct: talk + wrap + free ? ((talk + wrap) / (talk + wrap + free)) * 100 : null,
+});
+const WORK_DAY = [work(OTHER_UUID, 10800, 4800, 600, 3600, 1200, 12), work('u-4', 5400, 1800, 300, 2100, 600, 6), work('u-6', 3600, 0, 0, 1800, 900, 0)];
+/* The queue duty list: Grace and Katherine on duty, Mary at lunch, Linus taken off after 3 unanswered calls. */
+const duty = (user_uuid: string, extension: string, name: string, state: string, extra: Json = {}) => ({
+  user_uuid,
+  extension,
+  name,
+  duty: state,
+  on_call: false,
+  reason: '',
+  reason_id: '',
+  since: Math.floor((Date.now() - 3_600_000) / 1000),
+  pending: null,
+  no_answer_count: 0,
+  max_no_answer: 3,
+  missed_too_many: false,
+  queues: 1,
+  ...extra,
+});
+const dutyNow = () => [
+  duty(OTHER_UUID, '1002', 'Grace Hopper', 'on_duty'),
+  duty('u-4', '1004', 'Katherine Johnson', 'on_duty'),
+  duty('u-6', '1006', 'Mary Jackson', 'on_break', { reason: 'Lunch', reason_id: 'r-lunch', since: Math.floor((Date.now() - 40 * 60_000) / 1000) }),
+  duty('u-5', '1005', 'Linus Torvalds', 'off_duty', { no_answer_count: 3, missed_too_many: true }),
+];
+const breaksNow = () => [
+  { user_uuid: 'u-6', name: 'Mary Jackson', reason: 'Lunch', reason_id: 'r-lunch', source: 'agent', started: Date.now() - 40 * 60_000, ended: null, seconds: 2400, allowance_minutes: 30, over_by_s: 600 },
+];
+
 const open = async (
   page: Page,
   path: string,
@@ -233,6 +325,7 @@ const open = async (
 ) => {
   listBodies.length = 0;
   agentBodies.length = 0;
+  seriesStatus = 200;
   NOW = Date.now();
   const ENDED = endedNow();
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -258,6 +351,20 @@ const open = async (
   });
   await page.route(/\/api\/tenant\/report\/history\//, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope({ rows: [], totalItems: 0 })) }),
+  );
+  await page.route(/\/api\/tenant\/report\/call-queue\/series$/, (route) =>
+    seriesStatus === 200
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope(seriesNow())) })
+      : route.fulfill({ status: seriesStatus, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Not found' }) }),
+  );
+  await page.route(/\/api\/call-queue\/agent-day\/summary$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { rows: WORK_DAY, now: Date.now(), truncated: false } }) }),
+  );
+  await page.route(/\/api\/call-queue\/agent-day\/breaks$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { rows: breaksNow(), truncated: false } }) }),
+  );
+  await page.route(/\/api\/call-queue\/agent\/duty\/list$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { rows: dutyNow() } }) }),
   );
   if (extra) await extra(page);
   if (theme) await page.addInitScript((t) => { try { localStorage.setItem('mcm-theme', t); } catch { /* none */ } }, theme);
@@ -291,9 +398,11 @@ const fits = async (page: Page) => {
 const liveTable = (page: Page) => page.getByTestId('mon-live-table');
 const liveRow = (page: Page, id: string) => liveTable(page).locator(`tr[data-call="${id}"]`);
 const M = '/analytics/contact-centre/monitoring';
+/* All calls; Monitoring opens on the Live report. */
+const ALL = `${M}?tab=all`;
 
 test('tiles and the queue strip: live board, presence feed and the calls that ended in the last hour', async ({ page }) => {
-  await open(page, M);
+  await open(page, ALL);
   await expect(tile(page, 'Calls now').locator('.ab-kv')).toHaveText('4');
   await expect(tile(page, 'Calls now')).toContainText('1 talking · 1 ringing');
   await expect(tile(page, 'Longest call').locator('.ab-kv')).toHaveText(/^3:0\d$/);
@@ -322,7 +431,7 @@ test('tiles and the queue strip: live board, presence feed and the calls that en
 });
 
 test('All calls: columns, route path, agent link, reasons, filters and the live side panel', async ({ page }) => {
-  await open(page, M);
+  await open(page, ALL);
   const t = liveTable(page);
   await expect(t.locator('thead th')).toHaveText(['Caller', 'Direction', 'Route path', 'Agent', 'State', 'Duration', 'Wait', 'Actions']);
   await expect(t.locator('tbody tr')).toHaveCount(4);
@@ -404,7 +513,7 @@ test('All calls: columns, route path, agent link, reasons, filters and the live 
 });
 
 test('plan without intercept and hang up: not offered on any tab', async ({ page }) => {
-  await open(page, M);
+  await open(page, ALL);
   const grace = liveRow(page, 'c-a');
   await expect(grace.getByRole('button', { name: /Listen to/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Intercept/ })).toHaveCount(0);
@@ -421,7 +530,7 @@ test('plan without intercept and hang up: not offered on any tab', async ({ page
 });
 
 test('plan with intercept and hang up: offered, each named for what it does, on every tab', async ({ page }) => {
-  await open(page, M, { moves: EVERY_MOVE });
+  await open(page, ALL, { moves: EVERY_MOVE });
   const check = async (scope: ReturnType<Page['locator']>) => {
     await expect(scope.getByRole('button', { name: "Intercept Grace Hopper's call" })).toHaveAttribute('title', 'Intercept: take the call over');
     await expect(scope.getByRole('button', { name: "Hang up Grace Hopper's call" })).toHaveAttribute('title', 'Hang up the call');
@@ -437,7 +546,7 @@ test('plan with intercept and hang up: offered, each named for what it does, on 
 });
 
 test('By queue: strip opens the queue; waiting callers, calls in progress, members with presence; campaigns too', async ({ page }) => {
-  await open(page, M);
+  await open(page, ALL);
   await page.getByTestId('mon-queue-strip').locator('[data-queue="q-1"]').click();
   await expect(page).toHaveURL(/tab=queues/);
   await expect(page).toHaveURL(/q=q-1/);
@@ -586,7 +695,7 @@ test('Just ended: 30 and 60 minute windows from calls/list, a row opens the call
 });
 
 test('Sessions: says 695 keeps no monitoring record; lists only this browser\'s own requests', async ({ page }) => {
-  await open(page, M);
+  await open(page, ALL);
   await page.getByRole('tab', { name: 'Sessions' }).click();
   const note = page.getByTestId('mon-needs-backend');
   await expect(note).toContainText('Needs backend work');
@@ -644,6 +753,113 @@ test('Sessions with the server log ("monitor-sessions"): who monitored which age
   await shot(page, '48-monitor-sessions-on');
 });
 
+const rtile = (page: Page, group: 'service' | 'people', label: string) =>
+  page.getByTestId(`mon-report-${group}`).locator('.ab-kpi', { has: page.locator('.ab-kl', { hasText: new RegExp(`^${label.replace(/[()]/g, '\\$&')}$`) }) });
+
+test('Live report (the default tab): service level, speed of answer, abandon rate, occupancy, handle time, alerts and the scorecard', async ({ page }) => {
+  await open(page, M);
+  await expect(page.getByRole('tab', { name: 'Live report' })).toHaveAttribute('aria-selected', 'true');
+  const report = page.getByTestId('mon-report');
+  await expect(report).toBeVisible();
+
+  /* Queues today: 38 of 48 judged calls in goal = 79%; 4 of 50 abandoned = 8.0%; ASA 672 s over 44 answered = 0:15. */
+  await expect(rtile(page, 'service', 'Service level').locator('.ab-kv')).toHaveText('79%');
+  await expect(rtile(page, 'service', 'Service level')).toHaveClass(/warn/);
+  await expect(rtile(page, 'service', 'Speed of answer').locator('.ab-kv')).toHaveText('0:15');
+  await expect(rtile(page, 'service', 'Abandon rate').locator('.ab-kv')).toHaveText('8.0%');
+  await expect(rtile(page, 'service', 'Abandon rate')).toContainText('4 hung up · 2 short, not counted');
+  await expect(rtile(page, 'service', 'Offered today').locator('.ab-kv')).toHaveText('50');
+  await expect(rtile(page, 'service', 'Offered today')).toContainText('44 answered · 2 sent on');
+  await expect(rtile(page, 'service', 'Waiting now').locator('.ab-kv')).toHaveText('1');
+  await expect(rtile(page, 'service', 'Longest wait now').locator('.ab-kv')).toHaveText(/^0:4\d$/);
+  await expect(rtile(page, 'service', 'Longest wait now')).toHaveClass(/crit/);
+
+  /* People today, over the 4 queue agents: talk 6600 s + wrap-up 900 s over 18 calls = 6:57; 7500 ÷ 15000 = 50%. */
+  await expect(rtile(page, 'people', 'On duty now').locator('.ab-kv')).toHaveText('2');
+  await expect(rtile(page, 'people', 'On duty now')).toContainText('2 on calls · 0 free');
+  await expect(rtile(page, 'people', 'On break now').locator('.ab-kv')).toHaveText('1');
+  await expect(rtile(page, 'people', 'On break now')).toContainText('Lunch');
+  await expect(rtile(page, 'people', 'Occupancy today').locator('.ab-kv')).toHaveText('50%');
+  await expect(rtile(page, 'people', 'Handle time (AHT)').locator('.ab-kv')).toHaveText('6:57');
+  await expect(rtile(page, 'people', 'Handled today').locator('.ab-kv')).toHaveText('18');
+  await expect(rtile(page, 'people', 'Handled today')).toContainText('1h 50m talk · 15m wrap-up');
+  await expect(rtile(page, 'people', 'Missed today').locator('.ab-kv')).toHaveText('5');
+
+  await shot(page, '48-monitor-live-report-top');
+
+  /* Needs attention: the critical ones first. */
+  const alerts = page.getByTestId('mon-report-alerts').locator('li');
+  await expect(alerts).toHaveCount(5);
+  await expect(alerts.nth(0)).toHaveAttribute('data-alert', 'wait-q-1');
+  await expect(alerts.nth(0)).toContainText(/Support: a caller has waited 0:4\d/);
+  await expect(alerts.nth(1)).toHaveAttribute('data-alert', 'stop-u-5');
+  await expect(alerts.nth(1)).toContainText('Linus Torvalds was taken off the queues');
+  await expect(page.locator('[data-alert="sl-q-1"]')).toContainText('Support: service level 74% today');
+  await expect(page.locator('[data-alert="ab-q-1"]')).toContainText('Support: 10% of callers hung up waiting');
+  await expect(page.locator('[data-alert="brk-u-6"]')).toContainText("Mary Jackson's lunch is 10 min over");
+
+  /* Each queue: live and today. */
+  const queues = page.getByTestId('mon-report-queues');
+  const support = queues.locator('tr[data-queue="q-1"]');
+  await expect(support).toContainText('Goal 80% within 20 s');
+  await expect(support.locator('td').nth(1)).toHaveText('1');
+  await expect(support.locator('td').nth(3)).toHaveText('1 free · 1 on');
+  await expect(support.locator('td').nth(4)).toHaveText('40');
+  await expect(support.locator('td').nth(5)).toHaveText('34');
+  await expect(support.locator('td').nth(6)).toHaveText('4 · 10%');
+  await expect(support.locator('td').nth(7)).toContainText('74% · Near goal');
+  await expect(support.locator('td').nth(8)).toHaveText('0:18');
+  await expect(queues.locator('tr[data-queue="q-2"] td').nth(7)).toContainText('100% · On goal');
+  await expect(queues.locator('tfoot')).toContainText('All queues');
+
+  /* The scorecard: queue agents by default, live state with duty and today's time. */
+  const card = page.getByTestId('mon-report-agents');
+  await expect(card.locator('tbody tr')).toHaveCount(4);
+  const grace = card.locator('tr[data-person="1002"]');
+  await expect(grace.locator('td').nth(1)).toContainText('On a call');
+  await expect(grace.locator('td').nth(2)).toHaveText('12');
+  await expect(grace.locator('td').nth(3)).toHaveText('7:30');
+  await expect(grace.locator('td').nth(4)).toHaveText('1h 20m');
+  await expect(grace.locator('td').nth(5)).toHaveText('10m');
+  await expect(grace.locator('td').nth(6)).toHaveText('60%');
+  await expect(grace.locator('td').nth(7)).toHaveText('20m');
+  await expect(grace.locator('td').nth(8)).toHaveText('3h 00m');
+  await expect(grace.locator('td').nth(9)).toHaveText('2');
+  await expect(card.locator('tr[data-person="1006"] td').nth(1)).toContainText('Break · Lunch');
+  await expect(card.locator('tr[data-person="1006"] td').nth(6)).toHaveText('0%');
+  await expect(card.locator('tr[data-person="1004"] td').nth(9)).toHaveText('3');
+
+  await card.getByRole('button', { name: 'Sort by AHT' }).click();
+  await expect(card.locator('tbody tr').first()).toHaveAttribute('data-person', '1002');
+  await page.getByRole('combobox', { name: 'Who to show' }).selectOption('all');
+  await expect(card.locator('tbody tr')).toHaveCount(6);
+  await page.getByRole('searchbox', { name: 'Find an agent by name or extension' }).fill('kath');
+  await expect(card.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Find an agent by name or extension' }).fill('');
+
+  const download = page.waitForEvent('download');
+  await page.getByTestId('mon-report').getByRole('button', { name: 'Export' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^agent-scorecard-.*\.csv$/);
+
+  await expect(page.getByTestId('mon-report-defs')).toContainText('How these figures are worked out');
+  await fits(page);
+  await shot(page, '48-monitor-live-report');
+});
+
+test('Live report: when the queue report does not answer, it says so and the live parts keep working', async ({ page }) => {
+  await open(page, M, {
+    extra: async () => {
+      seriesStatus = 404;
+    },
+  });
+  await expect(rtile(page, 'service', 'Service level').locator('.ab-kv')).toHaveText('Not available');
+  await expect(rtile(page, 'service', 'Service level')).toContainText('the queue report did not answer');
+  await expect(rtile(page, 'service', 'Waiting now').locator('.ab-kv')).toHaveText('1');
+  await expect(page.getByTestId('mon-report')).toContainText("The queue report did not answer, so today's queue figures are not shown.");
+  await expect(rtile(page, 'people', 'Occupancy today').locator('.ab-kv')).toHaveText('50%');
+  await fits(page);
+});
+
 test('old address ?tab=all-calls opens All calls; no calls is one clear empty state', async ({ page }) => {
   await open(page, `${M}?tab=all-calls`, { board: [] });
   await expect(page.getByRole('tab', { name: /All calls/ })).toHaveAttribute('aria-selected', 'true');
@@ -653,12 +869,12 @@ test('old address ?tab=all-calls opens All calls; no calls is one clear empty st
 });
 
 test('dark mode at 1366 x 768: every tab fits without sideways scroll', async ({ page }) => {
-  await open(page, M, { theme: 'dark', moves: EVERY_MOVE });
+  await open(page, ALL, { theme: 'dark', moves: EVERY_MOVE });
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(liveTable(page).locator('tbody tr')).toHaveCount(4);
   await fits(page);
   await shot(page, '48-monitor-dark-all');
-  for (const name of ['By queue', 'By agent', 'Just ended', 'Sessions']) {
+  for (const name of ['Live report', 'By queue', 'By agent', 'Just ended', 'Sessions']) {
     await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
     await fits(page);
   }

@@ -266,7 +266,7 @@ test('Calls & presence: more than fifty people page, fifty at a time', async ({ 
 });
 
 test('Monitoring: no calls is one clear empty state; a queue lists its members with presence', async ({ page }) => {
-  await open(page, '/analytics/contact-centre/monitoring');
+  await open(page, '/analytics/contact-centre/monitoring?tab=all');
   await answer(page, /\/api\/call-queue\/queue-involvement/, ok([
     {
       uuid: 'q-1',
@@ -308,7 +308,7 @@ test('Monitoring: no calls is one clear empty state; a queue lists its members w
 });
 
 test('Monitoring: one call in progress shows its row, with listen offered once answered', async ({ page }) => {
-  await open(page, '/analytics/contact-centre/monitoring');
+  await open(page, '/analytics/contact-centre/monitoring?tab=all');
   live(page, [GRACE_CALL, { call_uuid: 'c-2', status: 'ringing', direction: 'outbound', called_number: '+447700900555', agent_extension: '1003', start_time: NOW - 5_000 }]);
   const rowsNow = page.locator('table tbody tr');
   await expect(rowsNow).toHaveCount(2);
