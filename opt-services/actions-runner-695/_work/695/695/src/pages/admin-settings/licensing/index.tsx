@@ -8,6 +8,7 @@
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useUser } from '@/hooks/use-user';
 import { toast } from 'react-toastify';
 
 import { Button } from '@/components/ui/button';
@@ -16,31 +17,18 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 
 import DemoBar from './demo-bar';
+import { TAB_LOADERS, forgetOtherPeople, mem, prefetchBilling, type TabModule } from './memory';
 import { BILLING_BASE, slugOf, tabOfSlug, tabSlugFromPath } from './slugs';
 import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
 import { Banner, GetStarted, Header, SummaryCard } from './shell-parts';
-import { LICENSING_TABS, type DialogProps, type LicensingDialog, type TabProps } from './tab-props';
+import { LICENSING_TABS, type DialogProps, type LicensingDialog } from './tab-props';
 import { SubTabs } from './parts-b/kit';
 
-interface SubTab {
-  id: string;
-  label: string;
-}
-
-interface TabModule {
-  default: ComponentType<TabProps>;
-  subTabs?: SubTab[];
-  /* Sub-tabs that depend on the signed-in role; used instead of `subTabs` when present. */
-  subTabsFor?: (role: string) => SubTab[];
-  /* A tab that draws its own sub-tab row says so, and the shell draws none. */
-  rendersOwnSubTabs?: boolean;
-}
 
 /* Tabs written before the flag existed that draw their own row. */
 const DRAWS_OWN_SUBTABS = new Set(['license-assignment', 'usage', 'billing-orders']);
 
-const TAB_LOADERS = import.meta.glob('./tabs/*.tsx') as Record<string, () => Promise<TabModule>>;
 const DIALOG_LOADERS = import.meta.glob('./dialogs/*.tsx') as Record<string, () => Promise<{ default: ComponentType<DialogProps<never>> }>>;
 
 const BASE = BILLING_BASE;
@@ -66,12 +54,14 @@ const ComingSoon = ({ what }: { what: string }) => (
 
 /* No placeholder blocks: a small spinner and a word, which never flash a coloured
    shape before the data arrives. */
-const Loading = () => (
-  <div className="flex items-center gap-2 py-6 text-sm text-gray-500" aria-busy="true" role="status">
-    <span className="size-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-500" aria-hidden />
-    Loading…
-  </div>
-);
+/* A request that has not answered after this long is treated as failed, so the page
+   can say so and offer Try again instead of waiting for ever. */
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<T>((_, rej) => window.setTimeout(() => rej(new Error('The server did not answer in time')), ms))]);
+
+/* While something is still on its way the page shows nothing, not a half-built
+   screen or a "Loading…" line; a load that stalls is explained further down. */
+const Loading = () => <div className="min-h-[60vh]" aria-busy="true" />;
 
 export default function LicensingPage() {
   const params = useParams();
@@ -79,12 +69,22 @@ export default function LicensingPage() {
   const tabSlug = tabSlugFromPath(pathname);
   const navigate = useNavigate();
 
-  const [driver, setDriver] = useState<Driver | null>(null);
-  const [snap, setSnap] = useState<LicensingSnapshot | null>(null);
+  const { user } = useUser();
+  const uid = String(user?.user_info?.uuid ?? '');
+  forgetOtherPeople(uid);
+  const [driver, setDriver] = useState<Driver | null>(mem.driver);
+  const [snap, setSnapState] = useState<LicensingSnapshot | null>(mem.snap);
+  const setSnap = useCallback((s: LicensingSnapshot | null) => {
+    mem.snap = s;
+    setSnapState(s);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [dialog, setDialog] = useState<LicensingDialog | null>(null);
-  const [loaded, setLoaded] = useState<{ id: string; mod: TabModule | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; mod: TabModule | null } | null>(() => {
+    const first = tabOfSlug(tabSlug) || 'my-plans';
+    return mem.tabs.has(first) ? { id: first, mod: mem.tabs.get(first) ?? null } : null;
+  });
   const alive = useRef(true);
 
   useEffect(() => {
@@ -95,9 +95,13 @@ export default function LicensingPage() {
   }, []);
 
   useEffect(() => {
+    if (mem.driver) return;
     let cancel = false;
     loadDriver()
-      .then((d) => !cancel && setDriver(d))
+      .then((d) => {
+        mem.driver = d;
+        if (!cancel) setDriver(d);
+      })
       .catch(() => !cancel && setError('Licensing could not start.'));
     return () => {
       cancel = true;
@@ -108,15 +112,17 @@ export default function LicensingPage() {
     if (!driver) return;
     let cancel = false;
     setError(null);
-    driver.api
-      .load()
-      .then((s) => !cancel && setSnap(s))
+    withTimeout(driver.api.load(), 25000)
+      .then((s) => {
+        mem.snap = s;
+        if (!cancel) setSnap(s);
+      })
       .catch(async (e: unknown) => {
         const r = (e as { response?: { status?: number; data?: { message?: string; error?: string; code?: string } } }).response;
         const status = r?.status ?? 0;
         const serverSays = r?.data?.message || r?.data?.error || (e as { message?: string }).message || '';
         const installed = await licensingServerAnswers();
-        if (cancel) return;
+        if (cancel || mem.snap) return; // a refresh that fails keeps what is already on screen
         /* Say what the server said, so a failure can be read and reported exactly. */
         const detail = `${status ? `Server answered ${status}` : 'No answer from the server'}${serverSays ? `: ${serverSays}` : ''}.`;
         setError(
@@ -168,7 +174,7 @@ export default function LicensingPage() {
     const retry = window.setTimeout(() => setAttempt((n) => (n < 1 ? n + 1 : n)), 6000);
     const stall = window.setTimeout(() => {
       setStalled(true);
-      // eslint-disable-next-line no-console
+       
       console.warn('[billing] tab did not load', { tabId, tabSlug, loadedId: loaded?.id ?? null, hasLoader: Boolean(TAB_LOADERS[`./tabs/${tabId}.tsx`]), attempt });
     }, 12000);
     return () => {
@@ -180,17 +186,29 @@ export default function LicensingPage() {
   useEffect(() => {
     let cancel = false;
     const loader = TAB_LOADERS[`./tabs/${tabId}.tsx`];
+    if (mem.tabs.has(tabId)) {
+      setLoaded({ id: tabId, mod: mem.tabs.get(tabId) ?? null });
+      return;
+    }
     if (!loader) {
       setLoaded({ id: tabId, mod: null });
       return;
     }
     loader()
-      .then((m) => !cancel && setLoaded({ id: tabId, mod: m }))
+      .then((m) => {
+        mem.tabs.set(tabId, m);
+        if (!cancel) setLoaded({ id: tabId, mod: m });
+      })
       .catch(() => !cancel && setLoaded({ id: tabId, mod: null }));
     return () => {
       cancel = true;
     };
   }, [tabId, attempt]);
+
+  /* Once the data is on screen, make sure every other tab is ready too. */
+  useEffect(() => {
+    if (snap) void prefetchBilling(uid);
+  }, [snap, uid]);
 
   const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${slugOf(tab)}${to ? `/${to}` : ''}`), [navigate]);
   const setSub = useCallback((to: string) => navigate(`${BASE}/${slugOf(tabId)}/${to}`), [navigate, tabId]);

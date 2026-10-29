@@ -8,11 +8,13 @@ import {
 } from '@/components/ui/accordion';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
 import { tabPath } from '@/pages/admin-settings/licensing/slugs';
+import { bestActivePath, isUnder } from '@/lib/sidebar-active';
+import { prefetchBilling } from '@/pages/admin-settings/licensing/memory';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
 import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
@@ -634,6 +636,16 @@ const Sidebar = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user = {} } = useUser();
+  /* Get the Billing data and screens ready while the person is elsewhere in Admin,
+     so that opening Billing shows a finished page. */
+  const prefetchUid = String((user as { user_info?: { uuid?: string } })?.user_info?.uuid ?? '');
+  useEffect(() => {
+    if (!prefetchUid) return;
+    const w = window as unknown as { requestIdleCallback?: (f: () => void) => number };
+    const run = () => void prefetchBilling(prefetchUid);
+    if (w.requestIdleCallback) w.requestIdleCallback(run);
+    else window.setTimeout(run, 1200);
+  }, [prefetchUid]);
   const { features, companyFeatures } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
@@ -666,10 +678,10 @@ const Sidebar = () => {
       .filter(Boolean);
   }, [settingsItems, navSearch]);
   const matchesChildItem = (child: any) =>
-    (child?.path ? pathname?.startsWith(child.path) : false) ||
+    (child?.path ? isUnder(pathname, child.path) : false) ||
     child?.extraActiveTab?.some((segment: string) => pathname?.includes(segment));
   const matchesTopLevelItem = (item: any) =>
-    (item?.path ? pathname?.startsWith(item.path) : false) ||
+    (item?.path ? isUnder(pathname, item.path) : false) ||
     item?.children?.some((child: any) => matchesChildItem(child));
 
   const activeItem = useMemo(() => {
@@ -677,6 +689,16 @@ const Sidebar = () => {
     const matchedParent = settingsItems?.find((item: any) => matchesTopLevelItem(item));
     return matchedParent?.value || '';
   }, [pathname, settingsItems]);
+
+  /* Every entry the sidebar can show, flat, to pick the one to highlight. */
+  const activePath = useMemo(
+    () =>
+      bestActivePath(
+        pathname ?? '',
+        (settingsItems ?? []).flatMap((item: any) => [item, ...((item?.children as any[]) ?? [])]),
+      ),
+    [pathname, settingsItems],
+  );
 
   const hasManualActiveItem = manualActiveItem?.pathname === pathname;
   const openAccordionItem = hasManualActiveItem ? manualActiveItem.value : activeItem;
@@ -768,7 +790,7 @@ const Sidebar = () => {
                             return (
                               <Tile
                                 key={index}
-                                {...{ title, path, icon, extraActiveTab, children, enabled }}
+                                {...{ title, path, icon, extraActiveTab, children, enabled, activePath }}
                               />
                             );
                           },
@@ -778,7 +800,7 @@ const Sidebar = () => {
                   </Accordion>
                 );
               } else {
-                return <Tile key={index} {...{ title, path, icon, children, enabled }} />;
+                return <Tile key={index} {...{ title, path, icon, children, enabled, activePath }} />;
               }
             },
           )}
@@ -790,13 +812,15 @@ const Sidebar = () => {
 
 export default Sidebar;
 
-const Tile = ({ title, path, icon, extraActiveTab, children, enabled }: any) => {
+const Tile = ({ title, path, icon, extraActiveTab, children, enabled, activePath }: any) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isEnabled = enabled !== false;
 
   const isActive =
-    pathname === path || extraActiveTab?.some((segment: string) => pathname?.includes(segment));
+    activePath !== undefined
+      ? Boolean(path) && path === activePath
+      : pathname === path || extraActiveTab?.some((segment: string) => pathname?.includes(segment));
   const isChildrenExist = Boolean(children && children?.length);
   return (
     <div
