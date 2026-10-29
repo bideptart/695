@@ -116,3 +116,110 @@
   letter-spacing: 0;
   margin-left: 4px;
 }
+
+/* ---- figures: icon tiles; labels and notes wrap instead of being cut off ---- */
+.cx.cx-dnc .cx-kpi > b,
+.cx.cx-dnc .cx-kpi-top b,
+.cx.cx-dnc .cx-kpi .s {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.cx.cx-dnc .cx-kpi .s {
+  line-height: 1.45;
+}
+
+/* ---- the list card: search and filter in its top bar ---- */
+.cx .cx-dnc-card .cx-dnc-bar {
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--cx-line);
+  background: var(--cx-surface);
+  justify-content: space-between;
+}
+.cx .cx-dnc-card .cx-dnc-bar > :first-child {
+  flex: 1 1 260px;
+  max-width: 380px;
+}
+.cx .cx-dnc-card .cx-dnc-bar .cx-seg {
+  flex-wrap: wrap;
+}
+
+/* ---- the list: related columns share a column, nothing scrolls sideways ---- */
+.cx .cx-dnc-main {
+  table-layout: auto;
+  min-width: 0;
+}
+.cx .cx-dnc-main th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+.cx .cx-dnc-main .cx-dnc-h,
+.cx .cx-dnc-main .cx-dnc-h2 {
+  display: block;
+  line-height: 1.5;
+}
+.cx .cx-dnc-main .cx-dnc-h2 {
+  opacity: 0.75;
+  font-weight: 600;
+}
+.cx .cx-dnc-main td {
+  padding-top: 13px;
+  padding-bottom: 13px;
+  vertical-align: top;
+}
+.cx .cx-dnc-main td:not(.cx-dnc-why):not(:last-child) {
+  width: 1%;
+  white-space: nowrap;
+}
+.cx .cx-dnc-main .cx-dnc-num b {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--cx-ink);
+}
+.cx .cx-dnc-main .cx-dnc-sub {
+  display: block;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--cx-ink-2);
+}
+.cx .cx-dnc-main .cx-dnc-sub .cx-dnc-email {
+  margin-top: 1px;
+}
+.cx .cx-dnc-main td.cx-dnc-why {
+  min-width: 200px;
+  white-space: normal;
+  line-height: 1.5;
+}
+.cx .cx-dnc-main td.cx-dnc-why.cx-dnc-muted {
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .cx .cx-dnc-main thead {
+    display: none;
+  }
+  .cx .cx-dnc-main,
+  .cx .cx-dnc-main tbody,
+  .cx .cx-dnc-main tr {
+    display: block;
+  }
+  .cx .cx-dnc-main tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 10px 14px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--cx-line);
+  }
+  .cx .cx-dnc-main td {
+    display: block;
+    padding: 0;
+    border: 0;
+    width: auto !important;
+    white-space: normal !important;
+  }
+  .cx .cx-dnc-main td.cx-dnc-why {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+}

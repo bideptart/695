@@ -48,7 +48,6 @@ import {
   Card,
   CxPage,
   Denied,
-  KV,
   Kpis,
   Notice,
   PageHead,
@@ -151,10 +150,12 @@ const rollUpByCampaign = (byDay: DayRow[], basis: 'answered' | 'all', basisText:
   });
 };
 
-/* A rule card: title, key/value rows, and one action in the foot. */
+/* A rule card: an icon tile and title (with its scope note), then each rule as a
+   label over its value - long values get the full card width instead of being
+   squeezed beside their label - and one action across the foot. */
 const RuleCard = ({
   title,
-  icon,
+  icon: IconC,
   note,
   rows,
   action,
@@ -165,13 +166,24 @@ const RuleCard = ({
   rows: Array<[ReactNode, ReactNode]>;
   action: ReactNode;
 }) => (
-  <Card title={title} icon={icon} right={note} foot={action} className="cx-comp-card">
-    <div className="cx-comp-kvs">
+  <section className="cx-card cx-comp-card">
+    <header className="cx-comp-ch">
+      <span className="cx-comp-ic" aria-hidden="true">
+        <IconC />
+      </span>
+      <h3>{title}</h3>
+      {note ? <span className="cx-comp-note">{note}</span> : null}
+    </header>
+    <dl className="cx-comp-rules">
       {rows.map(([k, v], i) => (
-        <KV key={i} k={k} v={v} />
+        <div className="cx-comp-rule" key={i}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
       ))}
-    </div>
-  </Card>
+    </dl>
+    <div className="cx-comp-act">{action}</div>
+  </section>
 );
 
 const Muted = ({ children, title }: { children: ReactNode; title?: string }) => (
@@ -450,7 +462,7 @@ const ComplianceScreen = () => {
         </Notice>
       ) : null}
 
-      <div className="cx-grid3">
+      <div className="cx-grid3 cx-comp-grid">
         <RuleCard
           title="Calling hours"
           icon={Clock}
@@ -505,7 +517,7 @@ const ComplianceScreen = () => {
         <h3>Company limits</h3>
         <span>{ceilingsWhy ? 'set by the account owner' : 'only you can change these'}</span>
       </div>
-      <div className="cx-grid3">
+      <div className="cx-grid3 cx-comp-grid">
         <RuleCard
           title="Abandoned calls"
           icon={ShieldCheck}
