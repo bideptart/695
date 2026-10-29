@@ -1,0 +1,16 @@
+import{c$ as u}from"./index-DF-Q0I-2.js";const A={IN:"Asia/Kolkata",GB:"Europe/London",IE:"Europe/Dublin",FR:"Europe/Paris",DE:"Europe/Berlin",NL:"Europe/Amsterdam",BE:"Europe/Brussels",IT:"Europe/Rome",ES:"Europe/Madrid",PT:"Europe/Lisbon",CH:"Europe/Zurich",AT:"Europe/Vienna",SE:"Europe/Stockholm",NO:"Europe/Oslo",DK:"Europe/Copenhagen",FI:"Europe/Helsinki",PL:"Europe/Warsaw",CZ:"Europe/Prague",GR:"Europe/Athens",TR:"Europe/Istanbul",AE:"Asia/Dubai",SA:"Asia/Riyadh",QA:"Asia/Qatar",KW:"Asia/Kuwait",BH:"Asia/Bahrain",OM:"Asia/Muscat",IL:"Asia/Jerusalem",PK:"Asia/Karachi",BD:"Asia/Dhaka",LK:"Asia/Colombo",NP:"Asia/Kathmandu",SG:"Asia/Singapore",MY:"Asia/Kuala_Lumpur",TH:"Asia/Bangkok",VN:"Asia/Ho_Chi_Minh",PH:"Asia/Manila",HK:"Asia/Hong_Kong",TW:"Asia/Taipei",JP:"Asia/Tokyo",KR:"Asia/Seoul",CN:"Asia/Shanghai",NZ:"Pacific/Auckland",ZA:"Africa/Johannesburg",NG:"Africa/Lagos",KE:"Africa/Nairobi",EG:"Africa/Cairo",MA:"Africa/Casablanca",GH:"Africa/Accra"},s={},o=(r,n)=>{n.split(/\s+/).filter(Boolean).forEach(a=>{s[a]=r})};o("America/New_York",`
+  201 202 203 207 212 215 223 227 240 267 272 276 301 302 304 315 332 339 347 351
+  363 401 410 412 413 434 443 445 475 484 508 516 518 540 551 570 571 585 603 607
+  609 610 617 631 640 646 667 680 681 703 716 717 718 724 732 743 757 774 781 802
+  804 814 838 845 848 856 857 860 862 878 908 914 917 929 934 959 973 978 980 984
+`);o("America/Toronto","226 249 289 343 365 416 437 519 548 613 647 683 705 742 807 905");o("America/Halifax","506 782 902");o("America/St_Johns","709");o("America/Chicago",`
+  205 214 217 218 224 225 251 256 262 270 281 309 312 314 316 318 320 325 331 334
+  337 346 351 361 364 402 405 409 414 417 430 432 447 463 469 479 501 502 504 507
+  512 515 531 534 539 563 573 580 601 605 612 615 618 620 630 636 641 651 660 662
+  682 708 712 713 715 726 731 737 763 769 773 779 785 806 815 816 830 832 847 850
+  870 872 901 903 913 915 918 920 931 936 940 952 956 972 979
+`);o("America/Winnipeg","204 431");o("America/Denver","303 307 406 435 505 575 719 720 970 983");o("America/Edmonton","403 587 780 825");o("America/Phoenix","480 520 602 623 928");o("America/Los_Angeles",`
+  209 213 253 279 310 323 341 350 360 408 415 424 425 442 458 503 509 510 530 541
+  559 562 564 619 626 628 650 657 661 669 707 714 725 747 760 762 769 775 805 818
+  820 831 838 858 909 916 925 949 951 971
+`);o("America/Vancouver","236 250 604 672 778");o("America/Anchorage","907");o("Pacific/Honolulu","808");const l=r=>{var i;const n=String(r??"").trim();if(!n)return{zone:"",known:!1};const a=u(n.startsWith("+")?n:`+${n}`);if(!a||!a.country)return{zone:"",known:!1};if(a.country==="US"||a.country==="CA"){const c=((i=a.nationalNumber)==null?void 0:i.toString())||"",t=s[c.slice(0,3)];return t?{zone:t,known:!0}:{zone:"",known:!1}}const e=A[a.country];return e?{zone:e,known:!0}:{zone:"",known:!1}},m=(r,n=new Date)=>{const{zone:a,known:e}=l(r);if(!e)return"";try{return new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",hour12:!1,timeZone:a}).format(n)}catch{return""}},E=(r,n=new Date)=>{const a=m(r,n);if(!a)return null;const e=Number(a.slice(0,2));return Number.isFinite(e)?e:null},h=(r,n=new Date)=>{const a=E(r,n);return a===null?!1:a<7||a>=22};export{l as a,m as c,h as i};
