@@ -66,6 +66,11 @@ const ComingSoon = ({ what }: { what: string }) => (
 
 /* No placeholder blocks: a small spinner and a word, which never flash a coloured
    shape before the data arrives. */
+/* A request that has not answered after this long is treated as failed, so the page
+   can say so and offer Try again instead of waiting for ever. */
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<T>((_, rej) => window.setTimeout(() => rej(new Error('The server did not answer in time')), ms))]);
+
 const Loading = () => (
   <div className="flex items-center gap-2 py-6 text-sm text-gray-500" aria-busy="true" role="status">
     <span className="size-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-500" aria-hidden />
@@ -108,8 +113,7 @@ export default function LicensingPage() {
     if (!driver) return;
     let cancel = false;
     setError(null);
-    driver.api
-      .load()
+    withTimeout(driver.api.load(), 25000)
       .then((s) => !cancel && setSnap(s))
       .catch(async (e: unknown) => {
         const r = (e as { response?: { status?: number; data?: { message?: string; error?: string; code?: string } } }).response;
@@ -168,7 +172,7 @@ export default function LicensingPage() {
     const retry = window.setTimeout(() => setAttempt((n) => (n < 1 ? n + 1 : n)), 6000);
     const stall = window.setTimeout(() => {
       setStalled(true);
-      // eslint-disable-next-line no-console
+       
       console.warn('[billing] tab did not load', { tabId, tabSlug, loadedId: loaded?.id ?? null, hasLoader: Boolean(TAB_LOADERS[`./tabs/${tabId}.tsx`]), attempt });
     }, 12000);
     return () => {
