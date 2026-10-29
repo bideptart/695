@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, ShieldCheck, ShieldOff, Trash2, Upload } from 'lucide-react';
+import { CalendarClock, Plus, PhoneOff, RefreshCw, ShieldBan, ShieldCheck, ShieldOff, Trash2, Upload, UserPlus } from 'lucide-react';
 
 import { handleAlert } from '@/lib/utils';
 import {
@@ -38,7 +38,12 @@ import './dnc.css';
  * typed in, an agent at wrap-up, an upload, the national registry or an
  * outcome), who added it, why, and an optional expiry after which it stops
  * blocking; every removal is logged with who and why (MCM_CAMPAIGN_RULES_V1,
- * 19 Oct 2026). Rows saved before that update carry none of it and say so. */
+ * 19 Oct 2026). Rows saved before that update carry none of it and say so.
+ *
+ * Layout: figures with icons (labels wrap, never cut off), then one list card
+ * whose top bar holds the search and the "how it was added" filter. Related
+ * columns share a column with their headings stacked (Number / Name, How it was
+ * added / By, When / Expires), so the list fits without sideways scrolling. */
 
 export const DNC_TABS = {
   DEFAULT: 'Default DNC',
@@ -310,12 +315,14 @@ const DncScreen = () => {
         items={[
           {
             label: 'Numbers blocked',
+            icon: ShieldBan,
             value: total.isPending ? '…' : total.isError ? 'Not loaded' : fmtNum(total.data),
             compact: total.isError,
             sub: 'whole company',
           },
           {
             label: 'Added in the last 7 days',
+            icon: UserPlus,
             value: week.isPending ? '…' : week.isError ? 'Not loaded' : fmtNum(stats.data?.addedThisWeek ?? week.data),
             compact: week.isError,
             sub:
@@ -325,6 +332,7 @@ const DncScreen = () => {
           },
           {
             label: 'Calls prevented today',
+            icon: PhoneOff,
             value: prevented.isPending ? '…' : prevented.isError ? 'Not counted yet' : fmtNum(Number(prevented.data?.count) || 0),
             compact: prevented.isError,
             sub: prevented.isError
@@ -333,12 +341,14 @@ const DncScreen = () => {
           },
           {
             label: 'Expiring in 30 days',
+            icon: CalendarClock,
             value: stats.isPending ? '…' : statsMissing ? 'Not shown yet' : fmtNum(stats.data?.expiringIn30Days ?? 0),
             compact: statsMissing,
             sub: statsMissing ? UPDATE_NEEDED : 'then they stop blocking',
           },
           {
             label: 'Last registry sync',
+            icon: RefreshCw,
             value: stats.isPending
               ? '…'
               : statsMissing
@@ -358,27 +368,6 @@ const DncScreen = () => {
         ]}
       />
 
-      <div className="cx-toolbar">
-        <SearchBox value={typed} onChange={setTyped} placeholder="Search a number or name" />
-        <div className="cx-seg" role="group" aria-label="How it was added">
-          {ORIGIN_FILTERS.map(([value, label]) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={origin === value}
-              disabled={Boolean(value) && statsMissing}
-              title={value && statsMissing ? UPDATE_NEEDED : undefined}
-              onClick={() => {
-                setOrigin(value);
-                setPage(0);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <Card
         className="cx-dnc-card"
         foot={
@@ -387,16 +376,42 @@ const DncScreen = () => {
             : 'Every addition and removal is recorded with who, when and why.'
         }
       >
+        <div className="cx-toolbar cx-dnc-bar">
+          <SearchBox value={typed} onChange={setTyped} placeholder="Search a number or name" />
+          <div className="cx-seg" role="group" aria-label="How it was added">
+            {ORIGIN_FILTERS.map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={origin === value}
+                disabled={Boolean(value) && statsMissing}
+                title={value && statsMissing ? UPDATE_NEEDED : undefined}
+                onClick={() => {
+                  setOrigin(value);
+                  setPage(0);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="cx-tblwrap">
-          <table className="cx-tbl cx-dnc-tbl">
+          <table className="cx-tbl cx-dnc-tbl cx-dnc-main">
             <thead>
               <tr>
-                <th>Number</th>
-                <th>Name</th>
-                <th>How it was added</th>
-                <th>By</th>
-                <th>When</th>
-                <th>Expires</th>
+                <th>
+                  <span className="cx-dnc-h">Number</span>
+                  <span className="cx-dnc-h2">Name</span>
+                </th>
+                <th>
+                  <span className="cx-dnc-h">How it was added</span>
+                  <span className="cx-dnc-h2">By</span>
+                </th>
+                <th>
+                  <span className="cx-dnc-h">When</span>
+                  <span className="cx-dnc-h2">Expires</span>
+                </th>
                 <th>Reason</th>
                 <th aria-label="Actions" />
               </tr>
@@ -404,7 +419,7 @@ const DncScreen = () => {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="empty">
+                  <td colSpan={5} className="empty">
                     {list.isPending ? (
                       'Loading…'
                     ) : list.isError ? (
@@ -421,20 +436,24 @@ const DncScreen = () => {
               ) : (
                 rows.map((row) => (
                   <tr key={row._id}>
-                    <td className="mono cx-dnc-num">
-                      <b>{row.phone || 'Not recorded'}</b>
+                    <td className="cx-dnc-num">
+                      <b className="mono">{row.phone || 'Not recorded'}</b>
+                      <span className="cx-dnc-sub">
+                        {row.name || <span className="cx-dnc-muted">No name</span>}
+                        {row.email ? <span className="cx-dnc-email">{row.email}</span> : null}
+                      </span>
                     </td>
                     <td>
-                      {row.name || <span className="cx-dnc-muted">No name</span>}
-                      {row.email ? <span className="cx-dnc-email">{row.email}</span> : null}
+                      {howCell(row)}
+                      <span className={`cx-dnc-sub ${row.createdByName ? 'cx-dnc-small' : 'cx-dnc-muted'}`}>
+                        {row.createdByName || 'Not recorded'}
+                      </span>
                     </td>
-                    <td>{howCell(row)}</td>
-                    <td className={row.createdByName ? 'cx-dnc-small' : 'cx-dnc-muted'}>
-                      {row.createdByName || 'Not recorded'}
+                    <td>
+                      <span className="cx-dnc-muted">{whenText(row.createdAt)}</span>
+                      <span className="cx-dnc-sub">{expiresCell(row)}</span>
                     </td>
-                    <td className="cx-dnc-muted">{whenText(row.createdAt)}</td>
-                    <td>{expiresCell(row)}</td>
-                    <td className={row.reason ? 'cx-dnc-small' : 'cx-dnc-muted'}>{row.reason || 'Not recorded'}</td>
+                    <td className={`cx-dnc-why ${row.reason ? 'cx-dnc-small' : 'cx-dnc-muted'}`}>{row.reason || 'Not recorded'}</td>
                     <td>
                       <div className="cx-acts">
                         <IconAction
