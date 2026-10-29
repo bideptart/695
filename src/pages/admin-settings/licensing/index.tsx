@@ -155,6 +155,28 @@ export default function LicensingPage() {
     if (snap && tabSlug && tabSlug !== slugOf(tabId)) navigate(`${BASE}/${slugOf(tabId)}`, { replace: true });
   }, [snap, tabSlug, tabId, navigate]);
 
+  /* A tab that has not arrived after a few seconds is asked for again once; if it
+     is still missing the page says so and offers a reload, instead of showing
+     "Loading…" for ever. */
+  const [stalled, setStalled] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (loaded?.id === tabId) {
+      setStalled(false);
+      return;
+    }
+    const retry = window.setTimeout(() => setAttempt((n) => (n < 1 ? n + 1 : n)), 6000);
+    const stall = window.setTimeout(() => {
+      setStalled(true);
+      // eslint-disable-next-line no-console
+      console.warn('[billing] tab did not load', { tabId, tabSlug, loadedId: loaded?.id ?? null, hasLoader: Boolean(TAB_LOADERS[`./tabs/${tabId}.tsx`]), attempt });
+    }, 12000);
+    return () => {
+      window.clearTimeout(retry);
+      window.clearTimeout(stall);
+    };
+  }, [loaded, tabId, tabSlug, attempt]);
+
   useEffect(() => {
     let cancel = false;
     const loader = TAB_LOADERS[`./tabs/${tabId}.tsx`];
@@ -168,7 +190,7 @@ export default function LicensingPage() {
     return () => {
       cancel = true;
     };
-  }, [tabId]);
+  }, [tabId, attempt]);
 
   const go = useCallback((tab: string, to?: string) => navigate(`${BASE}/${slugOf(tab)}${to ? `/${to}` : ''}`), [navigate]);
   const setSub = useCallback((to: string) => navigate(`${BASE}/${slugOf(tabId)}/${to}`), [navigate, tabId]);
@@ -210,7 +232,17 @@ export default function LicensingPage() {
               <main className="min-w-0" aria-label={label}>
                 {showSubRow ? <SubTabs tabs={subTabs} value={activeSub} onChange={setSub} /> : null}
                 {!ready ? (
-                  <Loading />
+                  stalled ? (
+                    <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                      <div className="font-semibold">This screen is taking longer than usual to open.</div>
+                      <div className="mt-1">Screen: {label}. Your data is safe. Reload the page to try again.</div>
+                      <Button className="mt-3" size="sm" variant="outline" onClick={() => window.location.reload()}>
+                        Reload
+                      </Button>
+                    </div>
+                  ) : (
+                    <Loading />
+                  )
                 ) : Tab ? (
                   <Suspense fallback={<Loading />}>
                     <Tab s={snap} api={api} apply={apply} go={go} sub={sub} setSub={setSub} openDialog={openDialog} />
