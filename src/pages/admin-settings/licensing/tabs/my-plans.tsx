@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Info, Lock } from 'lucide-react';
 
-import { formatCents } from '@/lib/licensing/rules';
+import { buildBill, formatCents, seatPrice } from '@/lib/licensing/rules';
 import {
   billOf,
   categoriesOf,
@@ -15,7 +15,11 @@ import {
   featuresOf,
   fmtDay,
   liveSeats,
+  addonLines,
   mainPlan,
+  ownerSeat,
+  planOf,
+  seatLines,
   myPlanOf,
   nextStepUp,
   ownPlanCta,
@@ -53,6 +57,50 @@ const statusChip = (p: TabProps) => {
   return <Chip tone="ok">Active</Chip>;
 };
 
+/* ------------------------------------------- a plan change waiting for renewal */
+
+/* Shown on Overview and Change plan once the owner has asked for a plan that starts at the renewal. */
+const PendingChange = (p: TabProps) => {
+  const { s } = p;
+  const act = useAction(p.apply);
+  const sub = s.subscription;
+  const seat = ownerSeat(s);
+  const sch = seat?.scheduled;
+  if (s.me.role !== 'owner' || !sub || !seat || !sch) return null;
+  const from = planOf(s, seat.planUuid);
+  const to = planOf(s, sch.toPlanUuid);
+  if (!to) return null;
+  const cyc = sub.cycle;
+  const price = s.showPrices ? seatPrice(to, cyc) : null;
+  const total = s.showPrices ? buildBill(seatLines(s, { seatId: seat.id, planUuid: to.uuid }), addonLines(s), cyc, s.org.taxRate).subtotalCents : null;
+  const seats = liveSeats(s).length;
+  const word = cyc === 'YEARLY' ? 'year' : 'month';
+  return (
+    <div className="space-y-3">
+      <Note>
+        <b className="block text-sm">Plan change scheduled — {from?.plan_name ?? 'your plan'} to {to.plan_name}, on {fmtDay(sch.effective)}</b>
+        You keep {from?.plan_name ?? 'your current plan'} and everything in it until then.
+        {price && total !== null ? ` At renewal your bill becomes ${formatCents(price.periodCents)}/user × ${seats} ${seats === 1 ? 'seat' : 'seats'} = ${formatCents(total)}.` : ''}
+      </Note>
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-[15px] font-semibold text-gray-900">Requested plan</div>
+          <div className="text-sm text-gray-500">
+            {to.plan_name}
+            {price ? ` · ${formatCents(price.periodCents)}/${word}/user` : ''} · requested {sch.requestedAt?.slice(0, 10) ?? fmtDay(s.today)}
+          </div>
+        </div>
+        <Button type="button" variant="outline" disabled={act.busy} onClick={() => act.run(() => p.api.cancelScheduledChange(seat.id))}>
+          Cancel plan change
+        </Button>
+        </div>
+      </Card>
+      {act.error ? <Note tone="bad">{act.error}</Note> : null}
+    </div>
+  );
+};
+
 /* ---------------------------------------------------------------- overview */
 
 const Overview = (p: TabProps) => {
@@ -88,6 +136,7 @@ const Overview = (p: TabProps) => {
 
   return (
     <div className="space-y-4">
+      <PendingChange {...p} />
       {owner ? (
         <Card title="Seats across all plans" right={statusChip(p)}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
@@ -305,6 +354,8 @@ const ChangePlan = (p: TabProps) => {
   const colClass = cols >= 4 ? 'lg:grid-cols-4' : cols === 3 ? 'lg:grid-cols-3' : cols === 2 ? 'lg:grid-cols-2' : '';
 
   return (
+    <div className="space-y-4">
+    <PendingChange {...p} />
     <Card
       title={
         <span className="inline-flex items-center gap-2">
@@ -365,6 +416,7 @@ const ChangePlan = (p: TabProps) => {
         })}
       </div>
     </Card>
+    </div>
   );
 };
 
