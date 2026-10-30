@@ -529,9 +529,7 @@ function createLicensingService(deps) {
     }
     const plan = st.planBy.get(i.planUuid);
     if (!plan) return fail("invalid", "Choose a plan.");
-    if (R.isSalesLed(plan)) return fail("blocked", `${planName(plan)} is sold through sales. Talk to sales.`);
     const cycle = cycleOf(st);
-    if (!R.isSelfServe(plan, cycle)) return fail("invalid", `${planName(plan)} has no price on the ${cycle.toLowerCase()} cycle.`);
     for (const e of emails) {
       const taken = st.seats.find((s) => s.status === "invited" && String(s.invitedEmail || "").toLowerCase() === e);
       const person = st.people.find((p) => String(p.email || "").toLowerCase() === e);
@@ -539,6 +537,11 @@ function createLicensingService(deps) {
     }
     const free = st.seats.filter((s) => s.status === "unassigned" && seatPlanUuid(st, s) === plan.uuid);
     const need = Math.max(0, people.length - free.length);
+    /* A plan sold through sales, or with no price on a screen (the live Ultimate
+       record), cannot be BOUGHT here, but a seat already paid for on it can still
+       be given to a person. */
+    if (need > 0 && R.isSalesLed(plan)) return fail("blocked", `${planName(plan)} is sold through sales. Talk to sales.`);
+    if (need > 0 && !R.isSelfServe(plan, cycle)) return fail("invalid", `${planName(plan)} has no price on the ${cycle.toLowerCase()} cycle.`);
     let payment = null;
     let order = null;
     let bought = [];
