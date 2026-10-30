@@ -228,6 +228,8 @@ export const ownPlanCta = (main: PricingPlan | null, plan: PricingPlan, viewCycl
   if (k === 'upgrade') return { kind: 'upgrade', label: 'Upgrade' };
   if (k === 'downgrade') return { kind: 'downgrade', label: 'Downgrade' };
   if (k === 'sales') return { kind: 'sales', label: 'Talk to sales' };
+  /* The current plan is on a quote, so there is nothing to compare: the change is made at the next billing. */
+  if (k === 'from_unpriced') return { kind: 'switch', label: 'Change plan' };
   return { kind: 'none', label: 'Not available' };
 };
 
