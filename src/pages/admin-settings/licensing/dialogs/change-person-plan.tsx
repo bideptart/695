@@ -157,7 +157,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
               </div>
             ) : quote.kind === 'from_unpriced' ? (
               <Note>
-                <b>The change applies at the next billing, {fmtDay(sub.renewal)}.</b> The current plan has no list price on this billing cycle, so it cannot be compared; nothing is charged today and {who} keeps the current plan until then.
+                <b>A downgrade applies at the next billing, {fmtDay(sub.renewal)}.</b> The current plan has no list price on this billing cycle, so it is treated as the top plan; nothing is charged today and {who} keeps the current plan until then.
               </Note>
             ) : (
               <Note>
