@@ -1,6 +1,11 @@
 /* Change one person's plan. Upgrades choose When: Immediately (charged as the
    admin's upgrade rule says) or From next month (nothing today). A downgrade has
-   no When choice: it applies at the next billing and charges nothing. */
+   no When choice: it applies at the next billing and charges nothing. A seat
+   whose current plan has no list price (the live Ultimate record, or a plan no
+   longer listed) moves at the next billing too, nothing charged.
+
+   Every reason the confirm button is off is written in the dialog
+   (planChangeState.reason, the wallet box, or the server's refusal). */
 
 import { useState } from 'react';
 
@@ -17,6 +22,7 @@ import {
   payState,
   periodWord,
   personOf,
+  planChangeState,
   planOf,
   policyOf,
 } from '@/lib/licensing/view';
@@ -24,7 +30,7 @@ import { Button } from '@/components/ui/button';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
-import { PayBox } from '../parts/pay-box';
+import { AddCredits, PayBox } from '../parts/pay-box';
 import { PlanPicker } from '../parts/plan-picker';
 import { Note, SectionLabel } from '../parts/ui';
 import { useAction } from '../parts/use-action';
@@ -33,7 +39,6 @@ import TalkToSales from './talk-to-sales';
 const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingDialog, { type: 'change-person-plan' }>>) => {
   const seat = s.seats.find((x) => x.id === dialog.seatId) ?? null;
   const person = personOf(s, seat?.personId);
-  const from = planOf(s, seat?.planUuid);
   const [toUuid, setToUuid] = useState<string | null>(null);
   const [when, setWhen] = useState<ChangeWhen>('now');
   const [salesFor, setSalesFor] = useState<string | null>(null);
@@ -42,7 +47,8 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
 
   const sub = s.subscription;
   const cycle = cycleOf(s);
-  const to = planOf(s, toUuid);
+  const pc = planChangeState(s, seat, toUuid, when, cycle);
+  const { from, to, quote } = pc;
   const who = person?.name ?? seat?.invitedEmail ?? 'this seat';
 
   if (salesFor) return <TalkToSales s={s} api={api} apply={apply} dialog={{ type: 'talk-to-sales', planUuid: salesFor }} close={() => setSalesFor(null)} />;
@@ -50,12 +56,11 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
   if (!seat || !from || !sub) {
     return (
       <DialogShell title="Change plan" close={close} footer={<Button onClick={close}>Close</Button>}>
-        <Note tone="bad">This seat could not be found. It may have been removed. Close this and look at the list again.</Note>
+        <Note tone="bad">{pc.reason ?? 'This seat could not be found.'} Close this and look at the list again.</Note>
       </DialogShell>
     );
   }
 
-  const quote = to ? quotePlanChange({ from, to, cycle, when, today: s.today, renewal: sub.renewal, policy: policyOf(s) }) : null;
   const choose = quote && quote.whenOptions.length > 0;
   const total = quote?.charge.totalCents ?? 0;
   const st = quote && total > 0 ? payState(s, 'plan_change', total) : null;
@@ -69,7 +74,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
   const lostNames = lost.map((id) => s.addonCatalogue.find((a) => a.id === id)?.name ?? id);
   const before = billOf(s);
   const after = to ? billOf(s, { seatId: seat.id, planUuid: to.uuid }) : null;
-  const usable = !!quote && quote.kind !== 'same' && quote.kind !== 'sales' && quote.kind !== 'unpriced';
+  const usable = pc.usable;
   const button = !quote
     ? 'Change plan'
     : quote.scheduled
@@ -108,7 +113,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
       <Rows
         rows={[
           ['Person', `${who}${person ? ` · ${ROLE_LABEL[person.role]}` : ''}${person ? ` · ${s.locations.find((l) => l.id === person.locationId)?.name ?? ''}` : ''}`],
-          ['Plan now', from.plan_name],
+          ['Plan now', planOf(s, from.uuid) ? from.plan_name : 'A plan that is no longer listed'],
         ]}
       />
       {sched ? (
@@ -150,6 +155,10 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
                   </span>
                 </label>
               </div>
+            ) : quote.kind === 'from_unpriced' ? (
+              <Note>
+                <b>The change applies at the next billing, {fmtDay(sub.renewal)}.</b> The current plan has no list price on this billing cycle, so it cannot be compared; nothing is charged today and {who} keeps the current plan until then.
+              </Note>
             ) : (
               <Note>
                 <b>A downgrade applies at the next billing, {fmtDay(sub.renewal)}.</b> Nothing is charged today and {who} keeps {from.plan_name} until then.
@@ -166,7 +175,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
               </div>
               {[
                 [`${who}’s plan`, from.plan_name, to.plan_name],
-                ['Price of this seat', `${formatCents(quote.oldPeriodCents)}/seat/${periodWord(cycle)}`, `${formatCents(quote.newPeriodCents)}/seat/${periodWord(cycle)}`],
+                ['Price of this seat', quote.oldPeriodCents === null ? 'No list price' : `${formatCents(quote.oldPeriodCents)}/seat/${periodWord(cycle)}`, `${formatCents(quote.newPeriodCents)}/seat/${periodWord(cycle)}`],
                 [`Organization ${cycle === 'YEARLY' ? 'yearly' : 'monthly'} total`, formatCents(before.subtotalCents), quote.scheduled ? `${formatCents(after.subtotalCents)} from ${fmtDayShort(quote.effective)}` : formatCents(after.subtotalCents)],
                 ['Effective', '—', quote.scheduled ? fmtDay(quote.effective) : `Today, ${fmtDay(s.today)}`],
               ].map((r) => (
@@ -215,7 +224,13 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
           ) : null}
         </>
       ) : null}
-      {act.error ? <Note tone="bad">{act.error}</Note> : null}
+      {pc.reason ? <Note tone="warn">{pc.reason}</Note> : null}
+      {act.error ? (
+        <Note tone="bad">
+          {act.error}
+          {act.code === 'short_credits' ? <AddCredits className="mt-2" /> : null}
+        </Note>
+      ) : null}
     </DialogShell>
   );
 };

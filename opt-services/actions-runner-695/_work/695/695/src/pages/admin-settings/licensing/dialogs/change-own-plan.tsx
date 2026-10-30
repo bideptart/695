@@ -1,28 +1,33 @@
 /* Change your own plan (the main plan). Upgrades: Immediately or From next
    month. A downgrade, or a switch of billing cycle, happens at the next
    renewal with nothing charged today. Needs a ticked confirmation because it
-   changes the owner's features and the bill. */
+   changes the owner's features and the bill. When the current plan has no list
+   price (the live Ultimate record, or a plan no longer listed) the change is
+   made at the next renewal with nothing charged. Every reason the confirm
+   button is off is written in the dialog. */
 
 import { useState } from 'react';
 
-import { buildBill, formatCents, quotePlanChange, seatPrice, type ChangeWhen } from '@/lib/licensing/rules';
-import { addonLines, featureDiff, fmtDay, liveSeats, mainPlan, newKey, ownerSeat, payState, periodWord, planOf, policyOf, seatLines } from '@/lib/licensing/view';
+import { buildBill, formatCents, seatPrice, type ChangeWhen } from '@/lib/licensing/rules';
+import { addonLines, featureDiff, fmtDay, liveSeats, newKey, ownerSeat, payState, periodWord, planChangeState, planOf, seatLines } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
-import { PayBox } from '../parts/pay-box';
+import { AddCredits, PayBox } from '../parts/pay-box';
 import { Chip, Note, SectionLabel } from '../parts/ui';
 import { useAction } from '../parts/use-action';
 
 const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingDialog, { type: 'change-own-plan' }>>) => {
   const sub = s.subscription;
-  const from = mainPlan(s);
-  const to = planOf(s, dialog.planUuid);
   const seat = ownerSeat(s);
   const [when, setWhen] = useState<ChangeWhen>('now');
   const [sure, setSure] = useState(false);
   const act = useAction(apply);
+  /* The owner's own seat moves; with no seat yet, the main plan is the one shown. */
+  const pc = planChangeState(s, seat ?? (sub ? { id: '', personId: s.org.ownerPersonId, planUuid: sub.mainPlanUuid, status: 'assigned', boughtAt: s.today, assignedAt: null, invitedEmail: null, scheduled: null, addonIds: [], history: [] } : null), dialog.planUuid, when, dialog.cycle);
+  const from = pc.from;
+  const to = planOf(s, dialog.planUuid);
 
   if (!sub || !from || !to) {
     return (
@@ -35,14 +40,15 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const cur = sub.cycle;
   const target = dialog.cycle;
   const cycleSwitch = from.uuid === to.uuid && cur !== target;
-  const policy = policyOf(s);
-  const q = quotePlanChange({ from, to, cycle: target, when, today: s.today, renewal: sub.renewal, policy });
+  const q = pc.quote;
   /* A cycle switch has nothing to charge today: it starts at the renewal. */
   const scheduled = cycleSwitch || !!q?.scheduled;
   const choose = !cycleSwitch && !!q && q.whenOptions.length > 0;
   const total = cycleSwitch ? 0 : (q?.charge.totalCents ?? 0);
   const kind = cycleSwitch ? 'switch' : (q?.kind ?? 'same');
-  const usable = cycleSwitch ? seatPrice(to, target) !== null : !!q && q.kind !== 'same' && q.kind !== 'sales' && q.kind !== 'unpriced';
+  const switchReason = cycleSwitch && seatPrice(to, target) === null ? `${to.plan_name} has no price on the ${target === 'YEARLY' ? 'annual' : 'monthly'} billing cycle.` : null;
+  const reason = cycleSwitch ? switchReason : pc.reason;
+  const usable = cycleSwitch ? !switchReason && s.me.role === 'owner' : pc.usable;
   const st = total > 0 ? payState(s, 'plan_change', total) : null;
   const others = Math.max(0, liveSeats(s).length - 1);
   const effective = scheduled ? sub.renewal : s.today;
@@ -62,7 +68,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const totalLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} total` : `Total (${curNoun} now, ${noun} after)`;
   const estimateLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} estimate` : `Estimate (${curNoun} now, ${noun} after)`;
   const diff = featureDiff(from, to);
-  const verb = kind === 'upgrade' ? 'Upgrade' : kind === 'downgrade' ? 'Downgrade' : 'Switch billing';
+  const verb = kind === 'upgrade' ? 'Upgrade' : kind === 'downgrade' ? 'Downgrade' : kind === 'from_unpriced' ? 'Change plan' : 'Switch billing';
 
   const confirm = () => {
     if (!usable || !sure) return;
@@ -80,7 +86,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
             Cancel
           </Button>
           <Button type="button" variant="primary" disabled={!usable || !sure || !!st?.blocked || act.busy} onClick={confirm}>
-            {cycleSwitch ? 'Confirm switch' : kind === 'downgrade' ? 'Schedule Downgrade' : `Confirm ${verb}`}
+            {cycleSwitch ? 'Confirm switch' : kind === 'downgrade' ? 'Schedule Downgrade' : kind === 'from_unpriced' ? 'Schedule change' : `Confirm ${verb}`}
           </Button>
         </>
       }
@@ -99,7 +105,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
             ['Your own seat', from.plan_name, to.plan_name],
             [
               'Price of your seat',
-              `${formatCents(seatPrice(from, cur)?.periodCents ?? 0)}/seat/${periodWord(cur)}`,
+              seatPrice(from, cur) ? `${formatCents(seatPrice(from, cur)?.periodCents ?? 0)}/seat/${periodWord(cur)}` : 'No list price',
               `${formatCents(seatPrice(to, target)?.periodCents ?? 0)}/seat/${periodWord(target)}`,
             ],
             ['Other people', `${others} keep their plan`, `${others} keep their plan`],
@@ -160,7 +166,8 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
           </div>
         ) : (
           <Note>
-            <b>{cycleSwitch ? 'The new billing cycle starts at your renewal' : 'Downgrades take effect at the next renewal'}, {fmtDay(sub.renewal)}.</b> Nothing is charged today and your current plan stays until then.
+            <b>{cycleSwitch ? 'The new billing cycle starts at your renewal' : kind === 'from_unpriced' ? 'The change takes effect at the next renewal' : 'Downgrades take effect at the next renewal'}, {fmtDay(sub.renewal)}.</b>{' '}
+            {kind === 'from_unpriced' ? 'Your current plan has no list price on this billing cycle, so it cannot be compared. ' : ''}Nothing is charged today and your current plan stays until then.
           </Note>
         )}
       </div>
@@ -194,7 +201,13 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
         <input type="checkbox" className="mt-1" checked={sure} onChange={(e) => setSure(e.target.checked)} />
         <span>I understand this changes my own plan, my features and the bill; other people keep their plans.</span>
       </label>
-      {act.error ? <Note tone="bad">{act.error}</Note> : null}
+      {reason ? <Note tone="warn">{reason}</Note> : null}
+      {act.error ? (
+        <Note tone="bad">
+          {act.error}
+          {act.code === 'short_credits' ? <AddCredits className="mt-2" /> : null}
+        </Note>
+      ) : null}
     </DialogShell>
   );
 };

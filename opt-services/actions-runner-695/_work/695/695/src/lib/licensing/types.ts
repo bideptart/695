@@ -154,6 +154,13 @@ export interface LicensingSettings {
 export type EntryKind = 'subscription' | 'seats' | 'plan_change' | 'addon' | 'topup' | 'renewal';
 export type PaymentStatus = 'paid' | 'pending' | 'failed' | 'refunded';
 
+/* Where a billing record comes from. 'licensing': the licensing_* tables.
+   'billings': the company's existing billings table (its real history before
+   and beside licensing - plan purchases and renewals, licences, add-ons,
+   numbers, wallet refills), mapped read only by the server
+   (licensing/lib/billingHistory.js). Absent = licensing (older servers). */
+export type RecordSource = 'licensing' | 'billings';
+
 export interface Order {
   id: string;
   at: string;
@@ -163,6 +170,12 @@ export interface Order {
   /* What the order adds to (or takes off) the monthly bill; null when it does not change it. */
   monthlyEffectCents?: number | null;
   status: 'completed' | 'scheduled' | 'requested' | 'cancelled';
+  source?: RecordSource;
+  /* What the bill was, in words, for a 'billings' order ("Plan renewal",
+     "Phone number", "Storage"...). The Type column shows it before KIND_LABEL. */
+  typeLabel?: string;
+  /* billings.bill_no of a 'billings' record. */
+  billNo?: string | null;
 }
 
 export interface Payment {
@@ -175,6 +188,13 @@ export interface Payment {
   orderId: string | null;
   invoiceId: string | null;
   note: string;
+  source?: RecordSource;
+  /* The day the money was taken (YYYY-MM-DD), when it was. */
+  paidAt?: string | null;
+  /* The way it was paid when it is not card/credits ("PayPal", "Voucher"...). */
+  methodLabel?: string | null;
+  refundedCents?: number;
+  billNo?: string | null;
 }
 
 export interface Invoice {
@@ -186,6 +206,14 @@ export interface Invoice {
   taxCents: number;
   totalCents: number;
   status: 'paid' | 'due' | 'failed' | 'void';
+  /* Invoice number (licensing: LI-…; billings: bill_no). */
+  number?: string;
+  source?: RecordSource;
+  /* The day it was paid (YYYY-MM-DD), null when not paid. */
+  paidAt?: string | null;
+  typeLabel?: string;
+  refundedCents?: number;
+  billNo?: string | null;
 }
 
 export interface WalletEntry {

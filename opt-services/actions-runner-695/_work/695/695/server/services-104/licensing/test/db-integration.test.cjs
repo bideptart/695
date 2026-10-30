@@ -378,3 +378,85 @@ test("DB: collation - licensing tables are utf8mb4_unicode_ci and every cross-ta
     await s.close();
   }
 });
+
+/* 30 Oct 2026, items 5 and 7 on real SQL: the company's existing billings rows
+   reach the snapshot (mirrors of licensing payments not twice), and listPlans
+   carries the capability columns of the REAL plan records, parsed. */
+test("DB: billings history in the snapshot (no mirror twice) + plan capability columns, with the real 695 plans", { skip }, async () => {
+  const { Sequelize } = require(path.join(NM, "sequelize"));
+  const s = new Sequelize(URL_, { logging: false, dialectModule: require(path.join(NM, "mysql2")) });
+  const run = (sql, r) => s.query(sql, { replacements: r });
+  const REAL = require("./fixtures/plans-695.json");
+  const STD = REAL.find((p) => p.plan_name === "Business phone Standard").uuid;
+  const PRO = REAL.find((p) => p.plan_name === "Business phone Pro").uuid;
+  const C2 = "c0000000-0000-4000-8000-0000000000b5";
+  try {
+    for (const p of REAL) {
+      await run(`INSERT INTO plans (uuid, plan_name, description, is_trial, trial_period, cost, sales_led, billing_model, product_line, tier, tier_rank, status, features, pricing_bullets,
+                   free_calls, free_sms, free_storage, did_count, did_number_type, call_countries, credits, per_gb_price)
+                 VALUES (:uuid, :name, :descr, 0, :tp, :cost, :sl, :bm, :pl, :tier, :rank, 'A', :features, :bullets, :fc, :fs, :st, :dc, :dnt, :cc, :cr, :gb)
+                 ON DUPLICATE KEY UPDATE plan_name = VALUES(plan_name)`,
+        { uuid: p.uuid, name: p.plan_name, descr: p.description, tp: p.trial_period || 0, cost: JSON.stringify(p.cost), sl: p.sales_led, bm: p.billing_model, pl: p.product_line, tier: p.tier, rank: p.tier_rank,
+          features: JSON.stringify(p.features), bullets: JSON.stringify(p.pricing_bullets), fc: p.free_calls, fs: p.free_sms, st: p.free_storage, dc: p.did_count, dnt: JSON.stringify(p.did_number_type), cc: JSON.stringify(p.call_countries), cr: p.credits, gb: p.per_gb_price });
+    }
+    await run("INSERT IGNORE INTO roles (uuid, company_uuid, name) VALUES ('role-admin','PREDEFINED','ADMIN'), ('role-agent','PREDEFINED','AGENT')");
+    await run("INSERT INTO companies (uuid, name, db_name, plan_uuid, plan_duration, plan_expiration_date, plan_status, amount, licenses, country) VALUES (:C2,'Bravo','mcm_bravo',:STD,1,'2026-11-14','ACTIVE',100.000,2,'US')", { C2, STD });
+    await run(`INSERT INTO users (uuid, company_uuid, site_uuid, role, role_uuid, first_name, last_name, email, status, created_at) VALUES
+      ('u2-own',:C2,NULL,'ADMIN','role-admin','Bea','Owner','bea@bravo.test','ACTIVE','2021-01-01'), ('u2-agt',:C2,NULL,'AGENT','role-agent','Al','Agent','al@bravo.test','ACTIVE','2021-01-02')`, { C2 });
+    await run("INSERT INTO company_licenses (uuid, user_uuid, company_uuid) VALUES ('l2-own','u2-own',:C2), ('l2-agt','u2-agt',:C2)", { C2 });
+    /* the real history, before licensing */
+    await run(`INSERT INTO billings (uuid, bill_no, company_uuid, plan_uuid, type, mode, \`desc\`, amount, total_amount, tax_amount, total_license, start_date, renewal_date, paid_date, last_four_digit, status, created_at) VALUES
+      ('b2-1','171100000001',:C2,:STD,'Plan Payment','Credit Card','Plan purchased',2.00,2.00,0,2,NULL,NULL,'2026-08-14','4242','Completed','2026-08-14 09:00:00'),
+      ('b2-2','171100000002',:C2,:STD,'Plan Renew','Credit Card','Plan renewed',2.00,2.16,0.16,2,'2026-09-14','2026-10-14','2026-09-14','4242','Completed','2026-09-14 00:15:00'),
+      ('b2-3','171100000003',:C2,'0','Account Refill','Credit Card','Fund top-up',100.00,100.00,0,1,NULL,NULL,'2026-09-20','4242','Completed','2026-09-20 10:00:00'),
+      ('b2-4','171100000004',:C2,'0','DID Purchase','Wallet','DID purchased',2.50,2.50,0,1,NULL,NULL,'2026-09-21',NULL,'Completed','2026-09-21 10:00:00'),
+      ('b2-5','171100000005',:C2,'0','Plan Payment','Credit Card',NULL,0,0,0,1,NULL,NULL,'2026-10-14',NULL,'Failed','2026-10-14 00:02:00'),
+      ('b2-6','171100000006',:C2,'0','Balance Deduct','Account Balance','Call charges',0.40,0.40,0,1,NULL,NULL,NULL,NULL,'Completed','2026-10-15 10:00:00')`, { C2, STD });
+    const backfill = require(process.env.LICENSING_LIB ? path.join(LIB, "backfill.js") : path.join(__dirname, "..", "scripts", "backfill.js"));
+    const log = console.log; console.log = () => {};
+    try { await backfill.run(s, true); } finally { console.log = log; }
+
+    const { createSequelizeStore } = require(path.join(LIB, "store.sequelize.js"));
+    const { createSimulatedGateway } = require(path.join(LIB, "gateway.simulated.js"));
+    const { createLicensingService } = require(path.join(LIB, "licensingService.js"));
+    const store = createSequelizeStore({ sequelize: s, groupsFor: async () => [] });
+    const today = "2026-10-20";
+    const svc = createLicensingService({ store, gateway: createSimulatedGateway(), clock: () => today, now: () => `${today}T12:00:00.000Z` });
+    const owner = { orgId: C2, personId: "u2-own", role: "owner", actorName: "Bea" };
+    const agent = { orgId: C2, personId: "u2-agt", role: "agent", actorName: "Al" };
+
+    /* 7: listPlans returns the capability columns, JSON parsed */
+    const plans = await store.listPlans();
+    const std = plans.find((p) => p.uuid === STD);
+    assert.ok(Array.isArray(std.pricing_bullets) && std.pricing_bullets.length === 6, "pricing_bullets parsed");
+    assert.deepEqual(std.call_countries.map((c) => c.country_code_iso2).sort(), ["CA", "US"]);
+    assert.deepEqual(std.did_number_type, ["Local"]);
+    assert.equal(Number(std.free_calls), 999999999);
+    let snap = (await svc.load(agent)).snapshot;
+    const mine = snap.plans.find((p) => p.uuid === STD);
+    assert.deepEqual([mine.cost, mine.price_free, "credits" in mine, mine.pricing_bullets.length], [[], false, false, 6]);
+
+    /* 5: the history from billings, newest first, mapped */
+    snap = (await svc.load(owner)).snapshot;
+    assert.deepEqual(snap.orders.map((o) => o.id), ["ORD-171100000005", "ORD-171100000004", "ORD-171100000002", "ORD-171100000001"]);
+    assert.deepEqual(snap.payments.map((p) => p.id), ["PAY-171100000005", "PAY-171100000004", "PAY-171100000003", "PAY-171100000002", "PAY-171100000001"]);
+    const renew = snap.invoices.find((i) => i.id === "INV-171100000002");
+    assert.deepEqual([renew.totalCents, renew.taxCents, renew.subtotalCents, renew.status, renew.paidAt, renew.period], [216, 16, 200, "paid", "2026-09-14", "2026-09-14 to 2026-10-14"]);
+    assert.match(renew.at, /^2026-09-14T/);
+    assert.equal(snap.orders.find((o) => o.id === "ORD-171100000002").summary.startsWith("Plan renewal · Business phone Standard"), true);
+
+    /* a licensing purchase writes its own rows + a billings mirror; listed once */
+    const up = await svc.changePersonPlan(owner, { seatId: "l2-agt", toPlanUuid: PRO, when: "now", idempotencyKey: key("db5") });
+    assert.equal(up.ok, true, up.message);
+    const mirrors = await s.query("SELECT b.uuid FROM billings b JOIN licensing_payments lp ON lp.uuid = b.charge_token WHERE b.company_uuid = :C2", { replacements: { C2 }, type: s.QueryTypes.SELECT });
+    assert.equal(mirrors.length, 1, "the mirror is in billings");
+    assert.equal((await store.listBillingRows(C2)).length, 6, "listBillingRows leaves the mirror out");
+    snap = up.snapshot;
+    assert.equal(snap.orders.length, 5);
+    assert.equal(snap.payments.length, 6);
+    assert.equal(snap.payments.filter((p) => p.amountCents === 3200).length, 1);
+    assert.equal(snap.orders[0].source, "licensing");
+  } finally {
+    await s.close();
+  }
+});

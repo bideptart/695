@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 
 import type { ActionResult } from '@/lib/licensing/types';
+
+type Refusal = Extract<ActionResult, { ok: false }>['code'];
 import { errorText } from '@/lib/licensing/view';
 
 /* Run one action at a time. A success is handed to `apply` (which swaps the
@@ -10,6 +12,8 @@ import { errorText } from '@/lib/licensing/view';
 export const useAction = (apply: (r: ActionResult) => void) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* The refusal's code, so a dialog can offer the way out (short_credits -> Add credits). */
+  const [code, setCode] = useState<Refusal | null>(null);
   const live = useRef(false);
 
   const run = useCallback(
@@ -18,6 +22,7 @@ export const useAction = (apply: (r: ActionResult) => void) => {
       live.current = true;
       setBusy(true);
       setError(null);
+      setCode(null);
       try {
         const r = await call();
         if (r.ok) {
@@ -25,6 +30,7 @@ export const useAction = (apply: (r: ActionResult) => void) => {
           onDone?.();
         } else {
           setError(errorText(r));
+          setCode(r.code);
         }
       } catch {
         setError('The connection dropped before we heard back. Nothing was confirmed. Check the Billing & Orders tab before trying again.');
@@ -36,5 +42,5 @@ export const useAction = (apply: (r: ActionResult) => void) => {
     [apply],
   );
 
-  return { busy, error, setError, run };
+  return { busy, error, code, setError, run };
 };

@@ -29,6 +29,8 @@
      insertActivity / listActivity
      insertSalesRequest / listSalesRequests
      mirrorBilling(orgId, payment)          copy of a paid payment into the existing billings table
+     listBillingRows(orgId)                 the company's existing billings rows (raw columns), NOT the
+                                            licensing mirrors; lib/billingHistory.js maps them
 */
 
 const crypto = require("crypto");
@@ -68,6 +70,8 @@ function createMemoryStore(seed = {}) {
       walletEntries: [],
       cards: clone(o.cards || []),
       orders: [], payments: [], invoices: [], activity: [], salesRequests: [], billings: [],
+      /* billings rows as the table holds them (seed: org.billingRows); mirrors are added by mirrorBilling */
+      billingRows: clone(o.billingRows || []),
       lifecycle: clone(o.lifecycle || null), moves: [], touches: [], notices: [],
       numbers: clone(o.numbers || []), releasedNumbers: [], portOut: !!o.portOut,
     });
@@ -210,7 +214,15 @@ function createMemoryStore(seed = {}) {
     async listActivity(orgId) { return clone(org(orgId).activity); },
     async insertSalesRequest(orgId, row) { const r = Object.assign({ id: uuid(), status: "requested" }, clone(row)); org(orgId).salesRequests.unshift(r); return clone(r); },
     async listSalesRequests(orgId) { return clone(org(orgId).salesRequests); },
-    async mirrorBilling(orgId, payment) { org(orgId).billings.push(clone(payment)); },
+    async mirrorBilling(orgId, payment) {
+      org(orgId).billings.push(clone(payment));
+      org(orgId).billingRows.push({ uuid: uuid(), bill_no: null, company_uuid: orgId, plan_uuid: "0", type: { seat: "License Purchase", plan_change: "Plan Payment", renewal: "Plan Renew", addon: "Add-on Purchase", topup: "Account Refill" }[payment.kind] || "Plan Payment", mode: payment.method === "card" ? "Credit Card" : "Wallet", desc: `Licensing: ${payment.note || payment.kind}`, amount: payment.amountCents / 100, total_amount: payment.amountCents / 100, status: "Completed", paid_date: String(payment.at || "").slice(0, 10), charge_token: payment.id, created_at: payment.at });
+    },
+    /* Mirrors (charge_token = a licensing payment) are left out, as the SQL store does. */
+    async listBillingRows(orgId) {
+      const ids = new Set(org(orgId).payments.map((p) => p.id));
+      return clone(org(orgId).billingRows.filter((r) => !ids.has(r.charge_token)));
+    },
 
     /* --- plan-expiry lifecycle --- */
     async getLifecycle(orgId) { return clone(org(orgId).lifecycle); },

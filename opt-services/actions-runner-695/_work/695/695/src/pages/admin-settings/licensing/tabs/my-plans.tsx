@@ -16,10 +16,10 @@ import {
   fmtDay,
   liveSeats,
   mainPlan,
+  myPlanOf,
   nextStepUp,
   ownPlanCta,
   planName,
-  planOf,
   plansIn,
   plansSubTabsFor,
   plansInUse,
@@ -62,7 +62,10 @@ const Overview = (p: TabProps) => {
   const cycle = cycleOf(s);
   const isAgent = s.me.role === 'agent';
   const mine = liveSeats(s).find((x) => x.personId === s.me.personId);
-  const plan = isAgent ? planOf(s, mine?.planUuid) : mainPlan(s);
+  /* Every role sees the capabilities of THEIR plan (myPlanOf): own seat for a
+     Group Admin or Agent, the main plan for the owner and a Location Admin. */
+  const plan = myPlanOf(s);
+  const ownSeatPlan = s.me.role === 'group_admin' && !!mine && plan?.uuid === mine.planUuid;
   const sm = seatSummary(s);
   const bill = billOf(s);
   const view = plan ? priceView(plan, cycle) : null;
@@ -134,7 +137,7 @@ const Overview = (p: TabProps) => {
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{isAgent ? 'My plan' : scoped ? 'Main plan (the Account Owner\u2019s)' : 'My current plan'}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{isAgent || ownSeatPlan ? 'My plan' : scoped ? 'Main plan (the Account Owner\u2019s)' : 'My current plan'}</div>
             <h3 className="mt-1 text-2xl font-bold text-gray-900">{plan.plan_name}</h3>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {statusChip(p)}
@@ -148,7 +151,8 @@ const Overview = (p: TabProps) => {
             </div>
           ) : null}
         </div>
-        {scoped ? <p className="mt-3 text-sm text-gray-700">The highest plan anyone in {s.org.name} can have. Prices are visible to the Account Owner only.</p> : null}
+        {scoped && !ownSeatPlan ? <p className="mt-3 text-sm text-gray-700">The highest plan anyone in {s.org.name} can have. Prices are visible to the Account Owner only.</p> : null}
+        {ownSeatPlan ? <p className="mt-3 text-sm text-gray-700">The plan of your own seat. Prices are visible to the Account Owner only.</p> : null}
         {isAgent ? <p className="mt-3 text-sm text-gray-700">{[me?.name, myLoc, myGroup].filter(Boolean).join(' · ')}</p> : null}
         {isAgent ? (
           <div className="mt-4 grid gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -204,8 +208,7 @@ const FeatureList = ({ plan, lock }: { plan: NonNullable<ReturnType<typeof mainP
 const Includes = (p: TabProps) => {
   const { s } = p;
   const isAgent = s.me.role === 'agent';
-  const mine = liveSeats(s).find((x) => x.personId === s.me.personId);
-  const plan = isAgent ? planOf(s, mine?.planUuid) : mainPlan(s);
+  const plan = myPlanOf(s);
   const me = personOf(s, s.me.personId);
   const place = s.me.role === 'group_admin' ? s.groups.find((g) => g.id === me?.groupId)?.name : s.locations.find((l) => l.id === me?.locationId)?.name;
   const up = nextStepUp(s, plan);

@@ -1,8 +1,8 @@
 /* Licensing › Locations: the locations in the caller's scope, with the seats
-   working in each, a detail view and Add / Edit / Deactivate. */
+   working in each, a detail view and Edit / Deactivate. Locations are added under Company. */
 
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +15,7 @@ import {
   type LocationFilter,
   type LocationRow,
 } from '@/lib/licensing/scope';
+import { locationSubscription, type LocationSubRow } from '@/lib/licensing/location-subscription';
 import { billOf, mainPlan } from '@/lib/licensing/view';
 import type { TabProps } from '../tab-props';
 import { Avatar, Card, Chip, FilterSelect, KpiRow, Kpi, Note, fmtDay, inputCls, money, plural } from '../parts-b/kit';
@@ -23,6 +24,7 @@ import { DataTable, type Column } from '../parts-b/data-table';
 export const subTabs: { id: string; label: string }[] = [];
 
 export default function LocationsTab({ s, api, apply, go, openDialog }: TabProps) {
+  const navigate = useNavigate();
   const [f, setF] = useState<LocationFilter>(EMPTY_LOCATION_FILTER);
   const [openId, setOpenId] = useState<string | null>(null);
   const sc = scopeOf(s);
@@ -78,14 +80,7 @@ export default function LocationsTab({ s, api, apply, go, openDialog }: TabProps
         {owner && <Kpi label="Subscription records" value={s.subscription ? 1 : 0} sub="one organization subscription" />}
       </div>
 
-      <Card
-        title="Locations"
-        right={
-          <Button variant="primary" onClick={() => openDialog({ type: 'add-location' })} disabled={!canManage} title={canManage ? undefined : 'Only the Account Owner adds locations.'}>
-            <Plus className="size-4" /> Add Location
-          </Button>
-        }
-      >
+      <Card title="Locations">
         <div className="flex flex-wrap items-end gap-3 border-b border-gray-100 px-4 py-3">
           <div className="grid gap-1">
             <label htmlFor="loc-q" className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Search</label>
@@ -97,7 +92,7 @@ export default function LocationsTab({ s, api, apply, go, openDialog }: TabProps
           <FilterSelect label="Order" id="loc-dir" value={f.dir} onChange={(v) => set('dir', v as LocationFilter['dir'])} options={[['asc', 'Ascending'], ['desc', 'Descending']]} />
           <Button variant="link" disabled={!dirty} onClick={() => setF(EMPTY_LOCATION_FILTER)}>Clear filters</Button>
         </div>
-        <DataTable label="Locations" columns={cols} rows={rows} rowKey={(r) => r.location.id} noun={['location', 'locations']} empty={<><div className="font-semibold text-gray-800">No location matches</div>Change the filters or search.</>} />
+        <DataTable label="Locations" columns={cols} rows={rows} rowKey={(r) => r.location.id} noun={['location', 'locations']} empty={all.length === 0 ? <><div className="font-semibold text-gray-800">Locations are added under Company.</div><Button variant="secondary" className="mt-2" onClick={() => navigate('/admin-settings/company/location-management')}>Open Company locations</Button></> : <><div className="font-semibold text-gray-800">No location matches</div>Change the filters or search.</>} />
         <div className="border-t border-gray-100 px-4 py-3 text-sm text-gray-600">
           {owner && main ? <>{main.plan_name} plan: <b>{bought} seats</b> ({used} used, {Math.max(0, bought - used)} available). </> : null}
           Seats are bought per person when people are invited, wherever they work{owner ? '; your own Account Owner seat is one of them' : ''}. {owner ? '' : 'You see only your own location. '}
@@ -114,6 +109,7 @@ function Detail({ row, s, go, openDialog, back, canManage }: Omit<TabProps, 'sub
   const groups = s.groups.filter((g) => g.locationId === l.id);
   const people = s.people.filter((p) => p.locationId === l.id);
   const peopleIn = (groupId: string) => people.filter((p) => p.groupId === groupId).length;
+  const subRows = locationSubscription(s, l);
   const history = s.activity.filter((a) => `${a.action} ${a.detail}`.toLowerCase().includes(l.name.toLowerCase()));
   const fact = (k: string, v: React.ReactNode) => (
     <div className="flex justify-between gap-4 border-t border-gray-100 py-2 first:border-0 text-sm"><span className="text-gray-500">{k}</span><span className="text-right font-medium">{v}</span></div>
@@ -155,6 +151,22 @@ function Detail({ row, s, go, openDialog, back, canManage }: Omit<TabProps, 'sub
           />
         </Card>
       </div>
+      <Card title="Subscription" right={<span className="text-xs text-gray-500">Seats of the people working in {l.name}, by plan</span>}>
+        <DataTable
+          label="Subscription"
+          rows={subRows}
+          rowKey={(r) => r.planUuid}
+          noun={['plan', 'plans']}
+          empty={<><div className="font-semibold text-gray-800">No seats in this location yet</div>Seats appear here when people working in {l.name} hold a licence. The subscription is shared by the whole organization.</>}
+          columns={[
+            { key: 'plan', label: 'Plan', minWidth: 160, sortValue: (r) => r.planName, render: (r) => <span className="font-semibold">{r.planName}</span> },
+            { key: 'seats', label: 'Seats used here', align: 'right', width: 130, sortValue: (r) => r.seats, render: (r) => r.seats },
+            { key: 'holders', label: 'Held by', minWidth: 220, render: (r) => <span className="text-sm">{r.holders.slice(0, 4).join(', ')}{r.holders.length > 4 ? ` and ${r.holders.length - 4} more` : ''}</span> },
+            ...(s.showPrices ? [{ key: 'cost', label: 'Monthly estimate', align: 'right', width: 150, sortValue: (r: LocationSubRow) => r.monthlyCents ?? 0, render: (r: LocationSubRow) => money(r.monthlyCents) } satisfies Column<LocationSubRow>] : []),
+            { key: 'status', label: 'Status and renewal', width: 190, render: (r) => <><Chip tone={!l.active ? 'mute' : r.suspended ? 'warn' : 'good'}>{!l.active ? 'Deactivated' : r.suspended ? `${r.suspended} suspended` : r.pending ? `${r.pending} invited` : 'Active'}</Chip><div className="text-xs text-gray-500">{l.active && s.subscription ? `Renews ${fmtDay(s.subscription.renewal)}` : 'Not renewing'}</div></> },
+          ]}
+        />
+      </Card>
       {!l.active && <Note tone="warn">This location is deactivated. Reactivate it from Edit to use it again.</Note>}
       <Card title="Audit history" right={<span className="text-xs text-gray-500">Creation, admin changes, deactivation</span>}>
         <DataTable

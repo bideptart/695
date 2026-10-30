@@ -2,11 +2,10 @@
    and payments, wallet, licence records, orders, billing history and activity.
    A role without `showPrices` (a Location Admin) gets no money screens at all. */
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { seatPrice, toCents, type ChargeKind, type PaySource } from '@/lib/licensing/rules';
+import { seatPrice, type PaySource } from '@/lib/licensing/rules';
 import {
   billingSubTabIds,
   inventoryByPlan,
@@ -16,17 +15,14 @@ import {
   scopedSeats,
   seatCounts,
 } from '@/lib/licensing/scope';
-import type { Invoice, Payment } from '@/lib/licensing/types';
 import type { TabProps } from '../tab-props';
 import { Inventory } from './license-assignment';
-import { Card, Chip, Empty, Kpi, KpiRow, Note, Select, SubTabs, fmtDay, inputCls, money, pickSub, useRun } from '../parts-b/kit';
+import { Card, Chip, Empty, Kpi, KpiRow, Note, SubTabs, fmtDay, money, pickSub, useRun } from '../parts-b/kit';
 import { DataTable, type Column } from '../parts-b/data-table';
 
 const ALL_SUBS = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'estimate', label: 'Estimate' },
-  { id: 'invoices', label: 'Invoices and payments' },
-  { id: 'wallet', label: 'Wallet' },
   { id: 'licences', label: 'Licences' },
   { id: 'orders', label: 'Orders' },
   { id: 'history', label: 'Billing history' },
@@ -44,8 +40,6 @@ export default function BillingOrdersTab(p: TabProps) {
       <SubTabs tabs={tabs} value={active} onChange={p.setSub} />
       {active === 'dashboard' && <Dashboard {...p} />}
       {active === 'estimate' && <Estimate {...p} />}
-      {active === 'invoices' && <InvoicesPayments {...p} />}
-      {active === 'wallet' && <WalletTab {...p} />}
       {active === 'licences' && <Licences {...p} />}
       {active === 'orders' && <Orders {...p} />}
       {active === 'history' && <History {...p} />}
@@ -57,7 +51,6 @@ export default function BillingOrdersTab(p: TabProps) {
 const sectionLabel = (t: string) => <div className="px-4 pt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{t}</div>;
 
 const PAY_LABEL: Record<PaySource, string> = { card: 'Card', credits: 'Credits', credits_then_card: 'Credits, then card' };
-const METHOD_LABEL: Record<Payment['method'], string> = { card: 'Card', credits: 'Credits', credits_and_card: 'Credits and card' };
 
 /* ------------------------------------------------------------- dashboard */
 
@@ -69,7 +62,7 @@ function Dashboard({ s, api, apply }: TabProps) {
   const inv = inventoryByPlan(s, seats);
   const bill = nextBill(s);
   const pending = s.seats.filter((x) => x.scheduled).length;
-  const due = s.invoices.filter((i) => i.status === 'due' || i.status === 'failed').reduce((n, i) => n + i.totalCents, 0);
+  const due = s.invoices.filter((i) => i.source !== 'billings' && (i.status === 'due' || i.status === 'failed')).reduce((n, i) => n + i.totalCents, 0);
   const lastPay = [...s.payments].sort((a, b) => (a.at < b.at ? 1 : -1))[0];
   const { busy, run } = useRun((r) => apply(r));
   const seatCharges = bill?.lines.filter((l) => l.kind === 'plan').reduce((n, l) => n + l.amountCents, 0) ?? 0;
@@ -124,7 +117,7 @@ function Dashboard({ s, api, apply }: TabProps) {
             <Kpi label="Seat charges" value={money(seatCharges)} />
             <Kpi label="Add-ons" value={money(addonCharges)} />
             {bill?.taxCents ? <Kpi label="Taxes" value={money(bill.taxCents)} sub={`Rate ${(s.org.taxRate * 100).toFixed(2).replace(/\.?0+$/, '')}%`} /> : null}
-            <Kpi label="Amount due" value={money(due)} sub={due ? 'Pay from Invoices and payments' : 'Nothing owed'} />
+            <Kpi label="Amount due" value={money(due)} sub={due ? 'Pay from Invoices' : 'Nothing owed'} />
             <Kpi label="Payment status" value={lastPay ? lastPay.status[0].toUpperCase() + lastPay.status.slice(1) : 'No payment yet'} sub={lastPay?.id} />
             <Kpi label="Credits" value={money(s.wallet.balanceCents)} sub="wallet balance" />
           </KpiRow>
@@ -195,124 +188,6 @@ function Estimate({ s, go, openDialog }: TabProps) {
   );
 }
 
-/* ------------------------------------------------- invoices and payments */
-
-const INV_TONE: Record<Invoice['status'], 'good' | 'warn' | 'bad' | 'mute'> = { paid: 'good', due: 'warn', failed: 'bad', void: 'mute' };
-const PAY_TONE: Record<Payment['status'], 'good' | 'warn' | 'bad' | 'mute'> = { paid: 'good', pending: 'warn', failed: 'bad', refunded: 'mute' };
-
-function InvoicesPayments({ s }: TabProps) {
-  /* What an invoice or payment was for: the order it belongs to. */
-  const orderFor = (invoiceId: string | null, orderId: string | null) => {
-    const pay = s.payments.find((x) => (invoiceId && x.invoiceId === invoiceId) || (orderId && x.orderId === orderId));
-    return s.orders.find((o) => o.id === (orderId ?? pay?.orderId))?.summary ?? '';
-  };
-  const invFor = (i: Invoice) => orderFor(i.id, null);
-  const showTax = s.invoices.some((i) => i.taxCents > 0);
-  const discountOf = (i: Invoice) => i.lines.filter((l) => l.amountCents < 0).reduce((t, l) => t - l.amountCents, 0);
-  const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
-  const invCols: Column<Invoice>[] = [
-    {
-      key: 'id', label: 'Invoice', minWidth: 200, sortValue: (i) => i.id,
-      render: (i) => <><div className="font-semibold">{i.id}</div><div className="max-w-[280px] text-xs text-gray-500">{i.lines.map((l) => `${l.qty} \u00d7 ${l.label}`).join(' \u00b7 ')}</div></>,
-    },
-    { key: 'date', label: 'Date', width: 120, className: 'whitespace-nowrap', sortValue: (i) => i.at, render: (i) => fmtDay(i.at) },
-    { key: 'for', label: 'For', minWidth: 160, sortValue: (i) => invFor(i) || null, render: (i) => invFor(i) },
-    { key: 'subtotal', label: 'Subtotal', align: 'right', width: 110, sortValue: (i) => i.subtotalCents + discountOf(i), render: (i) => money(i.subtotalCents + discountOf(i)) },
-    { key: 'discount', label: 'Discount', align: 'right', width: 110, sortValue: discountOf, render: (i) => money(discountOf(i)) },
-    ...(showTax ? [{ key: 'tax', label: 'Tax', align: 'right', width: 100, sortValue: (i) => i.taxCents, render: (i) => money(i.taxCents) } satisfies Column<Invoice>] : []),
-    { key: 'total', label: 'Total', align: 'right', width: 110, className: 'font-bold', sortValue: (i) => i.totalCents, render: (i) => money(i.totalCents) },
-    { key: 'status', label: 'Status', width: 110, sortValue: (i) => i.status, render: (i) => <Chip tone={INV_TONE[i.status]}>{cap(i.status)}</Chip> },
-  ];
-  const payCols: Column<Payment>[] = [
-    { key: 'id', label: 'Payment', minWidth: 160, sortValue: (p) => p.id, render: (p) => <><div className="font-semibold">{p.id}</div>{p.invoiceId ? <div className="text-xs text-gray-500">{p.invoiceId}</div> : null}</> },
-    { key: 'date', label: 'Date', width: 120, className: 'whitespace-nowrap', sortValue: (p) => p.at, render: (p) => fmtDay(p.at) },
-    {
-      key: 'for', label: 'For', minWidth: 200, sortValue: (p) => orderFor(p.invoiceId, p.orderId) || p.note,
-      render: (p) => <>{orderFor(p.invoiceId, p.orderId) || p.note}<div className="text-xs text-gray-500">{METHOD_LABEL[p.method]}{p.cardLast4 ? ` \u00b7\u00b7\u00b7\u00b7${p.cardLast4}` : ''}</div></>,
-    },
-    { key: 'amount', label: 'Amount', align: 'right', width: 120, sortValue: (p) => p.amountCents, render: (p) => money(p.amountCents) },
-    { key: 'result', label: 'Result', width: 110, sortValue: (p) => p.status, render: (p) => <Chip tone={PAY_TONE[p.status]}>{cap(p.status)}</Chip> },
-  ];
-  return (
-    <Card title="Invoices and payments" right={<span className="text-xs text-gray-500">Simulated</span>}>
-      {sectionLabel('Invoices')}
-      <DataTable label="Invoices" columns={invCols} rows={s.invoices} rowKey={(i) => i.id} noun={['invoice', 'invoices']} search={{ placeholder: 'Search invoices', text: (i) => `${i.id} ${invFor(i)} ${i.status} ${i.lines.map((l) => l.label).join(' ')}` }} empty={<div className="font-semibold text-gray-800">No invoices yet</div>} />
-      {sectionLabel('Payments (simulated)')}
-      <DataTable label="Payments" columns={payCols} rows={s.payments} rowKey={(p) => p.id} noun={['payment', 'payments']} search={{ placeholder: 'Search payments', text: (p) => `${p.id} ${p.invoiceId ?? ''} ${orderFor(p.invoiceId, p.orderId) || p.note} ${p.status} ${METHOD_LABEL[p.method]}` }} empty={<div className="font-semibold text-gray-800">No payments yet</div>} />
-    </Card>
-  );
-}
-
-/* ---------------------------------------------------------------- wallet */
-
-const KINDS: [ChargeKind, string][] = [['renewal', 'Renewals'], ['seat', 'Seats'], ['plan_change', 'Plan changes'], ['addon', 'Add-ons']];
-
-function WalletTab({ s, api, apply, openDialog }: TabProps) {
-  const owner = scopeOf(s).role === 'owner';
-  const w = s.wallet;
-  const [auto, setAuto] = useState({ on: w.autoTopUp.on, below: String(w.autoTopUp.belowCents / 100), add: String(w.autoTopUp.addCents / 100) });
-  const [pay, setPay] = useState(s.settings.pay);
-  const autoRun = useRun((r) => apply(r));
-  const payRun = useRun((r) => apply(r));
-  const belowC = toCents(Number(auto.below));
-  const addC = toCents(Number(auto.add));
-  const autoOk = !auto.on || (belowC > 0 && addC > 0);
-  const card = s.cards.find((c) => c.primary) ?? s.cards[0];
-  const seatCharges = s.walletEntries.filter((e) => e.kind === 'charge' && /seat/i.test(e.note));
-  const seatSpend = -seatCharges.reduce((n, e) => n + e.amountCents, 0);
-  type Entry = (typeof s.walletEntries)[number];
-  const entryLabel = (e: Entry) => (e.kind === 'topup' ? 'Top-up' : e.kind === 'refund' ? 'Refund' : /seat/i.test(e.note) ? 'Seat purchase' : 'Charge');
-  const walletCols: Column<Entry>[] = [
-    { key: 'date', label: 'Date', width: 120, className: 'whitespace-nowrap', sortValue: (e) => e.at, render: (e) => fmtDay(e.at) },
-    { key: 'entry', label: 'Entry', width: 140, sortValue: entryLabel, render: (e) => <Chip tone={e.kind === 'topup' ? 'good' : e.kind === 'refund' ? 'info' : 'mute'}>{entryLabel(e)}</Chip> },
-    { key: 'details', label: 'Details', minWidth: 200, sortValue: (e) => e.note, render: (e) => e.note },
-    { key: 'ref', label: 'Reference', width: 150, className: 'font-mono text-xs', sortValue: (e) => e.id, render: (e) => e.id },
-    { key: 'amount', label: 'Amount', align: 'right', width: 110, sortValue: (e) => e.amountCents, render: (e) => `${e.amountCents >= 0 ? '+' : ''}${money(e.amountCents)}` },
-    { key: 'balance', label: 'Balance', align: 'right', width: 110, sortValue: (e) => e.balanceAfterCents, render: (e) => money(e.balanceAfterCents) },
-  ];
-  return (
-    <div className="grid gap-4">
-      <Card title="Wallet" right={<Chip tone="good">Balance {money(w.balanceCents)}</Chip>}>
-        <KpiRow>
-          <Kpi label="Balance" value={money(w.balanceCents)} sub="prepaid credit" />
-          <Kpi label="Paid for seats" value={money(seatSpend)} sub={`${seatCharges.length} charge${seatCharges.length === 1 ? '' : 's'}`} />
-          <Kpi label="Auto top-up" value={w.autoTopUp.on ? 'On' : 'Off'} sub={w.autoTopUp.on ? `${money(w.autoTopUp.addCents)} when a charge is not covered` : 'Credits are not added automatically'} />
-        </KpiRow>
-        <p className="mt-1 text-sm text-gray-600">When you add or invite people and a seat has to be bought, the prorated seat price is taken from the wallet when the wallet is set to pay for seats. Renewals are paid the way set below.</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {owner ? w.topUpSteps.map((st) => <Button key={st} variant="outline" onClick={() => openDialog({ type: 'top-up', amountCents: st })}>Top up {money(st).replace('.00', '')}</Button>) : null}
-          <span className="ml-1 text-sm text-gray-600">Card on file: {card ? `${card.brand} \u00b7\u00b7\u00b7\u00b7${card.last4}` : 'none, add one in Subscription'}</span>
-        </div>
-        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Wallet activity</div>
-        <DataTable label="Wallet activity" columns={walletCols} rows={s.walletEntries} rowKey={(e) => e.id} noun={['entry', 'entries']} search={{ placeholder: 'Search wallet activity', text: (e) => `${e.id} ${e.note} ${entryLabel(e)}` }} empty={<div className="font-semibold text-gray-800">No credit movements yet</div>} />
-      </Card>
-
-      <Card title="Auto top-up" bodyClass="grid gap-3 p-4">
-        <label className="flex items-center gap-3 text-sm"><Switch checked={auto.on} disabled={!owner} onCheckedChange={(v) => setAuto({ ...auto, on: v })} aria-label="Auto top-up" /> Top up automatically when credits run low</label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm">When credits fall below ($)<input className={inputCls} inputMode="decimal" disabled={!auto.on || !owner} value={auto.below} onChange={(e) => setAuto({ ...auto, below: e.target.value })} /></label>
-          <label className="grid gap-1 text-sm">Add ($)<input className={inputCls} inputMode="decimal" disabled={!auto.on || !owner} value={auto.add} onChange={(e) => setAuto({ ...auto, add: e.target.value })} /></label>
-        </div>
-        {autoRun.error && <p role="alert" className="text-sm text-red-700">{autoRun.error}</p>}
-        <div><Button variant="primary" disabled={!owner || !autoOk || autoRun.busy} onClick={() => autoRun.run(() => api.setAutoTopUp(auto.on, auto.on ? belowC : 0, auto.on ? addC : 0))}>Save auto top-up</Button></div>
-      </Card>
-
-      <Card title="Who pays each charge" bodyClass="grid gap-3 p-4">
-        <p className="text-sm text-gray-600">Choose what pays each kind of charge. “Credits, then card” uses credits first and charges the card for the rest.</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {KINDS.map(([k, label]) => (
-            <label key={k} className="grid gap-1 text-sm">{label}
-              <Select id={`pay-${k}`} value={pay[k]} onChange={(v) => setPay({ ...pay, [k]: v as PaySource })} options={(Object.keys(PAY_LABEL) as PaySource[]).map((x): [string, string] => [x, PAY_LABEL[x]])} />
-            </label>
-          ))}
-        </div>
-        {payRun.error && <p role="alert" className="text-sm text-red-700">{payRun.error}</p>}
-        <div><Button variant="primary" disabled={!owner || payRun.busy || JSON.stringify(pay) === JSON.stringify(s.settings.pay)} onClick={() => payRun.run(() => api.setPaySettings(pay))}>Save settings</Button></div>
-      </Card>
-    </div>
-  );
-}
-
 /* --------------------------------------------------------------- licences */
 
 function Licences(p: TabProps) {
@@ -357,7 +232,7 @@ const signedMoney = (c: number | null | undefined) => (c == null ? '—' : c < 0
 const ORDER_COLS: Column<Order>[] = [
   { key: 'id', label: 'Order', width: 130, className: 'font-mono text-xs', sortValue: (o) => o.id, render: (o) => o.id },
   { key: 'date', label: 'Date', width: 120, className: 'whitespace-nowrap', sortValue: (o) => o.at, render: (o) => fmtDay(o.at) },
-  { key: 'type', label: 'Type', width: 120, sortValue: (o) => KIND_LABEL[o.kind], render: (o) => KIND_LABEL[o.kind] },
+  { key: 'type', label: 'Type', width: 120, sortValue: (o) => o.typeLabel ?? KIND_LABEL[o.kind], render: (o) => o.typeLabel ?? KIND_LABEL[o.kind] },
   { key: 'what', label: 'What', minWidth: 220, sortValue: (o) => o.summary, render: (o) => o.summary },
   { key: 'effect', label: 'Monthly effect', align: 'right', width: 140, sortValue: (o) => o.monthlyEffectCents, render: (o) => signedMoney(o.monthlyEffectCents) },
   { key: 'status', label: 'Status', width: 120, sortValue: (o) => o.status, render: (o) => <Chip tone={ORDER_TONE[o.status]}>{o.status[0].toUpperCase() + o.status.slice(1)}</Chip> },
@@ -372,41 +247,32 @@ function Orders({ s }: TabProps) {
 }
 
 function History({ s }: TabProps) {
-  /* One row per monthly bill: the invoices that belong to a renewal order. */
-  const planNames = new Set(s.plans.map((x) => x.plan_name));
-  const rows = s.invoices
-    .filter((i) => {
-      const pay = s.payments.find((x) => x.invoiceId === i.id);
-      return s.orders.find((o) => o.id === pay?.orderId)?.kind === 'renewal';
-    })
-    .map((i) => {
-      const planLines = i.lines.filter((l) => [...planNames].some((n) => l.label.startsWith(n)));
-      const planCents = planLines.reduce((n, l) => n + l.amountCents, 0);
-      return {
-        id: i.id,
-        at: i.at,
-        plans: Array.from(new Set(planLines.map((l) => [...planNames].filter((n) => l.label.startsWith(n)).sort((x, y) => y.length - x.length)[0]))).join(' + '),
-        seats: planLines.reduce((n, l) => n + l.qty, 0),
-        planCents,
-        addonCents: i.subtotalCents - planCents,
-        totalCents: i.totalCents,
-      };
-    });
+  /* Every bill, newest first: the ones made here and the company's earlier ones. */
+  const rows = [...s.invoices]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((i) => ({
+      id: i.id,
+      at: i.at,
+      what: i.typeLabel || i.lines[0]?.label || 'Bill',
+      totalCents: i.totalCents,
+      status: i.status,
+      paidAt: i.paidAt ?? null,
+    }));
   return (
-    <Card title="Billing history" right={<span className="text-xs text-gray-500">Monthly bills, simulated</span>}>
+    <Card title="Billing history">
       <DataTable
         label="Billing history"
         rows={rows}
         rowKey={(r) => r.id}
         noun={['bill', 'bills']}
+        search={{ placeholder: 'Search bills', text: (r) => `${r.id} ${r.what} ${r.status}` }}
         empty={<div className="font-semibold text-gray-800">Nothing billed yet</div>}
         columns={[
-          { key: 'month', label: 'Month', width: 120, className: 'whitespace-nowrap', sortValue: (r) => r.at, render: (r) => fmtDay(r.at).replace(/^\d+ /, '') },
-          { key: 'plan', label: 'Plan', minWidth: 180, sortValue: (r) => r.plans, render: (r) => r.plans },
-          { key: 'seats', label: 'Seats', align: 'right', width: 90, sortValue: (r) => r.seats, render: (r) => r.seats },
-          { key: 'planCharge', label: 'Plan charge', align: 'right', width: 130, sortValue: (r) => r.planCents, render: (r) => money(r.planCents) },
-          { key: 'addons', label: 'Add-ons', align: 'right', width: 120, sortValue: (r) => r.addonCents, render: (r) => money(r.addonCents) },
-          { key: 'total', label: 'Estimated total', align: 'right', width: 150, className: 'font-bold', sortValue: (r) => r.totalCents, render: (r) => money(r.totalCents) },
+          { key: 'date', label: 'Date', width: 130, className: 'whitespace-nowrap', sortValue: (r) => r.at, render: (r) => fmtDay(r.at) },
+          { key: 'what', label: 'For', minWidth: 220, sortValue: (r) => r.what, render: (r) => r.what },
+          { key: 'total', label: 'Total', align: 'right', width: 130, className: 'font-bold', sortValue: (r) => r.totalCents, render: (r) => money(r.totalCents) },
+          { key: 'status', label: 'Status', width: 120, sortValue: (r) => r.status, render: (r) => <span className="capitalize">{r.status}</span> },
+          { key: 'paid', label: 'Paid on', width: 130, className: 'whitespace-nowrap', sortValue: (r) => r.paidAt ?? '', render: (r) => (r.paidAt ? fmtDay(r.paidAt) : 'Not paid') },
         ]}
       />
     </Card>

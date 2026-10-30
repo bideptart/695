@@ -27,6 +27,7 @@
 const R = require("./rules");
 const CARD_PAYMENTS_OFF = "Card payments are not switched on yet. Add funds under Billing > Credit & payment, then pay from credits.";
 const LC = require("./lifecycle");
+const BH = require("./billingHistory");
 
 const ROLES = ["owner", "location_admin", "group_admin", "agent", "super_admin"];
 const PERSON_ROLES = ["owner", "location_admin", "group_admin", "agent"];
@@ -109,6 +110,16 @@ function createLicensingService(deps) {
   const policyOf = (st) => ({ upgradeCharge: st.settings.upgradeCharge, pay: st.settings.pay, taxRate: Number(st.settings.taxRate) || 0, trialDays: st.settings.trialDays });
   const seatPlanUuid = (st, seat) => seat.planUuid || (st.sub && st.sub.mainPlanUuid) || null;
   const seatPlan = (st, seat) => st.planBy.get(seatPlanUuid(st, seat)) || null;
+  /* The plan a seat moves FROM. A seat whose plan is no longer listed (deleted,
+     inactive or a custom plan) still moves: it is read as an unpriced plan, so
+     the change waits for the next billing and charges nothing (rules
+     "from_unpriced"). Null only when the seat has no plan at all. */
+  const seatFromPlan = (st, seat) => {
+    const p = seatPlan(st, seat);
+    if (p) return p;
+    const id = seatPlanUuid(st, seat);
+    return id ? { uuid: id, plan_name: "its current plan", cost: [] } : null;
+  };
   const personBy = (st, id) => st.people.find((p) => p.id === id) || null;
   const seatOfPerson = (st, personId) => st.seats.find((s) => s.personId === personId && s.status !== "revoked") || null;
   const ownerSeat = (st) => seatOfPerson(st, st.org.ownerPersonId);
@@ -235,12 +246,22 @@ function createLicensingService(deps) {
   }
 
   async function withRecords(snap, orgId) {
-    const [orders, payments, invoices, walletEntries, activity, salesRequests] = await Promise.all([
+    const [orders, payments, invoices, walletEntries, activity, salesRequests, billingRows] = await Promise.all([
       store.listOrders(orgId), store.listPayments(orgId), store.listInvoices(orgId), store.listWalletEntries(orgId), store.listActivity(orgId), store.listSalesRequests(orgId),
+      store.listBillingRows ? store.listBillingRows(orgId) : [],
     ]);
-    snap.orders = orders.map((o) => ({ id: o.id, at: o.at, kind: o.kind, summary: o.summary, amountCents: o.amountCents === undefined ? null : o.amountCents, status: o.status }));
-    snap.payments = payments.map((p) => ({ id: p.id, at: p.at, method: p.method, cardLast4: p.cardLast4 || null, amountCents: p.amountCents, status: p.status, orderId: p.orderId || null, invoiceId: p.invoiceId || null, note: p.note || "" }));
-    snap.invoices = invoices.map((i) => ({ id: i.id, number: i.number, at: i.at, period: i.period, lines: i.lines, subtotalCents: i.subtotalCents, taxCents: i.taxCents, totalCents: i.totalCents, status: i.status }));
+    const lic = {
+      orders: orders.map((o) => ({ id: o.id, at: o.at, kind: o.kind, summary: o.summary, amountCents: o.amountCents === undefined ? null : o.amountCents, status: o.status })),
+      payments: payments.map((p) => ({ id: p.id, at: p.at, method: p.method, cardLast4: p.cardLast4 || null, amountCents: p.amountCents, status: p.status, orderId: p.orderId || null, invoiceId: p.invoiceId || null, note: p.note || "" })),
+      invoices: invoices.map((i) => ({ id: i.id, number: i.number, at: i.at, period: i.period, lines: i.lines, subtotalCents: i.subtotalCents, taxCents: i.taxCents, totalCents: i.totalCents, status: i.status })),
+    };
+    /* The company's real history from billings (backfilled companies have no
+       licensing_* rows), minus the rows licensing mirrored there. */
+    const legacy = BH.mapBillings(billingRows, { planNames: new Map((snap.plans || []).map((p) => [p.uuid, p.plan_name])), licensingPaymentIds: new Set(payments.map((p) => p.id)) });
+    const merged = BH.mergeHistory(lic, legacy);
+    snap.orders = merged.orders;
+    snap.payments = merged.payments;
+    snap.invoices = merged.invoices;
     snap.walletEntries = walletEntries.map((w) => ({ id: w.id, at: w.at, kind: w.kind, amountCents: w.amountCents, balanceAfterCents: w.balanceAfterCents, note: w.note || "" }));
     snap.activity = activity.map((a) => ({ id: a.id, at: a.at, actor: a.actorName || a.actorId || "", action: a.action, detail: a.detail, result: a.result, _locationId: a.locationId || null }));
     snap.salesRequests = salesRequests.map((s) => ({ id: s.id, at: s.at, planUuid: s.planUuid, note: s.note, status: s.status, _by: s.by || null }));
@@ -273,9 +294,15 @@ function createLicensingService(deps) {
       if (ctx.role === "group_admin") return s.status === "invited" && grps.has(s._invitedGroupId);
       return false;
     }).map(strip);
-    const ownPlans = new Set(seats.map((s) => s.planUuid).concat(seats.map((s) => s.scheduled && s.scheduled.toPlanUuid)).filter(Boolean));
+    /* An agent sees its own plan(s) and the main plan (My Plans falls back to
+       it when the agent holds no seat). */
+    const ownPlans = new Set(seats.map((s) => s.planUuid).concat(seats.map((s) => s.scheduled && s.scheduled.toPlanUuid), [snap.subscription && snap.subscription.mainPlanUuid]).filter(Boolean));
+    /* No money, but every capability column stays (pricing_bullets, allowances,
+       countries, number types), so "What's included" reads the same for every
+       role. price_free says only whether the plan has a monthly fee at all, so
+       a free plan is described as free without sending its price. */
     const noMoney = (p) => {
-      const c = Object.assign({}, p, { cost: [] });
+      const c = Object.assign({}, p, { cost: [], price_free: R.priceView(p, "MONTHLY").kind === "free" });
       delete c.per_gb_price; delete c.tollfree_rates; delete c.credits; delete c.ai_message_rate; delete c.ai_call_rate;
       return c;
     };
@@ -353,7 +380,7 @@ function createLicensingService(deps) {
 
     if (source === "credits" && balance < amountCents) {
       const auto = st.settings.autoTopUp;
-      if (!auto.on) return fail("short_credits", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Top up, or switch on Auto top-up, then try again.`);
+      if (!auto.on) return fail("short_credits", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Add credits under Billing › Credit & payment, then try again.`);
       if (cardsOff()) return Object.assign(fail("blocked", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Auto top-up charges the card, and card payments are not switched on yet. Add funds under Billing > Credit & payment, then pay from credits.`), { cardOff: true });
       const step = Number(auto.addCents) > 0 ? Number(auto.addCents) : amountCents - balance;
       const top = Math.max(step, R.topUpNeeded(amountCents, balance, step));
@@ -362,7 +389,7 @@ function createLicensingService(deps) {
       balance = await store.walletBalance(orgId);
     }
     const plan = R.resolvePayment(amountCents, source, balance);
-    if (!plan.ok) return fail("short_credits", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Top up, or switch on Auto top-up, then try again.`);
+    if (!plan.ok) return fail("short_credits", `The wallet has ${fmt(balance)}; this change needs ${fmt(amountCents)}. Add credits under Billing › Credit & payment, then try again.`);
     if (plan.cardCents > 0 && cardsOff()) return cardOff();
     if (plan.cardCents > 0 && !card) {
       await store.insertPayment(orgId, { key, at: now(), kind, method: "card", cardLast4: null, amountCents, creditsCents: 0, cardCents: 0, status: "failed", failCode: "declined", note: "No card on file." });
@@ -550,7 +577,7 @@ function createLicensingService(deps) {
   /* ------------------------------------------------------- plan change */
 
   async function doPlanChange(ctx, st, seat, toPlanUuid, when, key, own) {
-    const from = seatPlan(st, seat);
+    const from = seatFromPlan(st, seat);
     const to = st.planBy.get(toPlanUuid);
     if (!to) return fail("invalid", "Choose the new plan.");
     if (!from) return fail("invalid", "This seat has no plan yet. Run the licensing backfill.");
@@ -560,7 +587,7 @@ function createLicensingService(deps) {
     const kind = R.classifyChange(from, to, cycle);
     if (kind === "same") return fail("invalid", `${who} is already on ${planName(to)}.`);
     if (kind === "sales") return fail("blocked", `${planName(to)} is sold through sales. Talk to sales.`);
-    if (kind === "unpriced") return fail("invalid", `${planName(to)} has no price on the ${cycle.toLowerCase()} cycle.`);
+    if (kind === "unpriced") return fail("invalid", `${planName(to)} has no price on the ${cycle === "YEARLY" ? "annual" : "monthly"} billing cycle, so it cannot be chosen here. Choose another plan or talk to sales.`);
     const q = R.quotePlanChange({ from, to, cycle, when: when === "now" ? "now" : "renewal", today: clock(), renewal: st.sub.renewal, policy: policyOf(st) });
     const locId = person ? person.locationId : seat.invitedLocationId || null;
     if (q.scheduled) {
@@ -1237,7 +1264,7 @@ function createLicensingService(deps) {
       if (q.kind === "plan_change") {
         const seat = st.seats.find((s) => s.id === q.seatId);
         const to = st.planBy.get(q.toPlanUuid);
-        const from = seat && seatPlan(st, seat);
+        const from = seat && seatFromPlan(st, seat);
         const r = from && to ? R.quotePlanChange({ from, to, cycle, when: q.when === "now" ? "now" : "renewal", today: clock(), renewal: st.sub.renewal, policy }) : null;
         if (r) r.charge = await priced(st, r.charge.subtotalCents, "quote");
         return r ? { ok: true, quote: r } : fail("invalid", "That cannot be quoted.");
