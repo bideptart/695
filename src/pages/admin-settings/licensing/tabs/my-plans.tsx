@@ -34,7 +34,8 @@ import { cn } from '@/lib/utils';
 
 import type { TabProps } from '../tab-props';
 import { PlanCard } from '../parts/plan-card';
-import { Card, Chip, Kpi, Note, PillTabs, Table, Td } from '../parts/ui';
+import { Card, Chip, Kpi, Note, PillTabs } from '../parts/ui';
+import { DataTable, type Column } from '../parts-b/data-table';
 import { useAction } from '../parts/use-action';
 
 /* Which sub-tabs show depends on the role (see plansSubTabsFor); the shell asks for them. */
@@ -474,23 +475,23 @@ const HISTORY_TONE = { Applied: 'ok', Scheduled: 'acc', Requested: 'warn', Cance
 
 const History = ({ s }: TabProps) => {
   const rows = subscriptionHistory(s);
+  type Row = (typeof rows)[number];
+  const cols: Column<Row>[] = [
+    { key: 'previous', label: 'Previous', minWidth: 130, className: 'text-gray-600', sortValue: (r) => r.previous, render: (r) => r.previous },
+    { key: 'next', label: 'New', minWidth: 130, className: 'font-semibold', sortValue: (r) => r.next, render: (r) => r.next },
+    { key: 'type', label: 'Type', width: 120, sortValue: (r) => r.type, render: (r) => r.type },
+    { key: 'by', label: 'Requested by', minWidth: 140, sortValue: (r) => r.by, render: (r) => r.by },
+    { key: 'requested', label: 'Requested', width: 120, className: 'whitespace-nowrap', sortValue: (r) => r.requested, render: (r) => fmtDay(r.requested) },
+    { key: 'effective', label: 'Effective', width: 120, className: 'whitespace-nowrap', sortValue: (r) => r.effective, render: (r) => fmtDay(r.effective) },
+    ...(s.showPrices
+      ? [{ key: 'impact', label: 'Billing impact', align: 'right', width: 130, className: 'whitespace-nowrap', sortValue: (r) => r.impactCents, render: (r) => (r.impactCents === null ? '\u2014' : `+${formatCents(r.impactCents)}`) } satisfies Column<Row>]
+      : []),
+    { key: 'status', label: 'Status', width: 120, sortValue: (r) => r.status, render: (r) => <Chip tone={HISTORY_TONE[r.status]}>{r.status}</Chip> },
+  ];
   return (
     <Card title="Subscription history" right={<span className="text-xs text-gray-500">Who asked, who confirmed, when it takes effect</span>}>
       {rows.length ? (
-        <Table head={['Previous', 'New', 'Type', 'Requested by', 'Requested', 'Effective', ...(s.showPrices ? ['Billing impact'] : []), 'Status']}>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <Td className="text-gray-600">{r.previous}</Td>
-              <Td className="font-semibold">{r.next}</Td>
-              <Td>{r.type}</Td>
-              <Td>{r.by}</Td>
-              <Td className="whitespace-nowrap">{fmtDay(r.requested)}</Td>
-              <Td className="whitespace-nowrap">{fmtDay(r.effective)}</Td>
-              {s.showPrices ? <Td className="whitespace-nowrap text-right">{r.impactCents === null ? '\u2014' : `+${formatCents(r.impactCents)}`}</Td> : null}
-              <Td><Chip tone={HISTORY_TONE[r.status]}>{r.status}</Chip></Td>
-            </tr>
-          ))}
-        </Table>
+        <DataTable label="Subscription history" columns={cols} rows={rows} rowKey={(r) => r.id} noun={['change', 'changes']} />
       ) : (
         <p className="text-sm text-gray-600">No plan has been changed yet.</p>
       )}

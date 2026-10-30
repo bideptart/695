@@ -4,7 +4,8 @@
 import { bullets } from '@/lib/pricing-cards';
 import { inventoryByPlan, locationRows, planOf, scopeOf, scopedSeats, seatCounts } from '@/lib/licensing/scope';
 import type { TabProps } from '../tab-props';
-import { Card, Empty, Kpi, KpiRow, SubTabs, Tbl, pickSub, td, tdr, th, thr } from '../parts-b/kit';
+import { Card, Empty, Kpi, KpiRow, SubTabs, pickSub } from '../parts-b/kit';
+import { DataTable, type Column } from '../parts-b/data-table';
 
 export const subTabs = [
   { id: 'usage', label: 'Usage and limits' },
@@ -43,21 +44,14 @@ function UsageBlock({ s }: TabProps) {
 function SeatsByLocation({ s }: TabProps) {
   const rows = locationRows(s);
   const total = seatCounts(scopedSeats(s));
+  const cols: Column<(typeof rows)[number]>[] = [
+    { key: 'location', label: 'Location', minWidth: 200, sortValue: (r) => r.location.name, className: 'font-semibold', render: (r) => <>{r.location.name}{!r.location.active && <span className="ml-2 text-xs font-normal text-gray-500">Deactivated</span>}</> },
+    { key: 'assigned', label: 'People with a licence', align: 'right', width: 190, sortValue: (r) => r.counts.assigned, render: (r) => r.counts.assigned },
+    { key: 'pending', label: 'Pending invitations', align: 'right', width: 180, sortValue: (r) => r.counts.pending, render: (r) => r.counts.pending },
+  ];
   return (
     <Card title="Seats by location" right={<span className="text-xs text-gray-500">Shared pool: <b className="text-gray-900">{total.assigned + total.pending} of {total.purchased}</b> seats used</span>}>
-      <Tbl>
-        <thead><tr><th className={th}>Location</th><th className={thr}>People with a licence</th><th className={thr}>Pending invitations</th></tr></thead>
-        <tbody>
-          {rows.length === 0 && <tr><td colSpan={3}><Empty title="No locations in your view" /></td></tr>}
-          {rows.map((r) => (
-            <tr key={r.location.id}>
-              <td className={`${td} font-semibold`}>{r.location.name}{!r.location.active && <span className="ml-2 text-xs font-normal text-gray-500">Deactivated</span>}</td>
-              <td className={tdr}>{r.counts.assigned}</td>
-              <td className={tdr}>{r.counts.pending}</td>
-            </tr>
-          ))}
-        </tbody>
-      </Tbl>
+      <DataTable label="Seats by location" columns={cols} rows={rows} rowKey={(r) => r.location.id} noun={['location', 'locations']} empty={<div className="font-semibold text-gray-800">No locations in your view</div>} />
       <p className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">One shared pool for the organization: there are no seat limits per location or group, and each licensed person counts once.</p>
     </Card>
   );

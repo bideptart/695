@@ -91,25 +91,6 @@ export const PillTabs = <T extends string>({
   </div>
 );
 
-export const Table = ({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) => (
-  <div className={cn('overflow-x-auto', className)}>
-    <table className="w-full border-collapse text-sm">
-      <thead>
-        <tr className="border-b border-gray-200 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-          {head.map((h, i) => (
-            <th key={i} className="px-3 py-2 font-semibold">
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
-  </div>
-);
-
-export const Td = ({ children, className }: { children?: ReactNode; className?: string }) => <td className={cn('border-b border-gray-100 px-3 py-2.5 align-top', className)}>{children}</td>;
-
 export const Initials = ({ name }: { name: string }) => (
   <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700" aria-hidden>
     {name
