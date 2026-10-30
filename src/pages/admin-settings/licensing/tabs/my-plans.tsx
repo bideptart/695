@@ -393,7 +393,7 @@ const Status = (p: TabProps) => {
   return (
     <div className="space-y-4">
       <Card title="Subscription management" right={<Chip tone="acc">One subscription, a plan per person</Chip>}>
-        <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {[
             ['Active locations', locs],
             ['Subscription records', 1],
@@ -401,10 +401,7 @@ const Status = (p: TabProps) => {
             ['Plans in use', plansInUse(s).length],
             ...(s.showPrices ? [[`Estimated ${cycle === 'YEARLY' ? 'yearly' : 'monthly'} cost`, formatCents(bill.totalCents)]] : []),
           ].map(([k, v]) => (
-            <div key={String(k)}>
-              <div className="text-gray-500">{k}</div>
-              <b className="text-base text-gray-900">{v}</b>
-            </div>
+            <Kpi key={String(k)} label={String(k)} value={v} />
           ))}
         </div>
         <Note className="mt-4">
