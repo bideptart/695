@@ -91,7 +91,6 @@ function People({ s, api, apply, openDialog }: TabProps) {
     const isOwnerSeat = r.person?.role === 'owner';
     return (
       <>
-        <Button size="sm" variant="secondary" className={b} onClick={() => openDialog({ type: 'reassign-seat', seatId: seat.id })}>Reassign</Button>
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat || !isOwner} title={isOwnerSeat ? 'Change your own plan in My Plans.' : !isOwner ? 'Only the Account Owner changes plans.' : undefined} onClick={() => openDialog({ type: 'change-person-plan', seatId: seat.id })}>Change plan</Button>
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat} title={isOwnerSeat ? 'The Account Owner keeps their own seat.' : undefined} onClick={() => openDialog({ type: 'revoke-seat', seatId: seat.id })}>Revoke</Button>
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat || busyKey !== null} title={isOwnerSeat ? 'The Account Owner keeps their own seat.' : undefined}
