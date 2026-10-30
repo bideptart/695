@@ -1442,6 +1442,10 @@ const GetStarted = () => {
       applyIncompleteResume(incomplete);
       return;
     }
+    if (/captcha/i.test(errorText(error, ''))) {
+      setCaptchaToken('');
+      setCaptchaKey((k) => k + 1);
+    }
     handleAlert({ text: errorText(error, 'The account could not be created.'), type: 'error' });
   };
   /* The credential from "Continue with Google" rides along here as proof of
@@ -1775,8 +1779,10 @@ const GetStarted = () => {
       });
       return;
     }
+    /* The check spent on the e-mail step is gone: the payment step carries its own widget. */
+    const human = (await humanToken()) || captchaToken;
     createTrial({
-      ...signupPayload({ form, planUuid: plan.uuid, seats: 1, cycle: 'MONTHLY', isTrial: true, taxCalculationId, paymentMethodId, deviceId: getDeviceId(), websiteUuid, captchaToken }),
+      ...signupPayload({ form, planUuid: plan.uuid, seats: 1, cycle: 'MONTHLY', isTrial: true, taxCalculationId, paymentMethodId, deviceId: getDeviceId(), websiteUuid, captchaToken: human }),
       otp,
     });
   };
@@ -1852,6 +1858,7 @@ const GetStarted = () => {
       });
       return;
     }
+    const human = (await humanToken()) || captchaToken;
     createPaid({
       ...signupPayload({
         form,
@@ -1864,7 +1871,7 @@ const GetStarted = () => {
         paymentMethodId: card?.id,
         deviceId: getDeviceId(),
         websiteUuid,
-        captchaToken,
+        captchaToken: human,
       }),
       otp,
     });
@@ -2815,13 +2822,16 @@ const GetStarted = () => {
                 isSavedPaymentCard={true}
                 onSuccess3dsPayment={() => setStep('creating')}
                 onFailure3dsPayment={() => handleAlert({ text: 'The bank did not approve the card. Nothing was charged; try another card.', type: 'error' })}
-                isApiLoad={creatingTrial || quoting}
+                isApiLoad={creatingTrial || quoting || gettingHuman}
                 submitButtonText={`Start my free trial · ${money(0)} today`}
                 enableSaveCard={false}
                 showIsSaveCard={false}
               />
             </div>
             <p className="gs-fine gs-secure"><Ic n="shield" size={14} /> Card details go straight to the payment provider. We never see or store the number.</p>
+            <div className="gs-captcha">
+              <Turnstile ref={turnstileRef} key={captchaKey} action="signup" onVerify={(token) => setCaptchaToken(token)} onExpire={() => setCaptchaToken('')} />
+            </div>
           </section>
         )}
 
@@ -2851,13 +2861,16 @@ const GetStarted = () => {
                 isSavedPaymentCard={true}
                 onSuccess3dsPayment={() => setStep('creating')}
                 onFailure3dsPayment={() => handleAlert({ text: 'The bank did not approve the payment. Nothing was charged; try another card.', type: 'error' })}
-                isApiLoad={creatingPaid || quoting}
+                isApiLoad={creatingPaid || quoting || gettingHuman}
                 submitButtonText={`Place order · ${money(tax?.total_amount ?? subtotal(plan, seats, cycle))}`}
                 enableSaveCard={false}
                 showIsSaveCard={false}
               />
             </div>
             <p className="gs-fine gs-secure"><Ic n="shield" size={14} /> Card details go straight to the payment provider. We never see or store the number.</p>
+            <div className="gs-captcha">
+              <Turnstile ref={turnstileRef} key={captchaKey} action="signup" onVerify={(token) => setCaptchaToken(token)} onExpire={() => setCaptchaToken('')} />
+            </div>
           </section>
         )}
 
