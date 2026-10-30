@@ -21,7 +21,7 @@ the API serves it (GET /state?plan=X&all=1), and everything visible before (resu
 is still visible. New records added meanwhile (a tester saving during the release) are fine.
 The release check line prints counts + a digest of every stored item before and the same items now: EQUAL or DIFFERENT.
 guard (result guard): every saved result, DEV:/FIN: note and file attached to a case of the old page is still attached
-to a case of the new page (case ids are read from the page's PLAN_GROUPS). Standard library only; reads only.
+to a case of the new page (case ids are read from the page's PLAN_GROUPS, or MT_GROUPS on the batch 3 page). Standard library only; reads only.
 """
 import argparse, hashlib, json, os, re, sys, urllib.request
 
@@ -117,9 +117,9 @@ def page_cases(page):
     if not page or not os.path.exists(page):
         return None
     t = open(page, encoding='utf-8').read()
-    m = re.search(r'const PLAN_GROUPS = ', t)
+    m = re.search(r'const (?:PLAN_GROUPS|MT_GROUPS) = ', t)   # old page / batch 3 views page
     if not m:
-        sys.exit('!! %s has no PLAN_GROUPS: cannot read its cases' % page)
+        sys.exit('!! %s has no PLAN_GROUPS or MT_GROUPS: cannot read its cases' % page)
     groups, _ = json.JSONDecoder().raw_decode(t, m.end())
     return sorted(c['id'] for g in groups for c in g.get('cases', []))
 

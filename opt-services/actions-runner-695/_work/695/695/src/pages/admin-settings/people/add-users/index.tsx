@@ -302,7 +302,70 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     return true;
   };
 
-  const onSubmit = (data: any) => {
+  /* A company billed by Licensing cannot use the old add-member route (the
+     server refuses it so nobody is billed twice). Its people are invited
+     through Licensing: a free seat is used, or one is bought, and the person
+     gets an invite e-mail to set their own password. Returns false when the
+     company is not on Licensing, so the old route runs as before. */
+  const [invitingLicensed, setInvitingLicensed] = useState(false);
+  const inviteThroughLicensing = async (users: any[], siteId?: string): Promise<boolean> => {
+    let api: typeof import('@/lib/licensing/http-api').httpApi;
+    let snap: Awaited<ReturnType<typeof api.load>>;
+    try {
+      ({ httpApi: api } = await import('@/lib/licensing/http-api'));
+      snap = await api.load();
+    } catch {
+      return false;
+    }
+    if (!snap?.subscription) return false;
+    const { newKey } = await import('@/lib/licensing/view');
+    const roleOf = (label: string) => {
+      const l = String(label || '').trim().toUpperCase();
+      if (l === 'MANAGER') return 'location_admin' as const;
+      if (l === 'SUB-ADMIN') return 'group_admin' as const;
+      return 'agent' as const;
+    };
+    const mineLoc = snap.people.find((x) => x.id === snap.me.personId)?.locationId || '';
+    const locationId = siteId || mineLoc || snap.locations.find((l) => l.active)?.id || '';
+    const free = snap.seats.find((x) => x.status === 'unassigned');
+    const planUuid = free?.planUuid || snap.subscription.mainPlanUuid;
+    setInvitingLicensed(true);
+    try {
+      /* One call per role: an invitation carries a single role. */
+      const groups = new Map<string, { name: string; email: string }[]>();
+      for (const u of users) {
+        const role = roleOf(u?.role?.label);
+        groups.set(role, [...(groups.get(role) || []), { name: `${u.first_name || ''} ${u.last_name || ''}`.trim(), email: String(u.email || '').trim() }]);
+      }
+      let sent = 0;
+      for (const [role, people] of groups) {
+        const r = await api.invite({ idempotencyKey: newKey(), people, role: role as any, locationId, groupId: null, planUuid });
+        if (!r.ok) {
+          handleAlert({ text: r.message, type: 'error' });
+          if (sent) break;
+          return true;
+        }
+        sent += people.length;
+      }
+      paymentRef.current?.resetPaymentState();
+      setStatus('');
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      queryClient.invalidateQueries({ queryKey: ['pendingInvites'] });
+      queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
+      queryClient.invalidateQueries({ queryKey: ['directoryPersonStates'] });
+      invalidateGlobalUsersDirectory(queryClient);
+      setCreated(true);
+      onDirtyChange?.(false);
+      notify(`${sent} ${sent === 1 ? 'invitation' : 'invitations'} sent. They get an e-mail to set their password.`);
+      setAddedCount(sent);
+      setAddedMode('email');
+    } finally {
+      setInvitingLicensed(false);
+    }
+    return true;
+  };
+
+  const onSubmit = async (data: any) => {
     const { password_type, users, site } = data || {};
     const blocked = inviteBlockedReason(me, dataGetMyPlanDetails);
     if (blocked) {
@@ -319,6 +382,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
         setStatus('show_payment');
       } else {
         if (blockedByMissingRole(users)) return;
+        if (await inviteThroughLicensing(users, site?.value)) return;
         mutateAddMember({
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
           users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any) => ({
@@ -442,7 +506,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
             /* So the button that charges the card can name the amount. */
             totalDue: paymentCalculation?.total_amount,
             totalCurrency: dueCurrency,
-            isApiLoad: isPendingAddMember,
+            isApiLoad: isPendingAddMember || invitingLicensed,
             handle3DSSuccess,
             handle3DSFailure,
           },
@@ -606,7 +670,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                         {step.title}
                       </span>
                     ) : step.number === shownStep + 1 &&
-                      !isPendingAddMember &&
+                      !isPendingAddMember && !invitingLicensed &&
                       step.number !== assignStepNumber ? (
                       <button type="submit" form="mcm-invite-form" className="pad-step is-next">
                         {num}
@@ -700,10 +764,10 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                   ) : (
                     <button
                       type="submit"
-                      disabled={isPendingAddMember || isUserValidatorError}
+                      disabled={isPendingAddMember || invitingLicensed || isUserValidatorError}
                       className="pk-btn primary"
                     >
-                      {isPendingAddMember ? (
+                      {isPendingAddMember || invitingLicensed ? (
                         /* white: this button is filled with the accent, and a
                            brand-coloured spinner can vanish into it. */
                         <Loader variant="white" />

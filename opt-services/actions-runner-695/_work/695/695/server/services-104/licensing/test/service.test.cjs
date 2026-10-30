@@ -388,3 +388,14 @@ test("buyAddon qty is the NEW TOTAL: only the delta is charged (setup fee per ad
   const run = await w.svc.runRenewals(RENEWAL);
   assert.equal(run[0].bill.totalCents, 4 * 2000 + 2 * 1500, "the renewal bills the lower total");
 });
+
+test("invite: a free seat on a plan with no price on a screen can be given to a person; buying one still cannot", async () => {
+  const w = makeWorld();
+  const base = w.org().seats.find((x) => x.status === "unassigned") || w.org().seats[0];
+  w.org().seats.push({ ...base, id: "s-free-ent", planUuid: "bp-ent", status: "unassigned", personId: null, invitedEmail: null, scheduled: null });
+  const ok = await w.svc.invite(w.owner, { people: [{ name: "Ann", email: "ann.ent@acme.test" }], role: "agent", locationId: "ny", groupId: null, planUuid: "bp-ent", idempotencyKey: key() });
+  assert.equal(ok.ok, true, ok.message);
+  assert.equal(seat(w, "s-free-ent").status, "invited");
+  const buy = await w.svc.invite(w.owner, { people: [{ name: "Bo", email: "bo.ent@acme.test" }], role: "agent", locationId: "ny", groupId: null, planUuid: "bp-ent", idempotencyKey: key() });
+  assert.equal(buy.ok, false);
+});

@@ -10,7 +10,8 @@
  * Served behind nginx at https://695.mycountrymobile.com/test-plans-api/ (prefix stripped).
  *
  *   GET  /health
- *   GET  /state?plan=X&rev=N            204 when rev is unchanged, else the full state
+ *   GET  /state?plan=X&rev=N            204 when rev is unchanged, else the state testers see
+ *   GET  /state?plan=X&all=1            the whole stored state: every result version (history) and removal mark
  *   POST /result       {plan,id,status?,note?,by}         status: new|pass|fail|block
  *   POST /file?plan&caseId&name&by      raw body, Content-Type = the file's type, <= 150 MB
  *   GET  /file/<id>.<ext>[?dl=1]        Range supported; only image/video/audio/pdf/text inline
@@ -20,6 +21,17 @@
  *   POST /custom-delete {plan,id}
  *   POST /plan         {plan,section,title,note,url?|fileId?,by}   (alias /plan-upload)
  *   POST /plan-delete  {plan,id}
+ *
+ * MCM_TEST_PLANS_GUARDS_V1 (batch 2, 29 Oct 2026; owner: testers' data is never changed, lost or hidden):
+ *   - Result history: a re-save never overwrites. results[id] is the latest (what the page shows); history[id] keeps
+ *     every version ever saved, oldest first, the latest included. Results saved before this version are moved into
+ *     history the first time they are re-saved, byte-for-byte as they were. Covers every record kind the page writes:
+ *     case results, DEV: developer notes, FIN: final checks, DONE: ticks, NOTE- free notes.
+ *   - No hard deletes: /file-delete, /custom-delete and /plan-delete only add a mark in removed.{files,custom,plans}.
+ *     The record and the file bytes stay; the page no longer lists a marked item (GET /state leaves it out) and
+ *     /file/<id> answers 404 for it unless ?removed=1. Nothing in this file ever deletes a stored file.
+ *   - GET /health names the build (build.json next to this file, written by deploy.sh), so a release can prove the
+ *     running process is the new code.
  *
  * Settings (env): TP_HOST 127.0.0.1, TP_PORT 4791, TP_DATA /var/lib/695-test-plans,
  * TP_LOGS /var/log/695-test-plans, TP_MAX_FILE 157286400, TP_MAX_TOTAL 5368709120,
@@ -32,6 +44,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MARK = 'MCM_TEST_PLANS_V1';
+const GUARDS = 'MCM_TEST_PLANS_GUARDS_V1';
+let BUILD = '';
+try { BUILD = String(JSON.parse(fs.readFileSync(path.join(__dirname, 'build.json'), 'utf8')).build || ''); } catch (e) {}
 const MB = 1024 * 1024;
 const CFG = {
   host: process.env.TP_HOST || '127.0.0.1',
@@ -180,7 +195,8 @@ function rescan() {
     const d = filesDir(p);
     try { for (const f of fs.readdirSync(d)) {
       const fp = path.join(d, f);
-      if (/\.(part)$/.test(f)) { fs.rmSync(fp, { force: true }); continue; }
+      // an unfinished upload: removed only when stale (6 h), never one still being written (the scan runs every 10 min)
+      if (/\.(part)$/.test(f)) { try { if (Date.now() - fs.statSync(fp).mtimeMs > 6 * 3600e3) fs.rmSync(fp, { force: true }); } catch (e) {} continue; }
       try { total += fs.statSync(fp).size; } catch (e) {}
     } } catch (e) {}
     try { const s = load(p); for (const id of Object.keys(s.files || {})) index.set(id, p); } catch (e) {}
@@ -198,11 +214,27 @@ function rescanIndexOnly() {
   let plans = []; try { plans = fs.readdirSync(CFG.data).filter(n => PLAN_RE.test(n)); } catch (e) {}
   for (const p of plans) { try { for (const id of Object.keys(load(p).files || {})) index.set(id, p); } catch (e) {} }
 }
-function rmStored(plan, id, f) {
-  if (!f || f.kind !== 'file') return;
-  const fp = path.join(filesDir(plan), id + '.' + f.ext);
-  try { const sz = fs.statSync(fp).size; fs.rmSync(fp, { force: true }); used = Math.max(0, used - sz); } catch (e) {}
+/* No stored file is ever deleted (batch 2): a removal is a mark, see markRemoved. */
+function marks(s) {
+  if (!s.removed || typeof s.removed !== 'object') s.removed = {};
+  for (const k of ['files', 'custom', 'plans']) if (!s.removed[k] || typeof s.removed[k] !== 'object') s.removed[k] = {};
+  return s.removed;
 }
+const isRemoved = (s, kind, id) => !!(s.removed && s.removed[kind] && s.removed[kind][id]);
+function markRemoved(s, kind, id, who) {
+  const m = marks(s);
+  if (m[kind][id]) return false;
+  m[kind][id] = { by: who, at: now() };
+  return true;
+}
+/* What testers see: the stored state without marked items, history or marks. ?all=1 gives everything stored. */
+function view(s) {
+  const out = { rev: s.rev, results: s.results, files: {}, custom: {}, plans: {} };
+  for (const k of ['files', 'custom', 'plans']) for (const [id, v] of Object.entries(s[k] || {})) if (!isRemoved(s, k, id)) out[k][id] = v;
+  for (const [k, v] of Object.entries(s)) if (!(k in out) && k !== 'history' && k !== 'removed') out[k] = v;
+  return out;
+}
+const sameVersion = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------- rate limit on writes, per client address ---------- */
 const hits = new Map();
@@ -258,7 +290,13 @@ async function postResult(b) {
   const who = by(b.by);
   const { s } = mutate(plan, s => {
     const cur = s.results[id] || {};
-    s.results[id] = { status: hasStatus ? b.status : (cur.status || 'new'), note: hasNote ? note : (cur.note || ''), by: who, at: now() };
+    const next = { status: hasStatus ? b.status : (cur.status || 'new'), note: hasNote ? note : (cur.note || ''), by: who, at: now() };
+    if (!s.history || typeof s.history !== 'object') s.history = {};
+    const h = Array.isArray(s.history[id]) ? s.history[id] : (s.history[id] = []);
+    // the version on file now goes into history first (exact object, untouched), unless it is already the last one there
+    if (s.results[id] && !(h.length && sameVersion(h[h.length - 1], s.results[id]))) h.push(s.results[id]);
+    h.push(next);
+    s.results[id] = next;
   });
   return { ok: true, rev: s.rev, result: s.results[id] };
 }
@@ -274,15 +312,13 @@ async function postLink(b) {
   return { ok: true, rev: s.rev, id, file: s.files[id] };
 }
 async function postFileDelete(b) {
-  const plan = needPlan(b.plan), id = needFid(b.id);
-  let gone = null;
+  const plan = needPlan(b.plan), id = needFid(b.id), who = by(b.by);
   const r = mutate(plan, s => {
-    const f = s.files[id]; if (!f) return false;
-    gone = f; delete s.files[id];
-    for (const [pid, p] of Object.entries(s.plans)) if (p.fileId === id) delete s.plans[pid];
+    if (!s.files[id] || isRemoved(s, 'files', id)) return false;
+    markRemoved(s, 'files', id, who);
+    for (const [pid, p] of Object.entries(s.plans)) if (p.fileId === id) markRemoved(s, 'plans', pid, who);
   });
-  if (gone) { rmStored(plan, id, gone); index.delete(id); }
-  return { ok: true, rev: r.s.rev, removed: !!gone };
+  return { ok: true, rev: r.s.rev, removed: r.changed };
 }
 async function postCustom(b) {
   const plan = needPlan(b.plan);
@@ -304,7 +340,8 @@ async function postCustom(b) {
 async function postCustomDelete(b) {
   const plan = needPlan(b.plan);
   if (typeof b.id !== 'string' || !CUSTOM_RE.test(b.id)) throw new Bad(400, 'id is not valid');
-  const r = mutate(plan, s => { if (!s.custom[b.id]) return false; delete s.custom[b.id]; });
+  const who = by(b.by);
+  const r = mutate(plan, s => { if (!s.custom[b.id] || isRemoved(s, 'custom', b.id)) return false; markRemoved(s, 'custom', b.id, who); });
   return { ok: true, rev: r.s.rev, removed: r.changed };
 }
 async function postPlan(b) {
@@ -323,7 +360,7 @@ async function postPlan(b) {
     if (url) doc.url = url;
     if (fileId) {
       const f = s.files[fileId];
-      if (!f || f.kind !== 'file') throw new Bad(400, 'fileId is not an uploaded file of this plan');
+      if (!f || f.kind !== 'file' || isRemoved(s, 'files', fileId)) throw new Bad(400, 'fileId is not an uploaded file of this plan');
       Object.assign(doc, { fileId, name: f.name, type: f.type, size: f.size, ext: f.ext });
     }
     s.plans[id] = doc;
@@ -331,14 +368,12 @@ async function postPlan(b) {
   return { ok: true, rev: s.rev, id, plan: s.plans[id] };
 }
 async function postPlanDelete(b) {
-  const plan = needPlan(b.plan), id = needFid(b.id);
-  let gone = null;
+  const plan = needPlan(b.plan), id = needFid(b.id), who = by(b.by);
   const r = mutate(plan, s => {
-    const p = s.plans[id]; if (!p) return false;
-    delete s.plans[id];
-    if (p.fileId && s.files[p.fileId]) { gone = { id: p.fileId, f: s.files[p.fileId] }; delete s.files[p.fileId]; }
+    const p = s.plans[id]; if (!p || isRemoved(s, 'plans', id)) return false;
+    markRemoved(s, 'plans', id, who);
+    if (p.fileId && s.files[p.fileId]) markRemoved(s, 'files', p.fileId, who);
   });
-  if (gone) { rmStored(plan, gone.id, gone.f); index.delete(gone.id); }
   return { ok: true, rev: r.s.rev, removed: r.changed };
 }
 
@@ -400,8 +435,9 @@ function getFile(req, res, name, q) {
   const qp = q.get('plan');
   const plan = qp && PLAN_RE.test(qp) ? qp : planOfFile(id);
   if (!plan) return send(res, 404, { error: 'not found' });
-  const f = load(plan).files[id];
+  const st0 = load(plan), f = st0.files[id];
   if (!f || f.kind !== 'file' || f.ext !== ext) return send(res, 404, { error: 'not found' });
+  if (isRemoved(st0, 'files', id) && q.get('removed') !== '1') return send(res, 404, { error: 'not found' });
   const fp = path.join(filesDir(plan), id + '.' + ext);
   let st; try { st = fs.statSync(fp); } catch (e) { return send(res, 404, { error: 'not found' }); }
   const as = serveAs(f.type || '');
@@ -451,13 +487,13 @@ async function handle(req, res) {
   const u = new URL(req.url, 'http://x');
   const p = u.pathname.replace(/\/{2,}/g, '/');
   if (req.method === 'GET' || req.method === 'HEAD') {
-    if (p === '/health' || p === '/') return send(res, 200, { ok: true, service: 'test-plans-api', version: MARK });
+    if (p === '/health' || p === '/') return send(res, 200, { ok: true, service: 'test-plans-api', version: MARK, guards: GUARDS, build: BUILD });
     if (p === '/state') {
       const plan = needPlan(u.searchParams.get('plan'));
       const s = load(plan);
       const rev = u.searchParams.get('rev');
       if (rev != null && rev !== '' && Number(rev) === s.rev) return send(res, 204, null);
-      return send(res, 200, s);
+      return send(res, 200, u.searchParams.get('all') === '1' ? s : view(s));
     }
     if (p.startsWith('/file/')) return getFile(req, res, p.slice(6), u.searchParams);
     return send(res, 404, { error: 'not found' });
@@ -500,4 +536,4 @@ if (require.main === module) {
   const bye = () => server.close(() => process.exit(0));
   process.on('SIGTERM', bye); process.on('SIGINT', bye);
 }
-module.exports = { server, CFG, serveAs };
+module.exports = { server, CFG, serveAs, view };
