@@ -1,1 +1,0 @@
-import{b as s,fY as n,j as t,sh as u,nN as i}from"./index-DF-Q0I-2.js";function f({children:a}){const{user:e,loader:r}=s(),o=typeof window<"u"?localStorage.getItem(n)==="true":!1;return r?t.jsx(u,{}):!(e!=null&&e.token)||o?a:t.jsx(i,{to:"/dashboard",replace:!0})}export{f as default};

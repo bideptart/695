@@ -1,1 +1,0 @@
-const r=["allNumbersList","usedNumbersList","inventoryNumbersList","allNumbersListInInventory","numbersByLine","releasedNumbersList","flowBuilderNumbers"],a=["getUsersDetails"],t=(s,{includeRelated:i=!0}={})=>{s!=null&&s.invalidateQueries&&(r.forEach(e=>{s.invalidateQueries({queryKey:[e]})}),i&&a.forEach(e=>{s.invalidateQueries({queryKey:[e]})}))};export{t as i};

@@ -104,6 +104,7 @@ export function SubTabs({ tabs, value, onChange }: { tabs: { id: string; label: 
 /* The open sub-tab: the one in the address when it is valid, else the first. */
 export const pickSub = (sub: string | null, tabs: { id: string }[]): string => (sub && tabs.some((t) => t.id === sub) ? sub : tabs[0].id);
 
+/* Kept for the Super Admin pages only. Billing tables use DataTable (data-table.tsx). */
 export function Tbl({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className="overflow-x-auto">

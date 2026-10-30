@@ -7,7 +7,8 @@ import { Ban } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { addonRows, planName, scopeOf, whoUsesAddons, type AddonRow } from '@/lib/licensing/scope';
 import type { TabProps } from '../tab-props';
-import { Card, Chip, Empty, Tbl, Avatar, money, td, tdr, th, thr } from '../parts-b/kit';
+import { Card, Chip, Avatar, money } from '../parts-b/kit';
+import { DataTable, type Column } from '../parts-b/data-table';
 
 export const subTabs: { id: string; label: string }[] = [];
 
@@ -28,73 +29,59 @@ export default function AddOnsTab({ s, openDialog }: TabProps) {
     return r.held ? <Chip tone="good">Active</Chip> : <Chip>Not bought</Chip>;
   };
 
+  const locName = (id: string | null | undefined) => s.locations.find((l) => l.id === id)?.name ?? '';
+  const addonCols: Column<AddonRow>[] = [
+    { key: 'name', label: 'Add-on', minWidth: 220, sortValue: (r) => r.item.name, render: ({ item }) => <><div className="font-semibold">{item.name}</div><div className="max-w-[260px] text-xs text-gray-500">{item.description}</div></> },
+    ...(s.showPrices
+      ? [{
+          key: 'price', label: 'Price', align: 'right', width: 150,
+          sortValue: (r) => (r.availability === 'included' ? 0 : r.unitCents),
+          render: (r) => (r.unitCents === null ? <span className="text-gray-600">Contact Sales</span> : r.availability === 'included' ? 'Included' : <><b>{money(r.unitCents)}</b> <div className="text-xs text-gray-500">{PER[r.item.per]}</div></>),
+        } satisfies Column<AddonRow>]
+      : []),
+    { key: 'billing', label: 'Billing', width: 170, sortValue: (r) => PER[r.item.per], render: (r) => `Monthly, ${PER[r.item.per]}` },
+    { key: 'purchased', label: 'Purchased', align: 'right', width: 110, sortValue: (r) => r.held?.qty ?? 0, render: (r) => r.held?.qty ?? 0 },
+    {
+      key: 'assigned', label: 'Assigned', align: 'right', width: 110, sortValue: (r) => r.assigned,
+      render: (r) => <>{r.assigned}{r.assigned > 0 && <div><Button variant="link" size="sm" className="h-auto min-h-0 p-0" onClick={() => openDialog({ type: 'see-people', addonId: r.item.id })}>See people</Button></div>}</>,
+    },
+    { key: 'status', label: 'Status', width: 130, sortValue: (r) => (r.availability === 'contact_sales' ? 'Contact Sales' : r.availability === 'included' ? 'Included' : r.held ? 'Active' : 'Not bought'), render: status },
+    {
+      key: 'actions', label: '', title: 'Actions', align: 'right', minWidth: 230,
+      render: (r) => {
+        const { item, held } = r;
+        const buyable = r.availability === 'ok' && owner;
+        return (
+          <div className="flex justify-end gap-1.5">
+            {owner && (
+              <Button size="sm" variant="primary" disabled={!buyable} title={r.availability === 'contact_sales' ? 'Sold by Sales. Contact Sales to add it.' : r.availability === 'included' ? 'Already included in your plan.' : undefined} onClick={() => openDialog({ type: 'buy-addon', addonId: item.id })}>
+                {held ? 'Change quantity' : 'Buy'}
+              </Button>
+            )}
+            {sc.role !== 'agent' && item.per === 'user' && (
+              <Button size="sm" variant="secondary" disabled={!held} title={held ? undefined : 'Buy it first.'} onClick={() => openDialog({ type: 'assign-addon', addonId: item.id })}>Assign people</Button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+  type User = (typeof users)[number];
+  const userCols: Column<User>[] = [
+    { key: 'person', label: 'Person', minWidth: 220, sortValue: (u) => u.person.name, render: (u) => <div className="flex items-center gap-3"><Avatar name={u.person.name} /><div><div className="font-semibold">{u.person.name}</div><div className="text-xs text-gray-500">{u.person.email}</div></div></div> },
+    { key: 'where', label: 'Where', minWidth: 150, sortValue: (u) => locName(u.person.locationId) || null, render: (u) => <>{locName(u.person.locationId) || '—'}<div className="text-xs text-gray-500">{s.groups.find((g) => g.id === u.person.groupId)?.name}</div></> },
+    { key: 'plan', label: 'Plan', minWidth: 140, sortValue: (u) => (u.seat ? planName(s, u.seat.planUuid) : null), render: (u) => (u.seat ? planName(s, u.seat.planUuid) : '—') },
+    { key: 'addons', label: 'Add-ons', minWidth: 200, sortValue: (u) => u.addonIds.length, render: (u) => <div className="flex flex-wrap gap-1">{u.addonIds.map((id) => <Chip key={id} tone="info">{name(id)}</Chip>)}</div> },
+  ];
+
   return (
     <div className="grid gap-4">
       <Card title={`Add-ons available with ${mainName}`}>
-        <Tbl>
-          <thead>
-            <tr>
-              <th className={th}>Add-on</th>
-              {s.showPrices && <th className={th}>Price</th>}
-              <th className={th}>Billing</th>
-              <th className={thr}>Purchased</th>
-              <th className={thr}>Assigned</th>
-              <th className={th}>Status</th>
-              <th className={th} />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && <tr><td colSpan={7}><Empty title="No add-ons to show" /></td></tr>}
-            {rows.map((r) => {
-              const { item, held } = r;
-              const buyable = r.availability === 'ok' && owner;
-              return (
-                <tr key={item.id}>
-                  <td className={td}><div className="font-semibold">{item.name}</div><div className="max-w-[260px] text-xs text-gray-500">{item.description}</div></td>
-                  {s.showPrices && <td className={td}>{r.unitCents === null ? <span className="text-gray-600">Contact Sales</span> : r.availability === 'included' ? 'Included' : <><b>{money(r.unitCents)}</b> <span className="text-xs text-gray-500">{PER[item.per]}</span></>}</td>}
-                  <td className={td}>Monthly, {PER[item.per].replace('per ', 'per ')}</td>
-                  <td className={tdr}>{held?.qty ?? 0}</td>
-                  <td className={tdr}>
-                    {r.assigned}
-                    {r.assigned > 0 && (
-                      <div><Button variant="link" size="sm" className="h-auto min-h-0 p-0" onClick={() => openDialog({ type: 'see-people', addonId: item.id })}>See people</Button></div>
-                    )}
-                  </td>
-                  <td className={td}>{status(r)}</td>
-                  <td className={td}>
-                    <div className="flex justify-end gap-1.5">
-                      {owner && (
-                        <Button size="sm" variant="primary" disabled={!buyable} title={r.availability === 'contact_sales' ? 'Sold by Sales. Contact Sales to add it.' : r.availability === 'included' ? 'Already included in your plan.' : undefined} onClick={() => openDialog({ type: 'buy-addon', addonId: item.id })}>
-                          {held ? 'Change quantity' : 'Buy'}
-                        </Button>
-                      )}
-                      {sc.role !== 'agent' && item.per === 'user' && (
-                        <Button size="sm" variant="secondary" disabled={!held} title={held ? undefined : 'Buy it first.'} onClick={() => openDialog({ type: 'assign-addon', addonId: item.id })}>Assign people</Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Tbl>
+        <DataTable label="Add-ons available" columns={addonCols} rows={rows} rowKey={(r) => r.item.id} noun={['add-on', 'add-ons']} empty={<div className="font-semibold text-gray-800">No add-ons to show</div>} />
       </Card>
 
       <Card title="Who uses which add-on" right={<span className="text-xs text-gray-500">{users.length} {users.length === 1 ? 'person' : 'people'}</span>}>
-        <Tbl>
-          <thead><tr><th className={th}>Person</th><th className={th}>Where</th><th className={th}>Plan</th><th className={th}>Add-ons</th></tr></thead>
-          <tbody>
-            {users.length === 0 && <tr><td colSpan={4}><Empty title="No one has an add-on yet" /></td></tr>}
-            {users.map((u) => (
-              <tr key={u.person.id}>
-                <td className={td}><div className="flex items-center gap-3"><Avatar name={u.person.name} /><div><div className="font-semibold">{u.person.name}</div><div className="text-xs text-gray-500">{u.person.email}</div></div></div></td>
-                <td className={td}>{s.locations.find((l) => l.id === u.person.locationId)?.name ?? '—'}<div className="text-xs text-gray-500">{s.groups.find((g) => g.id === u.person.groupId)?.name}</div></td>
-                <td className={td}>{u.seat ? planName(s, u.seat.planUuid) : '—'}</td>
-                <td className={td}><div className="flex flex-wrap gap-1">{u.addonIds.map((id) => <Chip key={id} tone="info">{name(id)}</Chip>)}</div></td>
-              </tr>
-            ))}
-          </tbody>
-        </Tbl>
+        <DataTable label="Who uses which add-on" columns={userCols} rows={users} rowKey={(u) => u.person.id} noun={['person', 'people']} search={{ placeholder: 'Search people or add-ons', text: (u) => `${u.person.name} ${u.person.email} ${locName(u.person.locationId)} ${u.addonIds.map(name).join(' ')}` }} empty={<div className="font-semibold text-gray-800">No one has an add-on yet</div>} />
       </Card>
 
       {closed.length > 0 && (

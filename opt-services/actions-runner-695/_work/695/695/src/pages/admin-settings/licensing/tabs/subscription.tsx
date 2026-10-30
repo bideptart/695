@@ -27,7 +27,8 @@ import {
 import { Button } from '@/components/ui/button';
 
 import type { TabProps } from '../tab-props';
-import { Card, Chip, Initials, Kpi, Note, SectionLabel, Table, Td } from '../parts/ui';
+import { Card, Chip, Initials, Kpi, Note, SectionLabel } from '../parts/ui';
+import { DataTable, type Column } from '../parts-b/data-table';
 
 export const subTabs = [
   { id: 'overview', label: 'Overview' },
@@ -117,6 +118,31 @@ const Overview = (p: TabProps) => {
   const trial = trialLine(s);
   const mainPrice = main ? seatPrice(main, cycle) : null;
 
+  type Use = (typeof use)[number];
+  const per1 = cycle === 'YEARLY' ? 'yr' : 'mo';
+  const tierCols: Column<Use>[] = [
+    {
+      key: 'tier', label: 'Tier', minWidth: 180, sortValue: (u) => u.plan.plan_name,
+      render: (u) => <><span className={`mr-2 inline-block size-2.5 rounded-sm ${swatch(use.indexOf(u))}`} /><b>{u.plan.plan_name}</b>{u.plan.uuid === main?.uuid ? <span className="text-xs text-gray-500"> (your plan)</span> : null}</>,
+    },
+    { key: 'licensed', label: 'Licensed users', align: 'right', width: 140, sortValue: (u) => u.assigned + u.invited, render: (u) => <>{u.assigned + u.invited}{u.invited ? <span className="text-xs text-gray-500"> ({u.invited} invited)</span> : null}</> },
+    { key: 'free', label: 'Unassigned seats', align: 'right', width: 150, sortValue: (u) => u.free, render: (u) => u.free },
+    { key: 'seats', label: 'Seats', align: 'right', width: 90, sortValue: (u) => u.seats.length, render: (u) => u.seats.length },
+    ...(money
+      ? ([
+          { key: 'price', label: 'Price', align: 'right', width: 140, className: 'whitespace-nowrap', sortValue: (u) => seatPrice(u.plan, cycle)?.periodCents ?? null, render: (u) => { const pr = seatPrice(u.plan, cycle); return pr ? `${formatCents(pr.periodCents)}/user/${per1}` : 'Quote'; } },
+          { key: 'cost', label: `${cycle === 'YEARLY' ? 'Yearly' : 'Monthly'} cost`, align: 'right', width: 140, className: 'whitespace-nowrap', sortValue: (u) => { const pr = seatPrice(u.plan, cycle); return pr ? pr.periodCents * u.seats.length : null; }, render: (u) => { const pr = seatPrice(u.plan, cycle); return pr ? formatCents(pr.periodCents * u.seats.length) : '—'; } },
+        ] satisfies Column<Use>[])
+      : []),
+  ];
+  const tierTotals = {
+    tier: 'Total',
+    licensed: sm.used,
+    free: sm.available,
+    seats: sm.total,
+    ...(money ? { cost: formatCents(bill.lines.filter((l) => l.kind === 'plan').reduce((n, l) => n + l.amountCents, 0)) } : {}),
+  };
+
   return (
     <Card title="Current subscription" right={status(p)}>
       {trial ? <Note className="mb-4">{trial}</Note> : null}
@@ -148,36 +174,7 @@ const Overview = (p: TabProps) => {
 
       <div className="mt-5">
         <SectionLabel>Licences by tier</SectionLabel>
-        <Table head={['Tier', 'Licensed users', 'Unassigned seats', 'Seats', ...(money ? ['Price', `${cycle === 'YEARLY' ? 'Yearly' : 'Monthly'} cost`] : [])]}>
-          {use.map((u, i) => {
-            const price = seatPrice(u.plan, cycle);
-            return (
-              <tr key={u.plan.uuid}>
-                <Td>
-                  <span className={`mr-2 inline-block size-2.5 rounded-sm ${swatch(i)}`} />
-                  <b>{u.plan.plan_name}</b>
-                  {u.plan.uuid === main?.uuid ? <span className="text-xs text-gray-500"> (your plan)</span> : null}
-                </Td>
-                <Td>
-                  {u.assigned + u.invited}
-                  {u.invited ? <span className="text-xs text-gray-500"> ({u.invited} invited)</span> : null}
-                </Td>
-                <Td>{u.free}</Td>
-                <Td>{u.seats.length}</Td>
-                {money ? <Td>{price ? `${formatCents(price.periodCents)}/user/${cycle === 'YEARLY' ? 'yr' : 'mo'}` : 'Quote'}</Td> : null}
-                {money ? <Td>{price ? formatCents(price.periodCents * u.seats.length) : '—'}</Td> : null}
-              </tr>
-            );
-          })}
-          <tr className="font-bold">
-            <Td>Total</Td>
-            <Td>{sm.used}</Td>
-            <Td>{sm.available}</Td>
-            <Td>{sm.total}</Td>
-            {money ? <Td /> : null}
-            {money ? <Td>{formatCents(bill.lines.filter((l) => l.kind === 'plan').reduce((n, l) => n + l.amountCents, 0))}</Td> : null}
-          </tr>
-        </Table>
+        <DataTable label="Licences by tier" columns={tierCols} rows={use} rowKey={(u) => u.plan.uuid} noun={['tier', 'tiers']} totals={tierTotals} />
         {money ? <p className="mt-2 text-xs text-gray-500">Seats per plan × price = the {per(cycle)}ly figure and add-ons. Unassigned seats are billed too. Every location shares this one billing account; moving a person between locations never adds a charge.</p> : null}
       </div>
 
@@ -341,6 +338,68 @@ const People = (p: TabProps) => {
     .filter((x) => !filter || x.planUuid === filter);
   const nPeople = rows.filter((x) => x.status === 'assigned' || x.status === 'suspended').length;
   const nPending = rows.filter((x) => x.status === 'invited').length;
+  type Row = (typeof rows)[number];
+  const locOf = (x: Row) => s.locations.find((l) => l.id === personOf(s, x.personId)?.locationId)?.name ?? '';
+  const grpOf = (x: Row) => s.groups.find((g) => g.id === personOf(s, x.personId)?.groupId)?.name ?? '';
+  const nameOf = (x: Row) => personOf(s, x.personId)?.name ?? x.invitedEmail ?? 'Invited';
+  const statusOf = (x: Row) => (x.status === 'invited' ? 'Invited' : x.status === 'suspended' ? 'Suspended' : 'Active');
+  const cols: Column<Row>[] = [
+    {
+      key: 'person', label: 'Person', minWidth: 170, sortValue: nameOf,
+      render: (x) => {
+        const person = personOf(s, x.personId);
+        return (
+          <div className="flex items-center gap-2.5">
+            <Initials name={nameOf(x)} />
+            <div className="min-w-0">
+              <b className="block truncate text-gray-900">{nameOf(x)}</b>
+              <span className="block max-w-[140px] truncate text-xs text-gray-500">{person?.email ?? x.invitedEmail}</span>
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'plan', label: 'Plan', minWidth: 140, sortValue: (x) => planName(s, x.planUuid),
+      render: (x) => (
+        <>
+          <b>{planName(s, x.planUuid)}</b>
+          {x.planUuid !== main?.uuid ? <div className="mt-1"><Chip tone="acc">Additional</Chip></div> : null}
+          {x.scheduled ? <div className="mt-1"><Chip tone="warn">Moves to {planName(s, x.scheduled.toPlanUuid)} on {fmtDayShort(x.scheduled.effective)}</Chip></div> : null}
+        </>
+      ),
+    },
+    { key: 'role', label: 'Role', width: 130, sortValue: (x) => { const pr = personOf(s, x.personId); return pr ? ROLE_LABEL[pr.role] : 'Invited'; }, render: (x) => { const pr = personOf(s, x.personId); return pr ? <Chip>{ROLE_LABEL[pr.role]}</Chip> : <Chip>Invited</Chip>; } },
+    { key: 'where', label: 'Where', minWidth: 130, className: 'text-xs text-gray-600', sortValue: (x) => locOf(x) || null, render: (x) => [locOf(x), grpOf(x)].filter(Boolean).join(' · ') || '—' },
+    {
+      key: 'status', label: 'Status', width: 120, sortValue: statusOf,
+      render: (x) => (
+        <div className="flex flex-col items-start gap-1">
+          {x.status === 'invited' ? (
+            <>
+              <Chip tone="warn">Invited</Chip>
+              <Chip tone="warn">Pending</Chip>
+            </>
+          ) : x.status === 'suspended' ? (
+            <Chip tone="bad">Suspended</Chip>
+          ) : (
+            <>
+              <Chip tone="ok">Seat in use</Chip>
+              <Chip tone="ok">Active</Chip>
+            </>
+          )}
+        </div>
+      ),
+    },
+    { key: 'since', label: 'Since', width: 120, className: 'whitespace-nowrap text-gray-600', sortValue: (x) => x.assignedAt ?? x.boughtAt, render: (x) => fmtDay((x.assignedAt ?? x.boughtAt).slice(0, 10)) },
+    { key: 'addons', label: 'Add-ons', minWidth: 120, className: 'text-xs text-gray-600', sortValue: (x) => x.addonIds.length, render: (x) => { const a = x.addonIds.map((id) => s.addonCatalogue.find((c) => c.id === id)?.name ?? id); return a.length ? a.join(', ') : 'None'; } },
+    {
+      key: 'actions', label: '', title: 'Actions', align: 'right', width: 130,
+      render: (x) => (may && personOf(s, x.personId)?.id !== s.org.ownerPersonId ? (
+        <Button type="button" size="sm" variant="outline" className="whitespace-nowrap" onClick={() => p.openDialog({ type: 'change-person-plan', seatId: x.id })}>Change plan</Button>
+      ) : null),
+    },
+  ];
 
   return (
     <Card
@@ -361,73 +420,7 @@ const People = (p: TabProps) => {
         </>
       }
     >
-      <Table head={['Person', 'Plan', 'Role', 'Where', 'Status', 'Since', 'Add-ons', '']}>
-        {rows.map((x) => {
-          const person = personOf(s, x.personId);
-          const name = person?.name ?? x.invitedEmail ?? 'Invited';
-          const loc = s.locations.find((l) => l.id === person?.locationId)?.name;
-          const grp = s.groups.find((g) => g.id === person?.groupId)?.name;
-          const isOwner = person?.id === s.org.ownerPersonId;
-          const addons = x.addonIds.map((id) => s.addonCatalogue.find((a) => a.id === id)?.name ?? id);
-          return (
-            <tr key={x.id}>
-              <Td className="min-w-[120px]">
-                <div className="flex items-center gap-2.5">
-                  <Initials name={name} />
-                  <div className="min-w-0">
-                    <b className="block truncate text-gray-900">{name}</b>
-                    <span className="block max-w-[100px] truncate text-xs text-gray-500">{person?.email ?? x.invitedEmail}</span>
-                  </div>
-                </div>
-              </Td>
-              <Td>
-                <b>{planName(s, x.planUuid)}</b>
-                {x.planUuid !== main?.uuid ? (
-                  <div className="mt-1">
-                    <Chip tone="acc">Additional</Chip>
-                  </div>
-                ) : null}
-                {x.scheduled ? (
-                  <div className="mt-1">
-                    <Chip tone="warn">
-                      Moves to {planName(s, x.scheduled.toPlanUuid)} on {fmtDayShort(x.scheduled.effective)}
-                    </Chip>
-                  </div>
-                ) : null}
-              </Td>
-              <Td>{person ? <Chip>{ROLE_LABEL[person.role]}</Chip> : <Chip>Invited</Chip>}</Td>
-              <Td className="text-xs text-gray-600">{[loc, grp].filter(Boolean).join(' · ') || '—'}</Td>
-              <Td>
-                <div className="flex flex-col items-start gap-1">
-                  {x.status === 'invited' ? (
-                    <>
-                      <Chip tone="warn">Invited</Chip>
-                      <Chip tone="warn">Pending</Chip>
-                    </>
-                  ) : x.status === 'suspended' ? (
-                    <Chip tone="bad">Suspended</Chip>
-                  ) : (
-                    <>
-                      <Chip tone="ok">Seat in use</Chip>
-                      <Chip tone="ok">Active</Chip>
-                    </>
-                  )}
-                </div>
-              </Td>
-              <Td className="whitespace-nowrap text-gray-600">{fmtDay((x.assignedAt ?? x.boughtAt).slice(0, 10))}</Td>
-              <Td className="text-xs text-gray-600">{addons.length ? addons.join(', ') : 'None'}</Td>
-              <Td className="text-right">
-                {may && !isOwner ? (
-                  <Button type="button" size="sm" variant="outline" className="whitespace-nowrap" onClick={() => p.openDialog({ type: 'change-person-plan', seatId: x.id })}>
-                    Change plan
-                  </Button>
-                ) : null}
-              </Td>
-            </tr>
-          );
-        })}
-      </Table>
-      {rows.length === 0 ? <p className="mt-3 text-sm text-gray-600">Nobody holds a seat on this plan.</p> : null}
+      <DataTable label="Who has which plan" columns={cols} rows={rows} rowKey={(x) => x.id} noun={['person', 'people']} search={{ placeholder: 'Search people', text: (x) => { const pr = personOf(s, x.personId); return `${pr?.name ?? ''} ${pr?.email ?? x.invitedEmail ?? ''} ${planName(s, x.planUuid)} ${locOf(x)} ${grpOf(x)}`; } }} empty="Nobody holds a seat on this plan." />
     </Card>
   );
 };
@@ -437,36 +430,36 @@ const People = (p: TabProps) => {
 const Addons = (p: TabProps) => {
   const { s } = p;
   const money = s.showPrices;
+  type Held = (typeof s.heldAddons)[number];
+  const cat = (h: Held) => s.addonCatalogue.find((a) => a.id === h.addonId);
+  const cols: Column<Held>[] = [
+    { key: 'name', label: 'Add-on', minWidth: 200, sortValue: (h) => cat(h)?.name ?? h.addonId, render: (h) => { const row = cat(h); return <><b className="block">{row?.name ?? h.addonId}</b>{row?.description ? <span className="block max-w-[260px] text-xs text-gray-500">{row.description}</span> : null}</>; } },
+    { key: 'status', label: 'Status', width: 100, render: () => <Chip tone="ok">Active</Chip> },
+    { key: 'qty', label: 'Quantity', align: 'right', width: 100, sortValue: (h) => h.qty, render: (h) => h.qty },
+    { key: 'assigned', label: 'Assigned', align: 'right', width: 100, sortValue: (h) => h.assignedPersonIds.length, render: (h) => h.assignedPersonIds.length },
+    ...(money
+      ? ([
+          { key: 'price', label: 'Price', align: 'right', width: 120, className: 'whitespace-nowrap', sortValue: (h) => cat(h)?.priceCents ?? null, render: (h) => { const c = cat(h)?.priceCents; return c != null ? formatCents(c) : 'Contact sales'; } },
+          { key: 'month', label: 'Per month', align: 'right', width: 120, className: 'whitespace-nowrap', sortValue: (h) => { const c = cat(h)?.priceCents; return c != null ? c * h.qty : null; }, render: (h) => { const c = cat(h)?.priceCents; return c != null ? formatCents(c * h.qty) : 'Contact sales'; } },
+        ] satisfies Column<Held>[])
+      : []),
+    {
+      key: 'who', label: 'Who', minWidth: 200,
+      render: (h) => {
+        const who = h.assignedPersonIds.map((id) => personOf(s, id)?.name).filter(Boolean) as string[];
+        return (
+          <>
+            <span className="text-gray-700">{who.slice(0, 3).join(', ')}{who.length > 3 ? ` +${who.length - 3}` : ''}</span>{' '}
+            <button type="button" className="font-semibold text-primary hover:underline" onClick={() => p.openDialog({ type: 'see-people', addonId: h.addonId })}>See people</button>
+          </>
+        );
+      },
+    },
+  ];
   return (
     <Card title="Add-ons" right={<button type="button" className="text-sm font-semibold text-primary hover:underline" onClick={() => p.go('add-ons')}>All add-ons</button>}>
       {s.heldAddons.length ? (
-        <Table head={['Add-on', 'Status', 'Quantity', 'Assigned', ...(money ? ['Price', 'Per month'] : []), 'Who']}>
-          {s.heldAddons.map((h) => {
-            const row = s.addonCatalogue.find((a) => a.id === h.addonId);
-            const who = h.assignedPersonIds.map((id) => personOf(s, id)?.name).filter(Boolean) as string[];
-            return (
-              <tr key={h.addonId}>
-                <Td>
-                  <b className="block">{row?.name ?? h.addonId}</b>
-                  {row?.description ? <span className="block max-w-[260px] text-xs text-gray-500">{row.description}</span> : null}
-                </Td>
-                <Td>
-                  <Chip tone="ok">Active</Chip>
-                </Td>
-                <Td>{h.qty}</Td>
-                <Td>{h.assignedPersonIds.length}</Td>
-                {money ? <Td className="whitespace-nowrap">{row?.priceCents != null ? formatCents(row.priceCents) : 'Contact sales'}</Td> : null}
-                {money ? <Td className="whitespace-nowrap">{row?.priceCents != null ? formatCents(row.priceCents * h.qty) : 'Contact sales'}</Td> : null}
-                <Td>
-                  <span className="text-gray-700">{who.slice(0, 3).join(', ')}{who.length > 3 ? ` +${who.length - 3}` : ''}</span>{' '}
-                  <button type="button" className="font-semibold text-primary hover:underline" onClick={() => p.openDialog({ type: 'see-people', addonId: h.addonId })}>
-                    See people
-                  </button>
-                </Td>
-              </tr>
-            );
-          })}
-        </Table>
+        <DataTable label="Add-ons held" columns={cols} rows={s.heldAddons} rowKey={(h) => h.addonId} noun={['add-on', 'add-ons']} />
       ) : (
         <p className="text-sm text-gray-600">No add-ons are held yet.</p>
       )}
