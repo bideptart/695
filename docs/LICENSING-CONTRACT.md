@@ -130,11 +130,14 @@ During a trial every purchase is recorded at $0 (nothing is charged before the f
 | Field | Owner / Super Admin | Location Admin | Group Admin | Agent |
 |---|---|---|---|---|
 | `showPrices` | true | **false** | **false** | **false** |
-| `plans[].cost` | rows | `[]` | `[]` | `[]`, own plan(s) only |
+| `plans[].cost` | rows | `[]` | `[]` | `[]`, own plan(s) + the main plan only |
+| `plans[]` capability columns (`pricing_bullets`, `description`, `features`, `free_calls`, `free_sms`, `did_count`, `free_storage`, `call_countries`, `did_number_type`, `pool_size`, …) | all | all | all | all (own + main plan) |
+| `plans[].credits / per_gb_price / tollfree_rates / ai_*_rate` | values | removed | removed | removed |
+| `plans[].price_free` | - | true when the plan has no monthly fee | same | same |
 | `addonCatalogue[].priceCents / setupFeeCents / overrides[].overridePriceCents` | values | null / 0 / null | null / 0 / null | own add-ons only, nulled |
 | `wallet` | balance, auto top-up, steps | zeros | zeros | zeros |
 | `cards, payments, invoices, walletEntries` | all | `[]` | `[]` | `[]` |
-| `orders` | all | all, `amountCents: null` | `[]` | `[]` |
+| `orders` | all (licensing + billings history, §3.1b) | all, `amountCents: null` | `[]` | `[]` |
 | `people / seats` | all | own location(s) + free seats + invitations there | own group(s) + invitations there | self |
 | `locations` | all | own | own | `[]` |
 | `activity` | all | entries tagged with own location | `[]` | `[]` |
@@ -161,6 +164,33 @@ The money is removed **on the server** (`scopeSnapshot`), not hidden on the scre
 | Cards | `cards` (`payment_method_id`, `last4`, `is_primary`) | none (read only). **Only the primary card is charged** (no fallback, as today's renewal). Rows without `payment_method_id` are ignored (`card_id` is encrypted, not a payment method). `last4` is SMALLINT and is zero-padded on read |
 | Roles / owner | `users.role` (free text), `role_uuid` → `roles`, `custom_role_uuid` → `custom_roles.role_uuid` | read only. Resolved like `RoleResolverService`: custom role's parent, then `role_uuid`, then the text **only** when no custom role is set and it already is a key. Owner = earliest person whose resolved role is ADMIN. `setPersonRole` writes `role`, the predefined `role_uuid` (`roles.company_uuid = 'PREDEFINED'`) and clears `custom_role_uuid` |
 | Billing history | `billings` | none. One **mirror** row per paid licensing payment (`charge_token` = payment uuid, type `License Purchase`/`Plan Payment`/`Plan Renew`/`Add-on Purchase`/`Account Refill`, mode `Wallet`/`Credit Card`) so existing screens and the back office see it |
+
+### 3.1b Billing history from `billings` (30 Oct 2026)
+
+The 73 backfilled companies have no `licensing_orders/_invoices/_payments` rows, so Billing & Orders showed
+empty Orders and Billing history although `billings` holds their real history. The snapshot now reads it:
+`store.listBillingRows(orgId)` (newest 500, **read only**, `LEFT JOIN licensing_payments … WHERE lp.uuid IS
+NULL` so the rows `mirrorBilling` wrote for licensing payments are left out) → `lib/billingHistory.js`
+`mapBillings` (pure) → `mergeHistory` with the licensing rows (newest first, no duplicate ids). Per row:
+
+| `billings.type` | Snapshot records | `Order.kind` / `typeLabel` |
+|---|---|---|
+| Plan Renew | Order + Invoice + Payment | `renewal` / Plan renewal |
+| Plan Payment, Trial Plan | Order + Invoice + Payment | `subscription` / Plan purchase, Trial plan |
+| License Purchase | Order + Invoice + Payment | `seats` / Licences |
+| Add-on Purchase, Storage Payment | Order + Invoice + Payment | `addon` / Add-on, Storage |
+| DID Purchase / Renew / Charges / Monthly Charges | Order + Invoice + Payment | `addon` / Phone number… |
+| Account Refill, TOPUP | Payment only | - (wallet top-up) |
+| Refund | Payment, status `refunded` | - |
+| Balance Deduct, Monthly Charge, Credit Expire, Free Credit, Referral Amount | not shown (wallet usage, not bills) | - |
+
+Status: Completed → order `completed` / invoice `paid` / payment `paid`; Pending, Processing → `requested` / `due`
+/ `pending`; Failed → `cancelled` / `failed` / `failed`; Cancel → `cancelled` / `void` / `failed`; Refunded (or
+`refund_amount` ≥ total) → `cancelled` / `void` / `refunded`. Money: `total_amount` (else `amount`) in cents,
+`tax_amount` as tax. Ids `ORD-/INV-/PAY-<bill_no>`, linked by `orderId`/`invoiceId`; `at` = `created_at` (ISO),
+`paidAt` = `paid_date` when Completed, `period` = `start_date to renewal_date` when both are set. Every such record
+has `source: 'billings'`, `billNo`; licensing ones `source: 'licensing'`. Non-owners: as §2.4 (Location Admin sees
+the orders without amounts; nobody else sees any). The client normalises the lists again (`scope.normaliseRecords`).
 
 **Why `billings` is not the ledger of record:** one dollar amount per row, a fixed `type`/`mode` ENUM,
 no line items, no credits/card split, no unique idempotency key, and it is written by the Stripe webhook
@@ -252,6 +282,8 @@ the day a company is restricted, default now 7**.
 
 `lib/store.memory.js` (tests) and `lib/store.sequelize.js` (MySQL) implement the same methods; a test checks
 they match. See the header of `store.memory.js` for the list. All methods are async and take the org id first.
+`listBillingRows(orgId)` (30 Oct 2026) returns the company's existing `billings` rows minus the licensing
+mirrors; it is optional for the service (a store without it gives an empty history).
 
 ## 5. Renewal (lib/renewalJob.js → service.runRenewals)
 
@@ -425,6 +457,26 @@ Backfill: every `company_licenses` row without a plan gets `companies.plan_uuid`
 company with `renewal_date = companies.plan_expiration_date`, cycle from `plan_duration` (1 → MONTHLY,
 12 → YEARLY; 3/6 reported, not written), state from `is_trial`/`plan_status`. Mismatches between
 `companies.licenses` and licence rows, and owners without a licence row, are reported, not fixed.
+
+## 7b. Changes of 30 Oct 2026 (owner's real-site findings)
+
+* **Billing history (§3.1b)**: orders, invoices and payments now include the company's `billings` rows.
+* **Change plan from a plan with no usable price**: the live Ultimate record (a $1 year against a $2 month)
+  and any seat whose plan is no longer listed made every move refused (`"<new plan> has no price"`), and the
+  dialog's button stayed off without a word. `rules.classifyChange` now answers **`from_unpriced`** when only the
+  CURRENT plan is unpriced: the move is **scheduled for the next billing, nothing charged** (up or down cannot
+  be told, so it is treated like a downgrade). `unpriced` now means the NEW plan has no price (refused with
+  that reason). Same in rules.ts and rules.js (parity tested). A seat on an unlisted plan moves the same way.
+* **Short wallet**: `short_credits` says "Add credits under Billing › Credit & payment, then try again."; the
+  dialogs show an **Add credits** button to `/admin-settings/billing/purchase` (never a card top-up), and every
+  reason the confirm button is off is written in the dialog (`view.planChangeState`).
+* **What's included per role**: `listPlans` selects the capability columns (`pricing_bullets`, allowances,
+  countries, number types) and parses the JSON ones; the non-owner scope keeps them, removes `cost`, `credits`
+  and the rate columns, and adds `price_free`. An agent also gets the main plan. `view.featuresOf` builds the
+  same lines for every role (price reduced to free/not free, the "$X calling credit" money line left out) and
+  `view.myPlanOf` picks the plan: Group Admin / Agent their own seat's plan (else the main plan), owner and
+  Location Admin the main plan.
+* Install: kit files changed → `bash server/services-104/licensing/apply-licensing.sh --apply --also-wallet-atomic`.
 
 ## 8. Not done by this kit (open)
 

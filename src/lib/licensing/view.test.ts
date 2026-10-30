@@ -52,7 +52,7 @@ test('seat summary counts', () => {
 });
 
 test('errors say what to do', () => {
-  assert.match(errorText({ ok: false, code: 'short_credits', message: 'The wallet has $5.00; this change needs $32.00.' }), /Top up/);
+  assert.match(errorText({ ok: false, code: 'short_credits', message: 'The wallet has $5.00; this change needs $32.00.' }), /Add credits/);
   assert.match(errorText({ ok: false, code: 'error', message: '' }), /Nothing was charged/);
   assert.equal(deltaLabel(1300), '+$13.00 a month');
   const d: FeatureDiff = { gains: [], losses: [] };

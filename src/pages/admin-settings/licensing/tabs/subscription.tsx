@@ -3,10 +3,12 @@
    sees only their own plan. */
 
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Check, Plus } from 'lucide-react';
 
 import { formatCents, seatPrice } from '@/lib/licensing/rules';
 import {
+  ADD_CREDITS_PATH,
   ROLE_LABEL,
   addonLines,
   billOf,
@@ -100,6 +102,7 @@ const OwnOnly = (p: TabProps) => {
 
 const Overview = (p: TabProps) => {
   const { s } = p;
+  const navigate = useNavigate();
   const sub = s.subscription;
   if (!sub) {
     return (
@@ -199,8 +202,8 @@ const Overview = (p: TabProps) => {
               <span className="text-gray-600">Wallet</span>
               <span className="text-right">
                 <b>{formatCents(s.wallet.balanceCents)}</b> · pays for seats when you invite people{' '}
-                <button type="button" className="text-primary underline" onClick={() => p.go('billing-orders', 'wallet')}>
-                  Open wallet
+                <button type="button" className="text-primary underline" onClick={() => navigate(ADD_CREDITS_PATH)}>
+                  Add credits
                 </button>
               </span>
             </div>
@@ -471,6 +474,7 @@ const Addons = (p: TabProps) => {
 
 const Charges = (p: TabProps) => {
   const { s } = p;
+  const navigate = useNavigate();
   const cycle = cycleOf(s);
   if (!s.showPrices) {
     return (
@@ -509,8 +513,8 @@ const Charges = (p: TabProps) => {
       {bill.unpriced.length ? <Note tone="warn" className="mt-3">{bill.unpriced.length} seat{bill.unpriced.length === 1 ? ' has' : 's have'} a plan with no price and {bill.unpriced.length === 1 ? 'is' : 'are'} not in this total. Ask support to check the plan.</Note> : null}
       <p className="mt-3 text-xs text-gray-500">
         Changes scheduled for the renewal apply first, then the renewal is charged.{hasAddonPrice ? ' Add-ons are billed with the seats.' : ''} Invoices and payments are in{' '}
-        <button type="button" className="font-semibold text-primary hover:underline" onClick={() => p.go('billing-orders', 'invoices')}>
-          Billing &amp; Orders
+        <button type="button" className="font-semibold text-primary hover:underline" onClick={() => navigate('/admin-settings/billing/invoices')}>
+          Billing › Invoices
         </button>
         .
       </p>

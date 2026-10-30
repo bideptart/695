@@ -351,6 +351,43 @@ export const seatsHeldIn = (s: LicensingSnapshot, locationId: string): number =>
 
 /* ---------------------------------------------------------- order helpers */
 
+/* The billing records as the screens read them, whatever an older or newer
+   server sent: amounts as integer cents (a string or a float becomes a whole
+   number; a missing amount stays null on an order, 0 elsewhere), `at` as an ISO
+   timestamp, `paidAt` as YYYY-MM-DD, and each list newest first. The server
+   (licensing/lib/billingHistory.js) already sends this shape; this only makes
+   sure a value always displays. */
+const centsOf = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.round(n) : null;
+};
+const isoOf = (v: unknown): string => {
+  const t = String(v ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return `${t}T00:00:00.000Z`;
+  const d = new Date(t.includes('T') || !t ? t : `${t.replace(' ', 'T')}Z`);
+  return Number.isNaN(d.getTime()) ? t : d.toISOString();
+};
+const dayOf = (v: unknown): string | null => (v ? (/^(\d{4}-\d{2}-\d{2})/.exec(String(v))?.[1] ?? null) : null);
+const newestFirst = <T extends { at: string }>(a: T, b: T) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
+
+export const normaliseRecords = (s: LicensingSnapshot): LicensingSnapshot => ({
+  ...s,
+  orders: (s.orders ?? []).map((o) => ({ ...o, at: isoOf(o.at), amountCents: centsOf(o.amountCents) })).sort(newestFirst),
+  invoices: (s.invoices ?? [])
+    .map((i) => ({
+      ...i,
+      at: isoOf(i.at),
+      paidAt: i.paidAt === undefined ? undefined : dayOf(i.paidAt),
+      subtotalCents: centsOf(i.subtotalCents) ?? 0,
+      taxCents: centsOf(i.taxCents) ?? 0,
+      totalCents: centsOf(i.totalCents) ?? 0,
+      lines: (i.lines ?? []).map((l) => ({ ...l, qty: Number(l.qty) || 0, unitCents: centsOf(l.unitCents) ?? 0, amountCents: centsOf(l.amountCents) ?? 0 })),
+    }))
+    .sort(newestFirst),
+  payments: (s.payments ?? []).map((p) => ({ ...p, at: isoOf(p.at), amountCents: centsOf(p.amountCents) ?? 0, paidAt: p.paidAt === undefined ? undefined : dayOf(p.paidAt) })).sort(newestFirst),
+});
+
 export type HistoryItem = { id: string; at: string; kind: string; text: string; amountCents: number | null };
 
 /* Orders, invoices, payments and wallet movements as one newest-first list. */
@@ -367,4 +404,4 @@ export const billingHistory = (s: LicensingSnapshot): HistoryItem[] => {
 /* Which Billing & Orders sub-tabs a role may open. Money screens are hidden
    when the snapshot says prices are hidden (Location Admin). */
 export const billingSubTabIds = (showPrices: boolean): string[] =>
-  showPrices ? ['dashboard', 'estimate', 'invoices', 'wallet', 'licences', 'orders', 'history', 'activity'] : ['dashboard', 'licences', 'activity'];
+  showPrices ? ['dashboard', 'estimate', 'licences', 'orders', 'history', 'activity'] : ['dashboard', 'licences', 'activity'];

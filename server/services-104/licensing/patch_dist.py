@@ -69,6 +69,8 @@ HELPERS = {
     "helpers/licensing/tax.stripe.js": "lib/tax.stripe.js",
     "helpers/licensing/lifecycle.js": "lib/lifecycle.js",
     "helpers/licensing/notices.js": "lib/notices.js",
+    # the company's billings history mapped for the snapshot (30 Oct 2026)
+    "helpers/licensing/billingHistory.js": "lib/billingHistory.js",
     "helpers/licensing/stripeModeReport.js": "scripts/stripe-mode-report.js",
     "helpers/licensing/safeExpiry.js": "lib/safeExpiry.js",
     "helpers/licensing/expiryReport.js": "scripts/expiry-report.js",

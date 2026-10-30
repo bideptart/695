@@ -57,7 +57,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 PATCHED_FILES="app.js controllers/CronController.js middlewares/AuthMiddleware.js routers/paymentRoute.js routers/userRoute.js routers/companyAddonRoute.js"
 WALLET_FILES="controllers/Stripe/PaymentController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js"
-HELPERS="rules gateway gateway.simulated gateway.stripe backfillOwnerSeats licensingService store.sequelize licensingRoutes renewalJob backfill ensureSubscription billingGuard tax.stripe lifecycle safeExpiry expiryReport"
+HELPERS="rules gateway gateway.simulated gateway.stripe backfillOwnerSeats licensingService store.sequelize licensingRoutes renewalJob backfill ensureSubscription billingGuard tax.stripe lifecycle billingHistory safeExpiry expiryReport"
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }

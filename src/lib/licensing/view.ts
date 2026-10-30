@@ -2,11 +2,12 @@
    dialogs. No React, no network, no price typed here: every figure comes from
    `rules.ts` and the plan records in the snapshot. */
 
-import { bullets, plansForProduct, productOf, visibleProducts, PRODUCT_NAME, type ProductLine } from '../pricing-cards';
+import { adminBullets, bullets, plansForProduct, priceView, productOf, visibleProducts, PRODUCT_NAME, type ProductLine } from '../pricing-cards';
 import {
   buildBill,
   classifyChange,
   formatCents,
+  quotePlanChange,
   isSalesLed,
   resolvePayment,
   seatPrice,
@@ -15,6 +16,8 @@ import {
   type Bill,
   type ChargeKind,
   type PaymentPlan,
+  type ChangeQuote,
+  type ChangeWhen,
   type Cycle,
   type LicensingPolicy,
   type PricingPlan,
@@ -164,8 +167,38 @@ export const categoryName = (line: ProductLine): string => PRODUCT_NAME[line];
 export const categoryOf = (plan: PricingPlan | null): ProductLine | null => (plan ? productOf(plan) : null);
 export const plansIn = (plans: PricingPlan[], line: ProductLine): PricingPlan[] => plansForProduct(plans, line);
 
-/* What the plan includes, as short lines. */
-export const featuresOf = (plan: PricingPlan): string[] => bullets(plan);
+/* What the plan includes, as short lines - the SAME lines for every role.
+
+   The server sends a role without showPrices its plans with `cost: []` and
+   no `credits` (scope: no money leaves the server), plus `price_free` (true
+   when the plan has no monthly fee). bullets() reads the price only to tell a
+   free plan from a paid one, and adds a "$X calling credit" line from
+   `credits`; read straight it gave a non-owner other lines than the owner. So
+   the capability list is built from the record with the price reduced to
+   free / not free and the credit line (money, not a capability) left out.
+   The admin's own card lines (pricing_bullets) win, as on the pricing page. */
+const FREE_COST = [{ type: 'MONTHLY', original_price: 0 }];
+const PAID_COST = [{ type: 'MONTHLY', original_price: 1 }];
+export const isFreePlan = (plan: PricingPlan): boolean => {
+  const hidden = !Array.isArray(plan.cost) || plan.cost.length === 0;
+  if (hidden) return (plan as PricingPlan & { price_free?: boolean | null }).price_free === true;
+  return priceView(plan, 'MONTHLY').kind === 'free';
+};
+export const featuresOf = (plan: PricingPlan): string[] => {
+  const own = adminBullets(plan);
+  if (own.length) return own;
+  return bullets({ ...plan, credits: null, cost: isFreePlan(plan) ? FREE_COST : PAID_COST });
+};
+
+/* The plan whose capabilities a person sees on My Plans: the plan of their own
+   seat (Group Admin, Agent - and anyone else who holds a seat), else the main
+   plan. The owner and a Location Admin see the main plan, as their screen says. */
+export const myPlanOf = (s: LicensingSnapshot): PricingPlan | null => {
+  const role = s.me.role;
+  if (role === 'owner' || role === 'location_admin') return mainPlan(s);
+  const mine = liveSeats(s).find((x) => x.personId === s.me.personId);
+  return planOf(s, mine?.planUuid) ?? mainPlan(s);
+};
 
 export interface FeatureDiff {
   gains: string[];
@@ -249,7 +282,7 @@ export const errorText = (r: Extract<ActionResult, { ok: false }>): string => {
   const base = (r.message || '').trim();
   switch (r.code) {
     case 'short_credits':
-      return `${base || 'The wallet does not hold enough for this.'} Top up, or switch on Auto top-up, then try again.`;
+      return /add credits/i.test(base) ? base : `${base || 'The wallet does not hold enough for this.'} Add credits under Billing › Credit & payment, then try again.`;
     case 'declined':
       return `${base || 'The card was declined.'} Nothing was charged. Try another card, or top up the wallet.`;
     case 'conflict':
@@ -411,3 +444,60 @@ export const subscriptionHistory = (s: LicensingSnapshot): SubHistoryRow[] => {
     })
     .sort((a, b) => (a.requested < b.requested ? 1 : a.requested > b.requested ? -1 : 0));
 };
+
+/* ------------------------------------------------------------ plan change */
+
+/* Why a plan change cannot be made from this screen right now, in the words
+   the server would use, or null when nothing stands in the way. The account
+   states mirror the server's act() blocks (hold, restricted, suspended,
+   closed refuse plan changes). */
+export const planChangeBlocked = (s: LicensingSnapshot): string | null => {
+  if (s.me.role !== 'owner') return 'Only the Account Owner changes plans.';
+  if (!s.subscription) return 'There is no subscription yet.';
+  switch (s.org.state) {
+    case 'hold':
+      return 'The renewal is past due. Pay it (Renew now) first; plan changes open again once it is paid.';
+    case 'restricted':
+      return 'The account is restricted until the renewal is paid: plan changes are blocked. Renew now restores everything.';
+    case 'suspended':
+      return 'The account is suspended. Pay the renewal (Renew now) to restore everything.';
+    case 'closed':
+      return 'The account is closed. Contact support to reopen it.';
+    default:
+      return null;
+  }
+};
+
+export interface PlanChangeState {
+  /* The plan the seat moves from. A plan that is no longer listed is shown as
+     "its current plan" with no price (the move then waits for the renewal). */
+  from: PricingPlan | null;
+  to: PricingPlan | null;
+  quote: ChangeQuote | null;
+  usable: boolean;
+  /* Why the confirm button is off, in words; null when it is on (or no plan is chosen yet). */
+  reason: string | null;
+}
+
+/* Everything the Change plan dialogs need, from the snapshot alone. */
+export const planChangeState = (s: LicensingSnapshot, seat: Seat | null, toUuid: string | null, when: ChangeWhen, cycle: Cycle = cycleOf(s)): PlanChangeState => {
+  const listed = seat ? planOf(s, seat.planUuid ?? s.subscription?.mainPlanUuid) : null;
+  const fromId = seat?.planUuid ?? s.subscription?.mainPlanUuid ?? null;
+  const from: PricingPlan | null = listed ?? (fromId ? { uuid: fromId, plan_name: 'its current plan', cost: [] } : null);
+  const to = planOf(s, toUuid);
+  const sub = s.subscription;
+  if (!seat || !from || !sub) return { from, to, quote: null, usable: false, reason: seat ? 'This seat has no plan yet.' : 'This seat could not be found. It may have been removed.' };
+  const blocked = planChangeBlocked(s);
+  if (!to) return { from, to, quote: null, usable: false, reason: blocked };
+  const quote = quotePlanChange({ from, to, cycle, when, today: s.today, renewal: sub.renewal, policy: policyOf(s) });
+  const kind = quote?.kind ?? classifyChange(from, to, cycle);
+  const cyc = cycle === 'YEARLY' ? 'annual' : 'monthly';
+  let reason: string | null = blocked;
+  if (!reason && kind === 'same') reason = `This seat is already on ${to.plan_name}.`;
+  if (!reason && kind === 'sales') reason = `${to.plan_name} is sold through sales. Use Talk to sales on its card.`;
+  if (!reason && (kind === 'unpriced' || !quote)) reason = `${to.plan_name} has no price on the ${cyc} billing cycle, so it cannot be chosen here. Choose another plan or talk to sales.`;
+  return { from, to, quote, usable: !reason && !!quote, reason };
+};
+
+/* Where credits are added (the existing Credit & payment page). */
+export const ADD_CREDITS_PATH = '/admin-settings/billing/purchase';

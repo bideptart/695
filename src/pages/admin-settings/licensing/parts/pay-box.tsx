@@ -1,15 +1,35 @@
 /* "Paid from the wallet today" with the balance before and after, and the way
-   out when the wallet is short: Top up, or switch on Auto top-up. */
+   out when the wallet is short: Add credits, on the existing Credit & payment
+   page (/admin-settings/billing/purchase), where the payment is taken. Nothing
+   here charges the card: a credits charge is never moved to the card silently.
+   The sample-data driver (preview) keeps its own Top up / Auto top-up buttons. */
+
+import { useNavigate } from 'react-router-dom';
 
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 import type { ChargeKind } from '@/lib/licensing/rules';
 import { formatCents } from '@/lib/licensing/rules';
-import { newKey, payState, payWords } from '@/lib/licensing/view';
+import { ADD_CREDITS_PATH, newKey, payState, payWords } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
+import { usesDemoDriver } from '../driver';
 import { Note } from './ui';
 import { Rows } from './dialog-shell';
 import { useAction } from './use-action';
+
+/* The button every "not enough credits" message carries. */
+export const AddCredits = ({ className }: { className?: string }) => {
+  const navigate = useNavigate();
+  return (
+    <div className={cn('flex flex-wrap items-center gap-2', className)}>
+      <Button type="button" size="sm" variant="primary" onClick={() => navigate(ADD_CREDITS_PATH)}>
+        Add credits
+      </Button>
+      <span className="text-xs text-gray-600">Opens Billing › Credit &amp; payment. Come back here afterwards.</span>
+    </div>
+  );
+};
 
 export const PayBox = ({
   s,
@@ -32,6 +52,7 @@ export const PayBox = ({
   if (totalCents <= 0) return null;
   const w = s.wallet;
   const card = st.pay.cardCents;
+  const demo = usesDemoDriver();
 
   const topUp = () => act.run(() => api.topUp({ idempotencyKey: newKey(), amountCents: st.topUpCents }));
   const autoOn = () =>
@@ -68,15 +89,18 @@ export const PayBox = ({
           <b>
             The wallet has {formatCents(w.balanceCents)}; this needs {formatCents(totalCents)}.
           </b>{' '}
-          Top up the wallet to go on.
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="primary" disabled={act.busy} onClick={topUp}>
-              Top up {formatCents(st.topUpCents)} and continue
-            </Button>
-            <Button type="button" size="sm" variant="outline" disabled={act.busy} onClick={autoOn}>
-              Switch on auto top-up
-            </Button>
-          </div>
+          Add {formatCents(Math.max(0, totalCents - w.balanceCents))} or more in credits to go on. Nothing is charged until you confirm.
+          <AddCredits className="mt-2" />
+          {demo ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={act.busy} onClick={topUp}>
+                Top up {formatCents(st.topUpCents)} (sample data)
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={act.busy} onClick={autoOn}>
+                Switch on auto top-up
+              </Button>
+            </div>
+          ) : null}
         </Note>
       ) : null}
       {act.error ? <Note tone="bad">{act.error}</Note> : null}

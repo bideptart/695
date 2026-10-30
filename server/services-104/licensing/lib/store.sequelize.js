@@ -178,10 +178,19 @@ function createSequelizeStore(options = {}) {
 
     /* Plans: the same rows /api/plan/list serves. Prices stay in plans.cost. */
     async listPlans() {
+      /* The capability columns too (pricing_bullets, allowances, countries,
+         number types): the screens build "What's included" from them
+         (pricing-cards bullets). Without them every role saw one generic line. */
       const rows = await q(`SELECT uuid, plan_name, description, is_trial, trial_period, trial_requires_card, cost, licenses, sales_led, billing_model, product_line, tier, tier_rank, min_seats,
-                                   show_on_pricing, sort_order, status, features
+                                   show_on_pricing, sort_order, status, features, pricing_bullets, pool_size, is_popular,
+                                   free_calls, free_sms, free_outbound_mms, free_outbound_fax, free_storage, did_count, tollfree_did_count, did_number_type,
+                                   call_countries, sms_countries, did_countries, number_of_agents, ai_call_free_minutes, ai_message_free_reply,
+                                   credits, per_gb_price, ai_call_rate, ai_message_rate
                             FROM plans WHERE status = 'A' AND deleted_at IS NULL`);
-      return rows.map((p) => Object.assign({}, p, { cost: json(p.cost, []), features: json(p.features, null) }));
+      return rows.map((p) => Object.assign({}, p, {
+        cost: json(p.cost, []), features: json(p.features, null), pricing_bullets: json(p.pricing_bullets, null),
+        did_number_type: json(p.did_number_type, []), call_countries: json(p.call_countries, []), sms_countries: json(p.sms_countries, []), did_countries: json(p.did_countries, []),
+      }));
     },
     async listCatalogue() {
       const rows = await q("SELECT uuid, addon_key, name, price, setup_fee, per, max_qty, purchasable, reason, status FROM addon_catalogue WHERE status = 'A' ORDER BY sort_order, name");
@@ -513,6 +522,19 @@ function createSequelizeStore(options = {}) {
        the release stays behind LICENSING_RELEASE_NUMBERS (off). */
     async portOutInProgress() { return false; },
 
+    /* The company's existing billings rows (its real history before and beside
+       licensing), newest first, WITHOUT the rows mirrorBilling wrote for
+       licensing payments (charge_token = licensing_payments.uuid). Read only;
+       lib/billingHistory.js maps them for the snapshot. */
+    async listBillingRows(orgId) {
+      return q(`SELECT b.id, b.uuid, b.bill_no, b.plan_uuid, b.type, b.mode, b.\`desc\`, b.amount, b.total_amount, b.tax_amount, b.total_license,
+                       DATE_FORMAT(b.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(b.renewal_date, '%Y-%m-%d') AS renewal_date,
+                       DATE_FORMAT(b.paid_date, '%Y-%m-%d') AS paid_date, b.refund_amount, b.last_four_digit, b.charge_token, b.status, b.created_at
+                FROM billings b
+                LEFT JOIN licensing_payments lp ON lp.uuid = b.charge_token AND lp.company_uuid = b.company_uuid
+                WHERE b.company_uuid = :orgId AND lp.uuid IS NULL
+                ORDER BY b.created_at DESC, b.id DESC LIMIT 500`, { orgId });
+    },
     async mirrorBilling(orgId, p) {
       const type = { seat: "License Purchase", plan_change: "Plan Payment", renewal: "Plan Renew", addon: "Add-on Purchase", topup: "Account Refill" }[p.kind] || "Plan Payment";
       const mode = p.method === "card" ? "Credit Card" : "Wallet";

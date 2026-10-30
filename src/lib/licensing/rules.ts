@@ -225,7 +225,13 @@ export const buildBill = (seats: SeatLine[], addons: AddonLine[], cycle: Cycle, 
 
 /* -------------------------------------------------------------- plan change */
 
-export type ChangeKind = 'same' | 'upgrade' | 'downgrade' | 'sales' | 'unpriced';
+/* 'unpriced'      the NEW plan has no usable price on this cycle: refused.
+   'from_unpriced' the CURRENT plan has no usable price on this cycle (the live
+                   Ultimate record - a year cheaper than a month - or a plan
+                   that is no longer listed), the new one has. Up or down
+                   cannot be told, so it is treated like a downgrade: at the
+                   next billing, nothing charged today (30 Oct 2026). */
+export type ChangeKind = 'same' | 'upgrade' | 'downgrade' | 'sales' | 'unpriced' | 'from_unpriced';
 
 /* Downgrade means "costs the same or less" (guide, glossary): moving to an equal
    price is NOT an upgrade, so it never takes effect today. A plan sold through
@@ -233,9 +239,10 @@ export type ChangeKind = 'same' | 'upgrade' | 'downgrade' | 'sales' | 'unpriced'
 export const classifyChange = (from: PricingPlan, to: PricingPlan, cycle: Cycle): ChangeKind => {
   if (from.uuid === to.uuid) return 'same';
   if (isSalesLed(to)) return 'sales';
-  const a = seatPrice(from, cycle);
   const b = seatPrice(to, cycle);
-  if (!b || !a) return 'unpriced';
+  if (!b) return 'unpriced';
+  const a = seatPrice(from, cycle);
+  if (!a) return 'from_unpriced';
   return b.periodCents > a.periodCents ? 'upgrade' : 'downgrade';
 };
 
@@ -253,7 +260,8 @@ export interface ChangeQuote {
   charge: Charge;
   /* The new monthly figure for the seat, for the "what changes" table. */
   newPeriodCents: number;
-  oldPeriodCents: number;
+  /* null when the current plan has no usable price (kind 'from_unpriced'). */
+  oldPeriodCents: number | null;
   note: string;
 }
 
@@ -271,8 +279,20 @@ export const quotePlanChange = (i: ChangeInput): ChangeQuote | null => {
   const kind = classifyChange(i.from, i.to, i.cycle);
   const oldP = seatPrice(i.from, i.cycle);
   const newP = seatPrice(i.to, i.cycle);
-  if (!oldP || !newP) return null;
   const zero = withTax(0, i.policy.taxRate);
+  if (kind === 'from_unpriced' && newP) {
+    return {
+      kind,
+      newPeriodCents: newP.periodCents,
+      oldPeriodCents: null,
+      effective: i.renewal,
+      scheduled: true,
+      whenOptions: [],
+      charge: zero,
+      note: 'The current plan has no list price on this billing cycle, so the change is made at the next billing. Nothing is charged today.',
+    };
+  }
+  if (!oldP || !newP) return null;
   const base = { kind, newPeriodCents: newP.periodCents, oldPeriodCents: oldP.periodCents };
 
   if (kind === 'same' || kind === 'sales' || kind === 'unpriced') {

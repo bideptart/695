@@ -4,6 +4,7 @@ import {
   addonRows,
   billingHistory,
   billingSubTabIds,
+  normaliseRecords,
   EMPTY_PEOPLE_FILTER,
   filterPersonRows,
   inventoryByPlan,
@@ -119,4 +120,19 @@ test('billing history is newest first; Location Admin loses the money sub-tabs',
   const s = snap({ orders: [{ id: 'o1', at: '2026-10-01T10:00:00Z', kind: 'seats', summary: 'x', amountCents: 5, status: 'completed' }], walletEntries: [{ id: 'w1', at: '2026-10-02T10:00:00Z', kind: 'topup', amountCents: 5000, balanceAfterCents: 5000, note: 'Top-up' }] });
   assert.deepEqual(billingHistory(s).map((h) => h.id), ['w1', 'o1']);
   assert.deepEqual(billingSubTabIds(false), ['dashboard', 'licences', 'activity']);
+});
+
+test('billing records from billings display: cents, ISO dates, paid day, newest first', () => {
+  const s = snap({
+    orders: [
+      { id: 'ORD-1', at: '2026-08-14 09:00:00', kind: 'subscription', summary: 'Plan purchase', amountCents: '2000' as unknown as number, status: 'completed', source: 'billings' },
+      { id: 'o-lic', at: '2026-10-01T10:00:00.000Z', kind: 'seats', summary: 'x', amountCents: null, status: 'completed' },
+    ],
+    invoices: [{ id: 'INV-1', at: '2026-08-14', period: '2026-08-14', lines: [{ label: 'Plan', qty: 1, unitCents: 2000.4, amountCents: 2000.4 }], subtotalCents: 2000.4, taxCents: 0, totalCents: 2000.4, status: 'paid', paidAt: '2026-08-14T00:00:00.000Z', source: 'billings' }],
+    payments: [{ id: 'PAY-1', at: '2026-08-14T09:00:00Z', method: 'card', cardLast4: '4242', amountCents: 2000, status: 'paid', orderId: 'ORD-1', invoiceId: 'INV-1', note: '', paidAt: '2026-08-14' }],
+  });
+  const n = normaliseRecords(s);
+  assert.deepEqual(n.orders.map((o) => [o.id, o.at, o.amountCents]), [['o-lic', '2026-10-01T10:00:00.000Z', null], ['ORD-1', '2026-08-14T09:00:00.000Z', 2000]]);
+  assert.deepEqual([n.invoices[0].at, n.invoices[0].totalCents, n.invoices[0].lines[0].amountCents, n.invoices[0].paidAt], ['2026-08-14T00:00:00.000Z', 2000, 2000, '2026-08-14']);
+  assert.equal(n.payments[0].at, '2026-08-14T09:00:00.000Z');
 });

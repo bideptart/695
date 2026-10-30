@@ -16,7 +16,7 @@ import {
   type PeopleFilter,
   type PersonRow,
 } from '@/lib/licensing/scope';
-import type { Person, Seat } from '@/lib/licensing/types';
+import type { Seat } from '@/lib/licensing/types';
 import type { TabProps } from '../tab-props';
 import { Avatar, Card, Chip, FilterSelect, Kpi, SubTabs, fmtDay, inputCls, money, pickSub } from '../parts-b/kit';
 import { DataTable, type Column } from '../parts-b/data-table';
@@ -96,14 +96,6 @@ function People({ s, api, apply, openDialog }: TabProps) {
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat} title={isOwnerSeat ? 'The Account Owner keeps their own seat.' : undefined} onClick={() => openDialog({ type: 'revoke-seat', seatId: seat.id })}>Revoke</Button>
         <Button size="sm" variant="secondary" className={b} disabled={isOwnerSeat || busyKey !== null} title={isOwnerSeat ? 'The Account Owner keeps their own seat.' : undefined}
           onClick={() => call(`st-${seat.id}`, () => api.setSeatStatus(seat.id, seat.status === 'suspended' ? 'assigned' : 'suspended'))}>{seat.status === 'suspended' ? 'Reactivate' : 'Suspend'}</Button>
-        {r.person && !isOwnerSeat && (
-          <select aria-label={`Role of ${r.person.name}`} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold" value={r.person.role} disabled={busyKey !== null}
-            onChange={(e) => call(`ro-${r.person!.id}`, () => api.setPersonRole(r.person!.id, e.target.value as Person['role']))}>
-            <option value="agent">Agent</option>
-            <option value="group_admin">Group Admin</option>
-            {s.me.role === 'owner' && <option value="location_admin">Location Admin</option>}
-          </select>
-        )}
       </>
     );
   };

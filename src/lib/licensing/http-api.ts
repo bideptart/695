@@ -10,6 +10,7 @@
 import { apiClient, type CustomAxiosRequestConfig } from '@/services/api/axios';
 import { routes } from '@/services/api/routes';
 import type { ActionResult, AddonCatalogueItem, LicensingApi, LicensingSnapshot, PricingPlan, SuperAdminApi } from './types';
+import { normaliseRecords } from './scope';
 
 const BASE = '/api/licensing';
 
@@ -90,7 +91,10 @@ const loadCatalogue = (): Promise<AddonCatalogueItem[]> => {
   return catalogueCache;
 };
 
-const fill = async (s: LicensingSnapshot): Promise<LicensingSnapshot> => {
+const fill = async (raw: LicensingSnapshot): Promise<LicensingSnapshot> => {
+  /* Orders, invoices and payments (licensing_* and the company's billings
+     history) as cents, ISO dates, newest first. */
+  const s = normaliseRecords(raw);
   const needPlans = !Array.isArray(s.plans) || s.plans.length === 0;
   const needCatalogue = !Array.isArray(s.addonCatalogue) || s.addonCatalogue.length === 0;
   const [plans, addonCatalogue] = await Promise.all([needPlans ? loadPlans().catch(() => []) : s.plans, needCatalogue ? loadCatalogue().catch(() => []) : s.addonCatalogue]);
