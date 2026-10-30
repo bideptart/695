@@ -555,6 +555,8 @@ const GetStarted = () => {
   const [seatText, setSeatText] = useState(String(storedNumberIncomplete?.licenses || saved?.seats || 1));
   const [seatNote, setSeatNote] = useState('');
   const [tax, setTax] = useState<any>(null);
+  /* The sign-up quote carries no tax while the server has Stripe Tax off (tax_calculation_id NOTAX). */
+  const noTax = tax?.tax_calculation_id === 'NOTAX';
   const [agreed, setAgreed] = useState(false);
   const [result, setResult] = useState<any>(
     storedNumberIncomplete ? resultFromNumberResume(storedNumberIncomplete) : saved?.result || null,
@@ -2799,7 +2801,7 @@ const GetStarted = () => {
             <div className="gs-order">
               <div><span>{plan?.plan_name} · {trialNoun(plan).replace(/^Your /, '')} · 1 seat</span><span className="num">{money(0)} today</span></div>
               <div><span>From {trialEndsOn(plan)}: {plan?.plan_name} monthly</span><span className="num">{money(seatPricePerMonth(plan, 'MONTHLY'))} per user / month</span></div>
-              <small>Tax and regulatory fees are added when the plan starts, worked out from the company address you gave. Seats added later are pro-rated.</small>
+              <small>{noTax ? 'Seats added later are pro-rated.' : 'Tax and regulatory fees are added when the plan starts, worked out from the company address you gave. Seats added later are pro-rated.'}</small>
             </div>
             <label className="gs-agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
@@ -2833,7 +2835,7 @@ const GetStarted = () => {
             <div className="gs-order">
               <div><span>{plan?.plan_name} · {seats} seat{seats === 1 ? '' : 's'} · {CYCLE_LABELS[cycle]}</span><span className="num">{money(subtotal(plan, seats, cycle))}</span></div>
               {Number(tax?.discount_amount) > 0 ? <div><span>{CYCLE_LABELS[cycle]} saving</span><span className="num">−{money(tax.discount_amount)}</span></div> : null}
-              <div><span>Tax and regulatory fees</span><span className="num">{quoting ? 'working out…' : tax ? money(tax?.tax_amount ?? Number(tax?.total_amount || 0) - subtotal(plan, seats, cycle)) : 'unavailable'}</span></div>
+              {noTax ? null : <div><span>Tax and regulatory fees</span><span className="num">{quoting ? 'working out…' : tax ? money(tax?.tax_amount ?? Number(tax?.total_amount || 0) - subtotal(plan, seats, cycle)) : 'unavailable'}</span></div>}
               <div className="gs-order-total"><span>Total charged today</span><span className="num">{money(tax?.total_amount ?? subtotal(plan, seats, cycle))}</span></div>
               <small>Renews on this cycle at the same price unless you change the plan. Seats added later are pro-rated. Annual plans are not refunded.</small>
             </div>
