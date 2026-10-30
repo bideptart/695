@@ -1922,15 +1922,13 @@ const GetStarted = () => {
     refetch: refetchStock,
   } = useQuery({
     queryKey: ['gsStockNumbers', country],
-    queryFn: () =>
-      lookupInventory({
-        countryIso: country || 'US',
-        numberType: { label: 'Local', value: 'local' },
-        regionName: null,
-        noTypeMeans: 'local',
-        limit: 5,
-        config: auth,
-      }),
+    queryFn: async () => {
+      const ask = (type: { label: string; value: string }) =>
+        lookupInventory({ countryIso: country || 'US', numberType: type, regionName: null, noTypeMeans: 'local', limit: 5, config: auth });
+      const local = await ask({ label: 'Local', value: 'local' });
+      /* No local number on the shelf: offer toll-free ones rather than an empty list. */
+      return local.rows.length ? local : ask({ label: 'Toll-free', value: 'tollfree' });
+    },
     enabled: onNumberStep && Boolean(country) && Boolean(token),
   });
   const stockRows = stock?.source === 'inventory' ? stock.rows : [];
