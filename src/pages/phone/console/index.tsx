@@ -18,6 +18,7 @@ import './console.css';
 import './console-polish.css';
 import './console-incall.css';
 import './console-redesign.css';
+import './console-interactions.css';
 
 /* The dialer card's tabs, after the phone prototype. Keypad and Active Call
    are two views of the one stage; History, Recordings and Voicemails are the
@@ -207,6 +208,8 @@ const PhoneConsole = () => {
                 secs={secs}
                 dialpad={dialpad}
                 turns={spoken}
+                allTurns={turns}
+                sentiment={sentiment}
                 checklist={checklist}
                 onEndWrapup={endWrapup}
                 wrapupRemaining={wrapupRemaining}
