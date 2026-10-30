@@ -37,6 +37,7 @@ test('own plan button words', () => {
   assert.equal(ownPlanCta(pro, pro, 'MONTHLY', 'MONTHLY').label, 'Current plan');
   assert.equal(ownPlanCta(pro, pro, 'YEARLY', 'MONTHLY').label, 'Switch to annual billing');
   assert.equal(ownPlanCta(pro, talk, 'MONTHLY', 'MONTHLY').label, 'Talk to sales');
+  assert.equal(ownPlanCta(talk, pro, 'MONTHLY', 'MONTHLY').label, 'Change plan');
 });
 
 test('seat summary counts', () => {

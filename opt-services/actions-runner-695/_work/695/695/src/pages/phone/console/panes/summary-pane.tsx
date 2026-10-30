@@ -1,6 +1,7 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { Ic } from '../icons';
-import { sentimentColor, type ConsoleTurn } from '../copilot-adapter';
+import { CHECKLIST, sentimentColor, type ConsoleTurn } from '../copilot-adapter';
+import { sentimentSeries } from '../live-summary-card';
 import type { ConsoleCallState } from '../use-console-call';
 import type { ConsoleCallRow } from '../call-list-column';
 import { DEMO_ENABLED, demoRecap } from '../demo-data';
@@ -156,6 +157,90 @@ const SummaryPane = ({
             </div>
           </div>
         </>
+      ) : null}
+
+      {/* "How the call felt" — the prototype's wrap-up chart: the same derived
+          sentiment the live spark shows, drawn over the whole call. Only the
+          live transcript can give this, so stored-only calls don't show it. */}
+      {(() => {
+        const spoken = turns.filter((t) => !t.isSummary);
+        const series = sentimentSeries(spoken);
+        if (series.length < 2) return null;
+        const w = 280;
+        const h = 64;
+        const step = w / (series.length - 1);
+        const y = (v: number) => h / 2 - (v / 100) * (h / 2 - 6);
+        const line = series
+          .map((v, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${y(v).toFixed(1)}`)
+          .join(' ');
+        const area = `${line} L${w},${h} L0,${h} Z`;
+        const last = series[series.length - 1];
+        const tone = last < -15 ? 'neg' : last > 15 ? 'pos' : 'neu';
+        return (
+          <div className="panel-card">
+            <div className="pc-head" style={{ padding: '11px 14px' }}>
+              <h3>How the call felt</h3>
+              <span className="src">live transcript · derived</span>
+            </div>
+            <div className="pc-body" style={{ padding: '6px 14px 12px' }}>
+              <svg
+                className={`sum-feel ${tone}`}
+                viewBox={`0 0 ${w} ${h}`}
+                preserveAspectRatio="none"
+                role="img"
+                aria-label="Customer sentiment across the call"
+              >
+                <line x1="0" y1={h / 2} x2={w} y2={h / 2} className="sum-feel-base" />
+                <path d={area} className="sum-feel-area" />
+                <path d={line} className="sum-feel-line" />
+              </svg>
+              <div className="sum-feel-legend">
+                <span>start</span>
+                <span>
+                  ended {last < -15 ? 'negative' : last > 15 ? 'positive' : 'neutral'}
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Script result — each checklist line with whether the transcript shows
+          it was said, the prototype's wrap-up card. Same rules as the stage's
+          quality checklist. */}
+      {measured ? (
+        <div className="panel-card">
+          <div className="pc-head" style={{ padding: '11px 14px' }}>
+            <h3>Script result</h3>
+            <span className={`tag ${checklist.every(Boolean) ? 'pos' : 'warn'}`}>
+              {checklist.filter(Boolean).length} / {checklist.length}
+            </span>
+            <span className="src" style={{ marginLeft: 'auto' }}>
+              transcript · derived
+            </span>
+          </div>
+          <div className="pc-body tight" style={{ padding: '10px 14px 14px' }}>
+            {CHECKLIST.map((item, i) => (
+              <div className="sum-check-row" key={item.label}>
+                <span className={`sum-check-box ${checklist[i] ? 'on' : ''}`}>
+                  {checklist[i] ? <Ic n="check" size={10} /> : null}
+                </span>
+                <span style={{ color: checklist[i] ? undefined : 'var(--ink-3)' }}>
+                  {item.label}
+                </span>
+                {checklist[i] ? (
+                  <span className="tag pos" style={{ marginLeft: 'auto' }}>
+                    detected
+                  </span>
+                ) : (
+                  <span className="tag neu" style={{ marginLeft: 'auto' }}>
+                    not heard
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       ) : null}
 
       {/* measured vs modelled, kept apart on purpose */}

@@ -15,7 +15,7 @@ import {
   type LocationFilter,
   type LocationRow,
 } from '@/lib/licensing/scope';
-import { locationSubscription, type LocationSubRow } from '@/lib/licensing/location-subscription';
+import { seatPrice } from '@/lib/licensing/rules';
 import { billOf, mainPlan } from '@/lib/licensing/view';
 import type { TabProps } from '../tab-props';
 import { Avatar, Card, Chip, FilterSelect, KpiRow, Kpi, Note, fmtDay, inputCls, money, plural } from '../parts-b/kit';
@@ -109,7 +109,9 @@ function Detail({ row, s, go, openDialog, back, canManage }: Omit<TabProps, 'sub
   const groups = s.groups.filter((g) => g.locationId === l.id);
   const people = s.people.filter((p) => p.locationId === l.id);
   const peopleIn = (groupId: string) => people.filter((p) => p.groupId === groupId).length;
-  const subRows = locationSubscription(s, l);
+  const main = mainPlan(s);
+  const mainPrice = main && s.showPrices ? seatPrice(main, s.subscription?.cycle ?? 'MONTHLY') : null;
+  const orgState = s.org.state === 'active' ? <Chip tone="good">Active</Chip> : <Chip tone="warn">{s.org.state === 'hold' ? 'On hold' : s.org.state === 'restricted' ? 'Restricted' : s.org.state === 'suspended' ? 'Suspended' : s.org.state === 'closed' ? 'Closed' : 'Trial'}</Chip>;
   const history = s.activity.filter((a) => `${a.action} ${a.detail}`.toLowerCase().includes(l.name.toLowerCase()));
   const fact = (k: string, v: React.ReactNode) => (
     <div className="flex justify-between gap-4 border-t border-gray-100 py-2 first:border-0 text-sm"><span className="text-gray-500">{k}</span><span className="text-right font-medium">{v}</span></div>
@@ -137,33 +139,24 @@ function Detail({ row, s, go, openDialog, back, canManage }: Omit<TabProps, 'sub
           {fact('Time zone', l.timezone)}
           {fact('Location Admin', row.admin ? `${row.admin.name} (${row.admin.email})` : 'None assigned')}
         </Card>
-        <Card title="Groups">
-          <DataTable
-            label="Groups"
-            rows={groups}
-            rowKey={(g) => g.id}
-            noun={['group', 'groups']}
-            empty={<div className="font-semibold text-gray-800">No groups yet</div>}
-            columns={[
-              { key: 'name', label: 'Group', sortValue: (g) => g.name, render: (g) => g.name },
-              { key: 'people', label: 'People', align: 'right', width: 110, sortValue: (g) => peopleIn(g.id), render: (g) => peopleIn(g.id) },
-            ]}
-          />
+        <Card title="Subscription" right={orgState} bodyClass="px-4 py-2">
+          {fact('Vendor', '695')}
+          {fact('Plan', main?.plan_name ?? 'No main plan')}
+          {mainPrice ? fact('Price', `${money(mainPrice.periodCents)}/user/${s.subscription?.cycle === 'YEARLY' ? 'year' : 'mo'}`) : null}
+          {fact('Billing', s.subscription?.cycle === 'YEARLY' ? 'Annual' : 'Monthly')}
+          {fact('Subscription record', 'The shared organization subscription')}
         </Card>
       </div>
-      <Card title="Subscription" right={<span className="text-xs text-gray-500">Seats of the people working in {l.name}, by plan</span>}>
+      <Card title="Groups">
         <DataTable
-          label="Subscription"
-          rows={subRows}
-          rowKey={(r) => r.planUuid}
-          noun={['plan', 'plans']}
-          empty={<><div className="font-semibold text-gray-800">No seats in this location yet</div>Seats appear here when people working in {l.name} hold a licence. The subscription is shared by the whole organization.</>}
+          label="Groups"
+          rows={groups}
+          rowKey={(g) => g.id}
+          noun={['group', 'groups']}
+          empty={<div className="font-semibold text-gray-800">No groups yet</div>}
           columns={[
-            { key: 'plan', label: 'Plan', minWidth: 160, sortValue: (r) => r.planName, render: (r) => <span className="font-semibold">{r.planName}</span> },
-            { key: 'seats', label: 'Seats used here', align: 'right', width: 130, sortValue: (r) => r.seats, render: (r) => r.seats },
-            { key: 'holders', label: 'Held by', minWidth: 220, render: (r) => <span className="text-sm">{r.holders.slice(0, 4).join(', ')}{r.holders.length > 4 ? ` and ${r.holders.length - 4} more` : ''}</span> },
-            ...(s.showPrices ? [{ key: 'cost', label: 'Monthly estimate', align: 'right', width: 150, sortValue: (r: LocationSubRow) => r.monthlyCents ?? 0, render: (r: LocationSubRow) => money(r.monthlyCents) } satisfies Column<LocationSubRow>] : []),
-            { key: 'status', label: 'Status and renewal', width: 190, render: (r) => <><Chip tone={!l.active ? 'mute' : r.suspended ? 'warn' : 'good'}>{!l.active ? 'Deactivated' : r.suspended ? `${r.suspended} suspended` : r.pending ? `${r.pending} invited` : 'Active'}</Chip><div className="text-xs text-gray-500">{l.active && s.subscription ? `Renews ${fmtDay(s.subscription.renewal)}` : 'Not renewing'}</div></> },
+            { key: 'name', label: 'Group', sortValue: (g) => g.name, render: (g) => g.name },
+            { key: 'people', label: 'People', align: 'right', width: 110, sortValue: (g) => peopleIn(g.id), render: (g) => peopleIn(g.id) },
           ]}
         />
       </Card>

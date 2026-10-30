@@ -33,6 +33,8 @@ import AddParticipant from './add-participant';
 import TransferPanel from './transfer-panel';
 import TranslatePanel from './translate-panel';
 import { useCallTranslation } from './use-call-translation';
+import LiveSummaryCard from './live-summary-card';
+import CsatWrapupCard from './csat-wrapup-card';
 import { isTerminalSession, mmss, sessionSeconds, type ConsoleCallState } from './use-console-call';
 import { usePhoneAccess } from '@/lib/phone-access';
 import {
@@ -94,6 +96,11 @@ type StageProps = {
   onEndWrapup: () => void;
   wrapupRemaining: number;
   onOpenNotes: () => void;
+  /** Transcript turns including the ASR's summary turns, for the live-summary
+      card (plain `turns` is already filtered to spoken turns). */
+  allTurns?: ConsoleTurn[];
+  /** The same derived sentiment score the panel's meters use. */
+  sentiment?: number;
   /** Which tab of the dialer card is showing: the keypad or the call. A past
       call picked from History/Recordings/Voicemails opens in the workspace. */
   view: 'keypad' | 'active';
@@ -610,6 +617,8 @@ const StageColumn = ({
   onEndWrapup,
   wrapupRemaining,
   onOpenNotes,
+  allTurns,
+  sentiment,
   view,
   onShowKeypad,
   onShowActive,
@@ -1684,7 +1693,7 @@ const StageColumn = ({
           {parkedCallsStrip}
           <section className="card card-pad console-wrapup">
             <div className="console-wrapup-heading">
-              <h2>Wrap-up</h2>
+              <h2>Wrap-up{session ? ` · ${callerName(session)}` : ''}</h2>
               <p>{wrapupRemaining > 1 ? `${wrapupRemaining} calls to finish. ` : ''}Choose the outcome, add notes, then finish this call.</p>
             </div>
             {/* The existing ended screen saves notes, disposition, callback and
@@ -1699,6 +1708,7 @@ const StageColumn = ({
               }}
             />
           </section>
+          <CsatWrapupCard customerName={callerName(session)} />
         </div>
       </div>
     );
@@ -1843,6 +1853,19 @@ const StageColumn = ({
               }
           />
         )}
+
+        {/* Interaction surfaces from the "MCM Phone Workspace22" prototype:
+            sentiment + live summary, kept on the call. The prototype's
+            Translation card is NOT ported here yet — this platform's own live
+            translation landed after this branch's base, so wiring the card
+            belongs with whoever holds the current tree. */}
+        <LiveSummaryCard
+          spoken={turns}
+          allTurns={allTurns ?? turns}
+          sentiment={sentiment ?? 0}
+          checklist={checklist}
+        />
+
         {parkPanelOpen && session ? (
           <div
             className="pc-park-layer"

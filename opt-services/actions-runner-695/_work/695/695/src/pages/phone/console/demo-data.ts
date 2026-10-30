@@ -239,3 +239,123 @@ export const demoNotes = (number: string): DemoNote[] => {
     },
   ];
 };
+
+/* ------------------------------------------------- cross-channel messages ----
+ * The Messages pane's thread. The platform has no "every message with this
+ * number across WhatsApp / SMS / email" endpoint yet (the inbox service keys
+ * conversations by inbox, not by contact number), so until it does this is the
+ * pane's only content — behind the same DEMO_ENABLED gate and Demo chip. */
+
+export type DemoMessageChannel = 'whatsapp' | 'sms' | 'email';
+
+export type DemoMessage = {
+  id: string;
+  day: string;
+  channel: DemoMessageChannel;
+  dir: 'in' | 'out';
+  /** What the agent reads (their own language). */
+  text: string;
+  /** What was actually sent or received, when it was translated. */
+  original?: string;
+  subject?: string;
+  time: string;
+  who: string;
+  status?: 'read' | 'delivered';
+};
+
+export const demoMessages = (number: string): DemoMessage[] => {
+  const seed = hash(number);
+  const agent = pick(AGENTS, seed, 3);
+  return [
+    {
+      id: 'demo-msg-1',
+      day: 'Oct 22',
+      channel: 'whatsapp',
+      dir: 'in',
+      text: 'This is the router light.',
+      original: 'Esta es la luz del router.',
+      time: '7:48 PM',
+      who: 'Customer',
+    },
+    {
+      id: 'demo-msg-2',
+      day: 'Oct 22',
+      channel: 'whatsapp',
+      dir: 'out',
+      text: 'Thanks, we will call you back by Oct 26.',
+      original: 'Gracias, la llamaremos antes del 26 de octubre.',
+      time: '8:02 PM',
+      who: agent,
+      status: 'read',
+    },
+    {
+      id: 'demo-msg-3',
+      day: 'Oct 21',
+      channel: 'email',
+      dir: 'out',
+      subject: 'Ticket opened: internet drops at night',
+      text: 'Hi, we opened a ticket for your internet drops. We will update you within 24 hours.',
+      original: 'Hola, abrimos un ticket por los cortes de internet. Le informaremos en 24 horas.',
+      time: '6:40 PM',
+      who: 'Support',
+      status: 'read',
+    },
+    {
+      id: 'demo-msg-4',
+      day: 'Today',
+      channel: 'sms',
+      dir: 'in',
+      text: 'STATUS 2291',
+      time: '9:02 AM',
+      who: 'Customer',
+    },
+    {
+      id: 'demo-msg-5',
+      day: 'Today',
+      channel: 'whatsapp',
+      dir: 'in',
+      text: "Sending another photo, now it's blinking faster.",
+      original: 'Le mando otra foto, ahora parpadea más rápido.',
+      time: '10:31 AM',
+      who: 'Customer',
+    },
+  ];
+};
+
+/* ------------------------------------------------------------ CRM tickets ----
+ * The CRM pane's rows. No ticketing / CRM read endpoint exists on the
+ * platform; same gate, same chip. */
+
+export type DemoTicket = {
+  id: string;
+  ref: string;
+  subject: string;
+  priority: 'High' | 'Normal';
+  state: string;
+  tone: 'neg' | 'warn' | 'pos';
+  note: string;
+};
+
+export const demoTickets = (number: string): DemoTicket[] => {
+  const seed = hash(number);
+  return [
+    {
+      id: 'demo-ticket-1',
+      ref: `#${2200 + (seed % 180)}`,
+      subject: 'Internet drops at night',
+      priority: 'High',
+      state: 'Open · SLA due in 5h',
+      tone: 'warn',
+      note: 'Line test shows signal loss. Technician visit requested.',
+    },
+    {
+      id: 'demo-ticket-2',
+      ref: `#${2000 + (seed % 150)}`,
+      subject: 'Duplicate charge review',
+      priority: 'Normal',
+      state: 'Solved · Oct 12',
+      tone: 'pos',
+      note: 'Refund raised and confirmed with the customer.',
+    },
+  ];
+};

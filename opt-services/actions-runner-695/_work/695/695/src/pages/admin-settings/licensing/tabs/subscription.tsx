@@ -40,6 +40,10 @@ export const subTabs = [
   { id: 'charges', label: 'Monthly charges' },
 ];
 
+/* The people list (and its Change plan buttons) is for the owner and location admins. */
+const seesPeople = (role: string) => role === 'owner' || role === 'location_admin' || role === 'super_admin';
+export const subTabsFor = (role: string) => subTabs.filter((t) => t.id !== 'people' || seesPeople(role));
+
 const SWATCH = ['bg-blue-400', 'bg-orange-400', 'bg-blue-700', 'bg-emerald-500', 'bg-purple-500', 'bg-pink-500', 'bg-teal-500', 'bg-yellow-500'];
 const swatch = (i: number) => SWATCH[i % SWATCH.length];
 
@@ -313,9 +317,11 @@ const Plans = (p: TabProps) => {
                     Buy more
                   </Button>
                 ) : null}
-                <button type="button" className="text-sm font-semibold text-primary hover:underline" onClick={() => p.setSub('people')}>
-                  See people
-                </button>
+                {seesPeople(p.s.me.role) ? (
+                  <button type="button" className="text-sm font-semibold text-primary hover:underline" onClick={() => p.setSub('people')}>
+                    See people
+                  </button>
+                ) : null}
               </div>
             </article>
           );
@@ -524,7 +530,7 @@ const Charges = (p: TabProps) => {
 
 const Subscription = (p: TabProps) => {
   if (p.s.me.role === 'agent') return <OwnOnly {...p} />;
-  const sub = p.sub && subTabs.some((t) => t.id === p.sub) ? p.sub : 'overview';
+  const sub = p.sub && subTabsFor(p.s.me.role).some((t) => t.id === p.sub) ? p.sub : 'overview';
   if (sub === 'plans') return <Plans {...p} />;
   if (sub === 'people') return <People {...p} />;
   if (sub === 'addons') return <Addons {...p} />;

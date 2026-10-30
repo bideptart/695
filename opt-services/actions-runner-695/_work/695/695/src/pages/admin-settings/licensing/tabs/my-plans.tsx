@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Lock } from 'lucide-react';
+import { Check, Info, Lock } from 'lucide-react';
 
 import { formatCents } from '@/lib/licensing/rules';
 import {
@@ -305,11 +305,22 @@ const ChangePlan = (p: TabProps) => {
   const colClass = cols >= 4 ? 'lg:grid-cols-4' : cols === 3 ? 'lg:grid-cols-3' : cols === 2 ? 'lg:grid-cols-2' : '';
 
   return (
-    <Card title="Choose a plan">
-      <Note>
-        Every plan is sold per seat. Your own plan decides your own features; you can give anyone any plan, in any product line. Plans marked Talk to sales are bought through sales.
-        {s.showPrices ? ' Prices are the live 695 prices.' : ''}
-      </Note>
+    <Card
+      title={
+        <span className="inline-flex items-center gap-2">
+          Choose a plan
+          <span className="group relative inline-flex">
+            <button type="button" aria-label="About plans and seats" aria-describedby="choose-plan-info" className="inline-flex size-5 items-center justify-center rounded-full text-gray-500 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+              <Info className="size-4" aria-hidden />
+            </button>
+            <span id="choose-plan-info" role="tooltip" className="pointer-events-none invisible absolute left-0 top-full z-20 mt-2 w-80 max-w-[80vw] rounded-lg border border-gray-200 bg-white p-3 text-xs font-normal leading-relaxed text-gray-700 opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+              Every plan is sold per seat. Your own plan decides your own features; you can give anyone any plan, in any product line. Plans marked Talk to sales are bought through sales.
+              {s.showPrices ? ' Prices are the live 695 prices.' : ''}
+            </span>
+          </span>
+        </span>
+      }
+    >
       {!owner ? <Note tone="warn" className="mt-3">Only the Account Owner can change the main plan.</Note> : null}
       <div className="mt-4">
         <PillTabs label="Category" items={lines.map((l) => ({ id: l, label: `${categoryName(l)}${l === mainLine ? ' · yours' : ''}` }))} value={line} onChange={setLine} />

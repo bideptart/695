@@ -1,0 +1,628 @@
+/* ============================================================================
+ * Interactions design port — Translation card, sentiment + live summary,
+ * Messages and CRM panes. Layout and content follow the owner's "MCM Phone
+ * Workspace22" prototype (29 Oct 2026); every color, font and radius is the
+ * console's own token system, so the surfaces read as the unified product.
+ * ==========================================================================*/
+
+/* ------------------------------------------------------------ shared card ---- */
+
+.mcm-console .iax-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mcm-console .iax-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcm-console .iax-pill {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.mcm-console .iax-pill.on {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+
+.mcm-console .iax-pill.live {
+  background: var(--live-wash);
+  color: var(--live);
+}
+
+.mcm-console .iax-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.mcm-console .iax-foot {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--ink-4);
+}
+
+/* ------------------------------------------------------- translation card ---- */
+
+.mcm-console .iax-seg {
+  align-self: flex-start;
+}
+
+.mcm-console .iax-seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mcm-console .iax-caption-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.mcm-console .iax-preview {
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.mcm-console .iax-select,
+.mcm-console .iax-caption-row select {
+  height: 30px;
+  font-size: 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 8px;
+  min-width: 140px;
+}
+
+/* ------------------------------------------------- sentiment + live summary -- */
+
+.mcm-console .iax-sentrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.mcm-console .iax-k {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.mcm-console .iax-sentchip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.mcm-console .iax-sentchip.s-2,
+.mcm-console .iax-sentchip.s-1 {
+  background: var(--crit-wash);
+  color: var(--crit);
+}
+
+.mcm-console .iax-sentchip.s0 {
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+
+.mcm-console .iax-sentchip.s1,
+.mcm-console .iax-sentchip.s2 {
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+
+.mcm-console .iax-spark {
+  flex: none;
+  margin-left: auto;
+}
+
+.mcm-console .iax-spark .iax-spark-base {
+  stroke: var(--line);
+  stroke-dasharray: 2 3;
+  stroke-width: 1;
+}
+
+.mcm-console .iax-spark path {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mcm-console .iax-spark path.neg,
+.mcm-console .iax-spark circle.neg {
+  stroke: var(--crit);
+}
+
+.mcm-console .iax-spark circle.neg {
+  fill: var(--crit);
+}
+
+.mcm-console .iax-spark path.pos,
+.mcm-console .iax-spark circle.pos {
+  stroke: var(--ok);
+}
+
+.mcm-console .iax-spark circle.pos {
+  fill: var(--ok);
+}
+
+.mcm-console .iax-spark path.neu,
+.mcm-console .iax-spark circle.neu {
+  stroke: var(--warn);
+}
+
+.mcm-console .iax-spark circle.neu {
+  fill: var(--warn);
+}
+
+.mcm-console .iax-sum {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.mcm-console .iax-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.mcm-console .iax-next-pill {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+
+/* ---------------------------------------------------------- Copilot LIVE ---- */
+
+.mcm-console .ptab .lv {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--live-wash);
+  color: var(--live);
+}
+
+/* ---------------------------------------------------------- messages pane ---- */
+
+.mcm-console .msgs-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mcm-console .msgs-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcm-console .msgs-filter {
+  margin-left: auto;
+}
+
+.mcm-console .msgs-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mcm-console .msgs-day {
+  align-self: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-4);
+  background: var(--surface-3);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.mcm-console .msg {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 86%;
+}
+
+.mcm-console .msg.in {
+  align-self: flex-start;
+}
+
+.mcm-console .msg.out {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.mcm-console .msg .bub {
+  border-radius: var(--r);
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+}
+
+.mcm-console .msg.out .bub {
+  background: var(--accent-wash);
+  border-color: var(--accent-edge);
+}
+
+.mcm-console .msg .msg-subj {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.mcm-console .msg .msg-orig {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+.mcm-console .msg .msg-meta {
+  font-size: 10.5px;
+  color: var(--ink-4);
+}
+
+.mcm-console .msg .msg-status {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+/* Composer — the same dock pattern as Copilot's ask box. */
+.mcm-console .msgs-dock {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+}
+
+.mcm-console .msgs-dock textarea {
+  width: 100%;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12.5px;
+  padding: 8px 10px;
+}
+
+.mcm-console .msgs-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcm-console .msgs-k {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+
+.mcm-console .msgs-send {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mcm-console .msgs-send:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------- Customer 360 ---- */
+
+.mcm-console .c360-brief {
+  border: 1px solid var(--ai-edge);
+  background: var(--ai-wash);
+  border-radius: var(--r);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mcm-console .c360-brief-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--ai-ink);
+}
+
+.mcm-console .c360-brief p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.mcm-console .c360-heard,
+.mcm-console .c360-cb {
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  background: var(--warn-wash);
+  border-radius: var(--r);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mcm-console .c360-heard-head,
+.mcm-console .c360-cb-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--warn);
+}
+
+.mcm-console .c360-heard-quote {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.mcm-console .c360-heard-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcm-console .c360-heard-row .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.mcm-console .c360-heard-row b {
+  font-size: 13px;
+  color: var(--ink);
+  margin-right: 2px;
+}
+
+.mcm-console .c360-cb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.mcm-console .c360-cb-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.mcm-console .c360-addnum {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0 2px;
+}
+
+.mcm-console .c360-addnum input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 9px;
+}
+
+.mcm-console .c360-addnum-hint {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--warn);
+}
+
+.mcm-console .c360-addnum-btn {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mcm-console .c360-tl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcm-console .c360-tl-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.mcm-console .c360-tl-when {
+  flex: none;
+  width: 48px;
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.mcm-console .c360-tl-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.mcm-console .c360-tl-what b {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcm-console .c360-tl-sub {
+  font-size: 10.5px;
+  color: var(--ink-4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------- wrap-up summary extras ---- */
+
+.mcm-console .sum-feel {
+  display: block;
+  width: 100%;
+  height: 64px;
+}
+
+.mcm-console .sum-feel-base {
+  stroke: var(--line);
+  stroke-dasharray: 2 3;
+  stroke-width: 1;
+}
+
+.mcm-console .sum-feel-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.mcm-console .sum-feel-area {
+  stroke: none;
+  opacity: 0.12;
+}
+
+.mcm-console .sum-feel.neg .sum-feel-line {
+  stroke: var(--crit);
+}
+
+.mcm-console .sum-feel.neg .sum-feel-area {
+  fill: var(--crit);
+}
+
+.mcm-console .sum-feel.pos .sum-feel-line {
+  stroke: var(--ok);
+}
+
+.mcm-console .sum-feel.pos .sum-feel-area {
+  fill: var(--ok);
+}
+
+.mcm-console .sum-feel.neu .sum-feel-line {
+  stroke: var(--warn);
+}
+
+.mcm-console .sum-feel.neu .sum-feel-area {
+  fill: var(--warn);
+}
+
+.mcm-console .sum-feel-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--ink-4);
+  margin-top: 2px;
+}
+
+.mcm-console .sum-check-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+}
+
+.mcm-console .sum-check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--surface-3);
+  color: #fff;
+}
+
+.mcm-console .sum-check-box.on {
+  background: var(--live);
+}
+
+/* --------------------------------------------------------------- CRM pane ---- */
+
+.mcm-console .iax-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mcm-console .iax-ticket-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.mcm-console .iax-ticket-meta {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}

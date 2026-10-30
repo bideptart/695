@@ -170,9 +170,14 @@ const buildBill = (seats, addons, cycle, taxRate) => {
 const classifyChange = (from, to, cycle) => {
   if (from.uuid === to.uuid) return "same";
   if (isSalesLed(to)) return "sales";
-  const a = seatPrice(from, cycle);
+  /* "unpriced": the NEW plan has no usable price on this cycle (refused).
+     "from_unpriced": the CURRENT plan has none (live Ultimate: a year cheaper
+     than a month; or a plan no longer listed) - up or down cannot be told, so
+     it is handled like a downgrade: next billing, nothing charged today. */
   const b = seatPrice(to, cycle);
-  if (!b || !a) return "unpriced";
+  if (!b) return "unpriced";
+  const a = seatPrice(from, cycle);
+  if (!a) return "from_unpriced";
   return b.periodCents > a.periodCents ? "upgrade" : "downgrade";
 };
 
@@ -180,8 +185,14 @@ const quotePlanChange = (i) => {
   const kind = classifyChange(i.from, i.to, i.cycle);
   const oldP = seatPrice(i.from, i.cycle);
   const newP = seatPrice(i.to, i.cycle);
-  if (!oldP || !newP) return null;
   const zero = withTax(0, i.policy.taxRate);
+  if (kind === "from_unpriced" && newP) {
+    return {
+      kind, newPeriodCents: newP.periodCents, oldPeriodCents: null, effective: i.renewal, scheduled: true, whenOptions: [], charge: zero,
+      note: "The current plan has no list price on this billing cycle, so the change is made at the next billing. Nothing is charged today.",
+    };
+  }
+  if (!oldP || !newP) return null;
   const base = { kind, newPeriodCents: newP.periodCents, oldPeriodCents: oldP.periodCents };
   if (kind === "same" || kind === "sales" || kind === "unpriced") {
     return Object.assign({}, base, { effective: i.today, scheduled: false, whenOptions: [], charge: zero, note: "No change can be made." });

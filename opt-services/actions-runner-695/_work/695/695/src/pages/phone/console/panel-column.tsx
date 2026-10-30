@@ -13,6 +13,8 @@ import TranscriptPane from './panes/transcript-pane';
 import NotesPane from './panes/notes-pane';
 import HistoryPane from './panes/history-pane';
 import ContactPane from './panes/contact-pane';
+import MessagesPane from './panes/messages-pane';
+import CrmPane from './panes/crm-pane';
 import Turn from './panes/turn';
 import {
   buildBrief,
@@ -24,16 +26,30 @@ import {
   type CopilotCard,
 } from './copilot-adapter';
 
-type PanelTab = 'copilot' | 'summary' | 'transcript' | 'notes' | 'history' | 'contact';
+type PanelTab =
+  | 'copilot'
+  | 'summary'
+  | 'transcript'
+  | 'notes'
+  | 'history'
+  | 'contact'
+  | 'crm'
+  | 'messages';
 type WorkspaceTab = PanelTab | 'record';
 
+/* Tab set and order follow the owner's "MCM Phone Workspace22" prototype
+   (Customer 360 · Copilot · CRM · Notes · Messages); the console's own
+   Transcript, History and Summary tabs stay because they carry real stored
+   data the prototype keeps elsewhere. */
 const TABS: { id: PanelTab; label: string; ai?: boolean }[] = [
+  { id: 'contact', label: 'Customer 360' },
   { id: 'copilot', label: 'Copilot', ai: true },
-  { id: 'summary', label: 'Summary' },
-  { id: 'transcript', label: 'Transcript' },
+  { id: 'crm', label: 'CRM' },
   { id: 'notes', label: 'Notes' },
+  { id: 'messages', label: 'Messages' },
+  { id: 'transcript', label: 'Transcript' },
   { id: 'history', label: 'History' },
-  { id: 'contact', label: 'Contact' },
+  { id: 'summary', label: 'Summary' },
 ];
 
 const TAB_ICON: Partial<Record<PanelTab, import('./icons').ConsoleIconName>> = {
@@ -42,6 +58,8 @@ const TAB_ICON: Partial<Record<PanelTab, import('./icons').ConsoleIconName>> = {
   notes: 'note',
   history: 'clock',
   contact: 'user',
+  crm: 'target',
+  messages: 'send',
 };
 
 type Props = {
@@ -605,6 +623,7 @@ const PanelColumn = (props: Props) => {
             >
               {t.ai ? <Ic n="spark" size={12} fill /> : TAB_ICON[t.id] ? <Ic n={TAB_ICON[t.id]!} size={12} /> : null}
               {t.label}
+              {t.id === 'copilot' && state === 'active' ? <span className="lv">LIVE</span> : null}
               {counts[t.id] ? <span className="cnt">{counts[t.id]}</span> : null}
             </button>
           ))}
@@ -724,7 +743,18 @@ const PanelColumn = (props: Props) => {
                 />
               ) : null}
               {tab === 'contact' ? (
-                <ContactPane session={session} selectedCall={props.selectedCall} />
+                <ContactPane
+                  session={session}
+                  selectedCall={props.selectedCall}
+                  turns={turns}
+                  onOpenHistory={() => setTab('history')}
+                />
+              ) : null}
+              {tab === 'messages' ? (
+                <MessagesPane session={session} selectedCall={props.selectedCall} />
+              ) : null}
+              {tab === 'crm' ? (
+                <CrmPane session={session} selectedCall={props.selectedCall} />
               ) : null}
             </div>
           )}
