@@ -473,7 +473,6 @@ const RecordingListingTable = ({
                 </span>
               </CustomTooltip>
             </div>
-            <p>Manage recordings, archives, and meeting transcripts.</p>
           </div>
         </div>
         {showCount ? (

@@ -167,8 +167,8 @@ const TranslatePanel = ({
             onChange={(e) => void translation.setOriginalVoice(e.target.checked)}
           />
           <span>
-            Also hear their real voice
-            <span className="xl-check-hint"> — quietly, before each translation and under it</span>
+            Hear their real voice first
+            <span className="xl-check-hint"> — then the translation; their voice drops while it plays</span>
           </span>
         </label>
       ) : null}

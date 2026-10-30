@@ -40,9 +40,23 @@ export interface PickableNumber {
     features?: string[] | null;
 }
 
+/* A feature may arrive as a code string or as { name } (as on the Unified
+   reference); anything else is ignored rather than crashing startsWith. */
+const featureCode = (f: unknown): string => {
+    if (typeof f === 'string') return f;
+    if (f && typeof f === 'object' && 'name' in (f as object)) {
+        return String((f as { name?: unknown }).name ?? '');
+    }
+    return '';
+};
+
 // Carrier feature codes as the customer reads them.
 const featureNames = (numbers: PickableNumber[]): string[] => {
-    const codes = new Set(numbers.flatMap((n) => (Array.isArray(n.features) ? n.features : [])));
+    const codes = new Set(
+        numbers.flatMap((n) =>
+            (Array.isArray(n.features) ? n.features : []).map(featureCode).filter(Boolean),
+        ),
+    );
     const out: string[] = [];
     if ([...codes].some((c) => c.startsWith('voice'))) out.push('Voice calls');
     if ([...codes].some((c) => c.startsWith('sms'))) out.push('SMS');

@@ -101,8 +101,8 @@
   margin: 0 0 4px;
 }
 .cx-ph h1 {
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 600;
   letter-spacing: -0.02em;
   margin: 0;
   color: var(--cx-ink);
@@ -372,7 +372,7 @@
 .cx-card-h h3 {
   margin: 0;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--cx-ink);
 }
 .cx-card-h .r {
@@ -817,7 +817,7 @@
 .cx-section-h h3 {
   margin: 0;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .cx-section-h span {
   font-size: 12px;
@@ -961,7 +961,7 @@
 .cx-denied h1 {
   font-size: 22px;
   margin: 0 0 6px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .cx-denied p {
   color: var(--cx-ink-3);
@@ -1159,7 +1159,7 @@ textarea.cx-inp {
 .cx-dh h2 {
   margin: 0;
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .cx-dh .sub {
   font-size: 12.5px;
@@ -1346,4 +1346,322 @@ textarea.cx-inp {
 .cx .cx-cname b,
 .cx .cx-cc .top b {
   font-weight: 800;
+}
+
+/* ============================================================
+   Site look for every Campaign-area page (28 Oct 2026)
+   The same pieces as the rest of the site: plain-font figures, the
+   segmented toggle (light-blue track, white open tab), the 42px search,
+   sentence-case labels, and stat cards with an icon tile in the corner.
+   ============================================================ */
+.cx .cx-kpi .v,
+.cx .cx-num,
+.cx .cx-seg button .n {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.cx .cx-kpi .v {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.cx .cx-kpi .v.sm {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 29px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-kpi > b,
+.cx .cx-kpi-top b {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--cx-ink-3);
+}
+.cx .cx-kpi .s {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* stat cards with icons */
+.cx .cx-kpis.with-ic {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.cx .cx-kpis.with-ic .cx-kpi {
+  padding: 14px 14px 14px 16px;
+  border-radius: 14px;
+}
+.cx .cx-kpi-top {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.cx .cx-kpi-top b {
+  flex: 1;
+  min-width: 0;
+  padding-top: 5px;
+  line-height: 1.3;
+}
+.cx .cx-kpi-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #2563eb;
+  box-shadow: inset 0 0 0 1px #dbeafe;
+}
+.cx .cx-kpi-ic svg {
+  width: 15px;
+  height: 15px;
+}
+.cx .cx-kpi.is-warn .cx-kpi-ic {
+  background: #fff7ed;
+  color: #c2410c;
+  box-shadow: inset 0 0 0 1px #fed7aa;
+}
+.cx .cx-kpi.is-bad .cx-kpi-ic {
+  background: #fef2f2;
+  color: #dc2626;
+  box-shadow: inset 0 0 0 1px #fecaca;
+}
+.cx .cx-kpi.is-ok .cx-kpi-ic {
+  background: #ecfdf5;
+  color: #059669;
+  box-shadow: inset 0 0 0 1px #a7f3d0;
+}
+.dark .cx .cx-kpi-ic {
+  background: rgba(37, 99, 235, 0.14);
+  color: #93c5fd;
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.3);
+}
+.cx .cx-kpis.with-ic .cx-kpi .v {
+  margin: 0 0 4px;
+  line-height: 1.2;
+}
+
+/* segmented toggle */
+.cx .cx-seg {
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: #eff4ff;
+}
+.dark .cx .cx-seg {
+  background: #142039;
+}
+.cx .cx-seg button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #6b7891;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.cx .cx-seg button:hover:not(:disabled) {
+  color: #0d1526;
+}
+.cx .cx-seg button[aria-pressed='true'] {
+  background: #fff;
+  color: #0d1526;
+  box-shadow: 0 1px 3px rgba(37, 76, 150, 0.06);
+}
+.dark .cx .cx-seg button[aria-pressed='true'] {
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+}
+.cx .cx-seg button .n {
+  margin-left: 6px;
+  opacity: 1;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+.cx .cx-seg button[aria-pressed='true'] .n {
+  color: #2563eb;
+}
+
+/* search */
+.cx .cx-sbox {
+  height: 42px;
+  gap: 9px;
+  padding: 0 13px;
+  border: 1px solid #dce8ff;
+  border-radius: 10px;
+  background: var(--cx-surface);
+  font-size: 13.5px;
+}
+.cx .cx-sbox svg {
+  width: 16px;
+  height: 16px;
+}
+.cx .cx-sbox:focus-within {
+  border-color: var(--cx-accent);
+  box-shadow: 0 0 0 3px var(--cx-accent-bg);
+}
+.cx .cx-sbox input:focus-visible {
+  outline: 0;
+}
+
+/* a toolbar that heads its card */
+.cx .cx-cardbar {
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--cx-line);
+}
+
+/* ---- stat strip (replaces the separate stat cards) ----
+   One card; the figures sit in equal cells split by hairlines, label then
+   figure then a one-line note. Each cell draws its own right and bottom
+   line and the card clips the outer ones, so the rule holds however many
+   columns the screen allows. No icons: the label says what it is. */
+.cx .cx-kpis {
+  gap: 0;
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-line);
+  border-radius: 14px;
+  box-shadow: var(--cx-shadow);
+  overflow: hidden;
+}
+.cx .cx-kpis .cx-kpi {
+  padding: 16px 14px 16px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow:
+    1px 0 0 var(--cx-line),
+    0 1px 0 var(--cx-line);
+}
+.cx .cx-kpis .cx-kpi > b,
+.cx .cx-kpis .cx-kpi-top b {
+  display: block;
+  margin-bottom: 8px;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .cx-kpis .cx-kpi-top {
+  margin-bottom: 0;
+}
+.cx .cx-kpis .cx-kpi-ic {
+  display: none;
+}
+.cx .cx-kpis .cx-kpi .v {
+  margin: 0 0 6px;
+  font-size: 26px;
+  line-height: 1.1;
+}
+.cx .cx-kpis .cx-kpi .v small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cx-ink-3);
+}
+.cx .cx-kpis .cx-kpi .v.sm {
+  font-size: 16px;
+  line-height: 29px;
+}
+.cx .cx-kpis .cx-kpi .s {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cx-ink-3);
+}
+
+/* The strip's cells always share the full width: a flex row, so a 4-figure
+   strip is four equal cells (the grid capped it at 3 below 1320px and left a
+   hole), and on a narrow screen the wrapped cells stretch to fill the row. */
+.cx .cx-kpis {
+  display: flex;
+  flex-wrap: wrap;
+}
+.cx .cx-kpis .cx-kpi {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+/* empty states: the site's soft icon tile */
+.cx .cx-empty {
+  gap: 6px;
+  padding: 40px 16px;
+}
+.cx .cx-empty > svg.cx-i {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 6px;
+  padding: 13px;
+  border-radius: 16px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+.dark .cx .cx-empty > svg.cx-i {
+  background: rgba(37, 99, 235, 0.14);
+  color: #93c5fd;
+}
+.cx .cx-empty b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cx .cx-empty span {
+  font-size: 13px;
+}
+
+/* Tables across the Campaign area: sentence-case headers and roomier rows,
+   as on the Campaigns list. */
+.cx .cx-tbl th {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cx .cx-tbl td:not(.empty) {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.cx .cx-tbl th:first-child,
+.cx .cx-tbl td:first-child:not(.empty) {
+  padding-left: 20px;
+}
+
+/* ⓘ beside a page title: the page's description on hover (as on Video) */
+.cx .cx-ph h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx .cx-ph-info {
+  display: inline-flex;
+  color: var(--cx-ink-4);
+  cursor: help;
+  border-radius: 50%;
+  transition: color 0.15s ease;
+}
+.cx .cx-ph-info:hover,
+.cx .cx-ph-info:focus-visible {
+  color: var(--cx-accent);
+}
+.cx .cx-ph-info svg {
+  width: 16px;
+  height: 16px;
+}
+.cx-ph-tip {
+  display: block;
+  max-width: 300px;
+  line-height: 1.45;
 }

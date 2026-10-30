@@ -26,8 +26,22 @@ import {
 import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { INBOUND_SESSION_CHOICES } from '@/lib/campaign-inbound-mode';
+import {
+  LEAD_ORDER_CHOICES,
+  LEAD_ORDER_HELP,
+  PACING_HELP,
+  PACING_MODE_CHOICES,
+  PROGRESSIVE_PACING_HELP,
+  SERVER_UPDATE_NOTE,
+  appliesLeadOrder,
+  holdAgentHelp,
+  holdAgentOf,
+  leadOrderOf,
+  pacingFeatures,
+  pacingModeOf,
+} from '@/lib/campaign-pacing-v2';
 
-const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
+const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus, isEditMode }) => {
   const { data: voicemailList = [] } = useQuery({
     queryKey: ['useGetVoicemails'],
     queryFn: () =>
@@ -69,6 +83,25 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
     },
     staleTime: 60 * 60 * 1000,
   });
+
+  /* Lead order, fixed / adaptive ratio and the hold switch are only offered
+     once the server says it honours them (MCM_CAMPAIGN_PACING_V2, in the
+     calling-rules answer above). Before that a save dropped all three, so the
+     controls show what the dialer does today, disabled, and say why. */
+  const pacingServer = pacingFeatures(callingRules);
+  const locked = isCampaignLocked(campaignStatus, dialMethod);
+  const pacingV2Locked = locked || !pacingServer.ready;
+  const dialerSetting = watch('dialerSetting') || {};
+  const leadOrder = leadOrderOf(dialerSetting);
+  const pacingMode = pacingModeOf(dialerSetting);
+  const holdAgent = holdAgentOf(dialMethod, dialerSetting);
+  const ratioLabel =
+    PACING_MODE_CHOICES.find((choice) => choice.value === pacingMode)?.ratioLabel || 'Max calls per free agent';
+  const serverNote = !pacingServer.ready ? (
+    <p className="mcm-cw-field-note text-xs text-amber-700" data-testid="pacing-v2-server-note">
+      {SERVER_UPDATE_NOTE} Until then the dialer keeps doing what is shown.
+    </p>
+  ) : null;
 
   /* Where this campaign's leads actually are, sampled from the lead groups it
      was given (src/hooks/use-campaign-lead-countries.ts). Only asked for on an
@@ -419,35 +452,113 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         <div>
         </div>
 
+        {/* Which lead is dialled next. Every mode with a lead list: the
+            dialer's own pick and the leads an agent is handed by hand both
+            follow it (campaign-api DialerEngine.claimLeads and the agent's
+            lead buffer). A lead booked for later is held back whatever the
+            order - the order only ranks the leads that are due. */}
+        {appliesLeadOrder(dialMethod) ? (
+          <div className="mcm-cw-card w-full flex flex-col gap-3" data-testid="lead-order-card">
+            <div className="mcm-cw-card-head">
+              <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-md">Which lead is dialled next</h3>
+              <p className="mcm-cw-card-help text-xs text-gray-500">{LEAD_ORDER_HELP}</p>
+            </div>
+            <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
+              <CustomSelect
+                label="Lead order"
+                placeholder="Select Option"
+                isDisabled={pacingV2Locked}
+                options={LEAD_ORDER_CHOICES.map((choice) => {
+                  const unavailable =
+                    choice.unavailable ||
+                    (pacingServer.ready && !pacingServer.leadOrders.includes(choice.value)
+                      ? SERVER_UPDATE_NOTE
+                      : '');
+                  return {
+                    label: unavailable ? `${choice.label} (needs a server update)` : choice.label,
+                    value: choice.value,
+                    isDisabled: Boolean(unavailable),
+                  };
+                })}
+                handleChange={(e: ISELECTVALUE | null) => {
+                  if (!e?.value) return;
+                  setValue('dialerSetting.lead_order', e.value, { shouldDirty: true });
+                }}
+                value={{
+                  value: leadOrder,
+                  label: LEAD_ORDER_CHOICES.find((choice) => choice.value === leadOrder)?.label || '',
+                }}
+                menuPlacement="auto"
+              />
+              <div className="flex flex-col justify-end gap-1">
+                <p className="text-xs text-gray-600" data-testid="lead-order-hint">
+                  {LEAD_ORDER_CHOICES.find((choice) => choice.value === leadOrder)?.hint}
+                </p>
+                <p className="text-[11px] leading-snug text-gray-500">
+                  {LEAD_ORDER_CHOICES.find((choice) => choice.value === 'highest_priority')?.unavailable}
+                </p>
+              </div>
+            </div>
+            {serverNote}
+          </div>
+        ) : null}
+
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
-          <div className="mcm-cw-card w-full flex flex-col gap-3">
+          <div className="mcm-cw-card w-full flex flex-col gap-3" data-testid="pacing-card">
             <div className="mcm-cw-card-head">
               <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-md">Pacing</h3>
               <p className="mcm-cw-card-help text-xs text-gray-500">
-                {dialMethod === DIALER_TYPE.PREDICTIVE
-                  ? 'The dialer places more calls than there are free agents, then corrects itself from the answer rate. Keep the abandon cap where your regulations put it.'
-                  : 'The dialer places one call for each free agent, so nobody answers to silence. Only the line ceiling applies.'}
+                {dialMethod === DIALER_TYPE.PREDICTIVE ? PACING_HELP : PROGRESSIVE_PACING_HELP}
               </p>
             </div>
+            {dialMethod === DIALER_TYPE.PREDICTIVE ? (
+              <RadioGroup
+                className="mcm-cw-radio-cards mcm-cw-radio-cards--described grid grid-cols-1 gap-2 md:grid-cols-2"
+                value={pacingMode}
+                disabled={pacingV2Locked}
+                onValueChange={(value) => setValue('dialerSetting.pacing_mode', value, { shouldDirty: true })}
+                data-testid="pacing-mode"
+              >
+                {PACING_MODE_CHOICES.map((choice) => (
+                  <label
+                    key={choice.value}
+                    htmlFor={`pacing-mode-${choice.value}`}
+                    className="mcm-cw-radio-card mcm-cw-radio-card--described flex items-start gap-2 cursor-pointer"
+                  >
+                    <RadioGroupItem value={choice.value} id={`pacing-mode-${choice.value}`} className="mt-0.5" />
+                    <span className="flex flex-col gap-0.5">
+                      <span data-slot="label" className="text-sm font-medium">
+                        {choice.label}
+                      </span>
+                      <span className="mcm-cw-radio-card-help text-xs text-gray-500">{choice.help}</span>
+                    </span>
+                  </label>
+                ))}
+              </RadioGroup>
+            ) : null}
             <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
+              {/* The engine reads 0 as "no limit" (pacing.computeLinesToOpen
+                  applies a ceiling only above 0; there is no company ceiling
+                  behind it). A new campaign must still name one (schema.ts);
+                  an older campaign may keep its stored 0. */}
               <Input
-                label="Line ceiling (calls open at once; 0 on an older campaign = the company ceiling)"
+                label={isEditMode ? 'Line ceiling (0 = no limit)' : 'Line ceiling (calls open at once)'}
                 type="number"
                 min={0}
                 max={500}
-                disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                disabled={locked}
                 {...register('dialerSetting.max_lines')}
                 error={(errors?.dialerSetting as any)?.max_lines?.message}
               />
               {dialMethod === DIALER_TYPE.PREDICTIVE ? (
                 <>
                   <Input
-                    label="Max calls per free agent"
+                    label={ratioLabel}
                     type="number"
                     step="0.1"
                     min={1}
                     max={15}
-                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    disabled={locked}
                     {...register('dialerSetting.max_calls_per_agent')}
                     error={(errors?.dialerSetting as any)?.max_calls_per_agent?.message}
                   />
@@ -468,7 +579,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     step="0.1"
                     min={0.1}
                     max={3}
-                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    disabled={locked}
                     {...register('dialerSetting.target_abandon_rate')}
                     error={(errors?.dialerSetting as any)?.target_abandon_rate?.message}
                   />
@@ -477,27 +588,30 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     type="number"
                     min={0}
                     max={60}
-                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    disabled={locked}
                     {...register('dialerSetting.compliance_abandon_seconds')}
                     error={(errors?.dialerSetting as any)?.compliance_abandon_seconds?.message}
                   />
                   {/* Predictive needs a crowd to forecast from. Below the floor the
                       campaign paces one call per free agent, which is honest rather
                       than a guess with the customer's time. The reference guidance
-                      is fifteen consistently active agents. */}
-                  <Input
-                    label="Agents needed before dialling ahead"
-                    type="number"
-                    min={1}
-                    max={50}
-                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
-                    {...register('dialerSetting.min_agents_for_predictive')}
-                  />
+                      is fifteen consistently active agents. A fixed ratio has no
+                      floor (the owner's rule), so the field is Adaptive only. */}
+                  {pacingMode === 'adaptive' ? (
+                    <Input
+                      label="Agents needed before dialling ahead"
+                      type="number"
+                      min={1}
+                      max={50}
+                      disabled={locked}
+                      {...register('dialerSetting.min_agents_for_predictive')}
+                    />
+                  ) : null}
                   <div className="mcm-cw-switch-field flex flex-col gap-1">
                     <div className="mcm-cw-switch-head flex items-center gap-2">
                       <p className="text-gray-900 font-medium text-sm">Dial ahead of agents becoming free</p>
                       <Switch
-                        disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                        disabled={locked}
                         onCheckedChange={(checked) => setValue('dialerSetting.dial_ahead', checked, { shouldDirty: true })}
                         checked={watch('dialerSetting.dial_ahead') !== false}
                       />
@@ -509,6 +623,30 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 </>
               ) : null}
             </div>
+            {/* Hold a free agent before each call: campaign-api already reads
+                reserve_agent_before_dial (pacing.reserveAgentsEnabled - unset
+                is on for Progressive, off for Predictive), so the switch starts
+                on exactly what the dialer does today. */}
+            <div
+              className="mcm-cw-switch-field mcm-cw-switch-field--split flex w-full flex-col gap-1 border-t border-gray-100 pt-3"
+              data-testid="hold-agent-field"
+            >
+              <div className="mcm-cw-switch-head flex items-center gap-2">
+                <p className="text-gray-900 font-medium text-sm">Hold a free agent before each call</p>
+                <Switch
+                  disabled={pacingV2Locked}
+                  onCheckedChange={(checked) =>
+                    setValue('dialerSetting.reserve_agent_before_dial', checked, { shouldDirty: true })
+                  }
+                  checked={holdAgent}
+                  aria-label="Hold a free agent before each call"
+                />
+              </div>
+              <p className="text-xs text-gray-500" data-testid="hold-agent-help">
+                {holdAgentHelp(dialMethod, holdAgent)}
+              </p>
+            </div>
+            {serverNote}
           </div>
         ) : null}
 

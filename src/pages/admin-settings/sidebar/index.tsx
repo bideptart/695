@@ -8,10 +8,13 @@ import {
 } from '@/components/ui/accordion';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
+import { tabPath } from '@/pages/admin-settings/licensing/slugs';
+import { bestActivePath, isUnder } from '@/lib/sidebar-active';
+import { prefetchBilling } from '@/pages/admin-settings/licensing/memory';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
 import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
@@ -544,21 +547,43 @@ export const adminSettingArr = (
       ].filter(Boolean),
     },
     {
-      /* Billing's pages come from one shared list, so this menu and the router
-         cannot drift apart. Admin-only, because who may look at the company's
-         money is a question about the person, not about which calling features
-         the company has bought. */
+      /* Licensing: one subscription, a plan per seat (the prototype's left menu,
+         in its order). Offered to administrators; each tab is a screen of
+         /admin-settings/licensing, which says so plainly when the server side
+         is not installed yet. */
       title: 'Billing',
       type: 'accordion',
-      value: 'billing',
+      value: 'licensing',
       icon: 'Billing',
-      enabled: Boolean(IS_ADMIN),
-      visible: Boolean(IS_ADMIN),
-      children: BILLING_SECTIONS.map((section) => ({
-        title: section.label,
-        path: ABSOLUTE(section),
-        icon: section.icon,
-      })),
+      /* Everyone signed in sees their own part of it; the server decides the
+         person's role and what each tab may show or do (prices are hidden for
+         every role but the Account Owner). */
+      enabled: true,
+      visible: true,
+      children: [
+        ['My Plans', 'my-plans'],
+        ['Subscription', 'subscription'],
+        ['Locations', 'locations'],
+        ['License Assignment', 'license-assignment'],
+        ['Add-ons', 'add-ons'],
+        ['Usage & Limits', 'usage'],
+        ['Billing & Orders', 'billing-orders'],
+      ]
+        .filter(([, tab]) =>
+          IS_ADMIN || IS_ACCOUNT_ADMIN ? true : ['my-plans', 'subscription', 'add-ons'].includes(tab),
+        )
+        .map(([title, tab]) => ({ title, path: tabPath(tab), icon: 'BillingPlanIcon' }))
+        /* The two records that still live on the existing billing pages, where the
+           money is really taken and the invoices really are: adding credits (Stripe)
+           and the invoice list. Everything else the old Billing menu offered is now
+           inside the seven tabs above. The old pages stay reachable by address. */
+        .concat(
+          (IS_ADMIN ? BILLING_SECTIONS : []).filter((section) => section.path === 'purchase' || section.path === 'invoices').map((section) => ({
+            title: section.path === 'purchase' ? 'Add credits' : 'Invoices',
+            path: ABSOLUTE(section),
+            icon: section.icon,
+          })),
+        ),
     },
     {
       key: 'admin-settings.compliance',
@@ -611,6 +636,16 @@ const Sidebar = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user = {} } = useUser();
+  /* Get the Billing data and screens ready while the person is elsewhere in Admin,
+     so that opening Billing shows a finished page. */
+  const prefetchUid = String((user as { user_info?: { uuid?: string } })?.user_info?.uuid ?? '');
+  useEffect(() => {
+    if (!prefetchUid) return;
+    const w = window as unknown as { requestIdleCallback?: (f: () => void) => number };
+    const run = () => void prefetchBilling(prefetchUid);
+    if (w.requestIdleCallback) w.requestIdleCallback(run);
+    else window.setTimeout(run, 1200);
+  }, [prefetchUid]);
   const { features, companyFeatures } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
@@ -643,10 +678,10 @@ const Sidebar = () => {
       .filter(Boolean);
   }, [settingsItems, navSearch]);
   const matchesChildItem = (child: any) =>
-    (child?.path ? pathname?.startsWith(child.path) : false) ||
+    (child?.path ? isUnder(pathname, child.path) : false) ||
     child?.extraActiveTab?.some((segment: string) => pathname?.includes(segment));
   const matchesTopLevelItem = (item: any) =>
-    (item?.path ? pathname?.startsWith(item.path) : false) ||
+    (item?.path ? isUnder(pathname, item.path) : false) ||
     item?.children?.some((child: any) => matchesChildItem(child));
 
   const activeItem = useMemo(() => {
@@ -654,6 +689,16 @@ const Sidebar = () => {
     const matchedParent = settingsItems?.find((item: any) => matchesTopLevelItem(item));
     return matchedParent?.value || '';
   }, [pathname, settingsItems]);
+
+  /* Every entry the sidebar can show, flat, to pick the one to highlight. */
+  const activePath = useMemo(
+    () =>
+      bestActivePath(
+        pathname ?? '',
+        (settingsItems ?? []).flatMap((item: any) => [item, ...((item?.children as any[]) ?? [])]),
+      ),
+    [pathname, settingsItems],
+  );
 
   const hasManualActiveItem = manualActiveItem?.pathname === pathname;
   const openAccordionItem = hasManualActiveItem ? manualActiveItem.value : activeItem;
@@ -745,7 +790,7 @@ const Sidebar = () => {
                             return (
                               <Tile
                                 key={index}
-                                {...{ title, path, icon, extraActiveTab, children, enabled }}
+                                {...{ title, path, icon, extraActiveTab, children, enabled, activePath }}
                               />
                             );
                           },
@@ -755,7 +800,7 @@ const Sidebar = () => {
                   </Accordion>
                 );
               } else {
-                return <Tile key={index} {...{ title, path, icon, children, enabled }} />;
+                return <Tile key={index} {...{ title, path, icon, children, enabled, activePath }} />;
               }
             },
           )}
@@ -767,13 +812,15 @@ const Sidebar = () => {
 
 export default Sidebar;
 
-const Tile = ({ title, path, icon, extraActiveTab, children, enabled }: any) => {
+const Tile = ({ title, path, icon, extraActiveTab, children, enabled, activePath }: any) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isEnabled = enabled !== false;
 
   const isActive =
-    pathname === path || extraActiveTab?.some((segment: string) => pathname?.includes(segment));
+    activePath !== undefined
+      ? Boolean(path) && path === activePath
+      : pathname === path || extraActiveTab?.some((segment: string) => pathname?.includes(segment));
   const isChildrenExist = Boolean(children && children?.length);
   return (
     <div

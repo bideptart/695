@@ -234,7 +234,7 @@
 }
 .vmx .vmx-empty h4 {
   color: var(--text-primary);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.9375rem;
   margin: 0.625rem 0 0.25rem;
 }

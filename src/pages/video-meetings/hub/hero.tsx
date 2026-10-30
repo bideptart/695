@@ -31,10 +31,6 @@ const Hero = ({ ongoing, actions }: { ongoing: any[]; actions: MeetingActions })
       </div>
       <div className="vmx-hero-main">
         <h1>Video Meetings</h1>
-        <p>
-          Connect securely with your team and clients. Start, schedule, or join high-quality video conferences
-          instantly.
-        </p>
         <div className="vmx-hero-meta">
           {liveNames.length > 0 && (
             <>

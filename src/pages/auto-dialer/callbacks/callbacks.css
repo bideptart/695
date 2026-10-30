@@ -132,3 +132,23 @@
     width: 100%;
   }
 }
+
+/* the list header's summary line (28 Oct 2026) */
+.cx.cx-cb .cx-cb-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cx-ink-3);
+  white-space: nowrap;
+}
+.cx.cx-cb .cx-cb-sum i {
+  font-style: normal;
+  color: var(--cx-ink-4);
+}
+.cx.cx-cb .cx-cb-sum .is-bad {
+  color: var(--cx-bad);
+  font-weight: 600;
+}

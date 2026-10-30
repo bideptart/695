@@ -373,3 +373,335 @@
 .cx.cx-cl .cx-cl-team {
   font-weight: 600;
 }
+
+/* Campaigns list, matched to the rest of the site: plain-sans figures, the
+   site search bar and segmented toggle, and a Team column that truncates so
+   the Actions column always fits inside the card. */
+.cx.cx-cl .cx-num,
+.cx.cx-cl .cx-cl-zero,
+.cx.cx-cl .cx-cl-tbl .cx-cl-lnk.cx-num {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.cx.cx-cl .cx-sbox {
+  height: 42px;
+  min-width: 280px;
+  gap: 9px;
+  padding: 0 13px;
+  border: 1px solid #dce8ff;
+  border-radius: 10px;
+  background: var(--cx-surface);
+  font-size: 13.5px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.cx.cx-cl .cx-sbox svg {
+  width: 16px;
+  height: 16px;
+}
+.cx.cx-cl .cx-sbox:focus-within {
+  border-color: var(--cx-accent);
+  box-shadow: 0 0 0 3px var(--cx-accent-bg);
+}
+.cx.cx-cl .cx-sbox input:focus-visible {
+  outline: 0;
+}
+.cx.cx-cl .cx-seg {
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: #eff4ff;
+}
+.dark .cx.cx-cl .cx-seg {
+  background: #142039;
+}
+.cx.cx-cl .cx-seg button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: #6b7891;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.cx.cx-cl .cx-seg button:hover {
+  color: #0d1526;
+}
+.cx.cx-cl .cx-seg button[aria-pressed='true'] {
+  background: #fff;
+  color: #0d1526;
+  box-shadow: 0 1px 3px rgba(37, 76, 150, 0.06);
+}
+.dark .cx.cx-cl .cx-seg button[aria-pressed='true'] {
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+}
+.cx.cx-cl .cx-seg button .n {
+  font-family: inherit;
+}
+.cx.cx-cl .cx-cl-team > div {
+  min-width: 0;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The five stat cards stay on one row while they fit, instead of a 3 + 2
+   grid with a hole in it. */
+
+/* At laptop widths the table must still fit its card with every Actions
+   button showing: tighter cells, names and teams cut with an ellipsis. */
+@media (max-width: 1440px) {
+  .cx.cx-cl .cx-cl-tbl th,
+  .cx.cx-cl .cx-cl-tbl td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .cx.cx-cl .cx-cl-tbl th:first-child,
+  .cx.cx-cl .cx-cl-tbl td:first-child {
+    padding-left: 14px;
+  }
+  .cx.cx-cl .cx-cl-tbl th:last-child,
+  .cx.cx-cl .cx-cl-tbl td:last-child {
+    padding-right: 12px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-cname b,
+  .cx.cx-cl .cx-cl-meta {
+    max-width: 226px;
+  }
+  .cx.cx-cl .cx-cl-team > svg {
+    display: none;
+  }
+  .cx.cx-cl .cx-cl-team > div {
+    max-width: 130px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-prog {
+    min-width: 76px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-health {
+    max-width: 130px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-acts {
+    gap: 2px;
+  }
+  .cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* ---- round 3: calmer page ----
+   Stat cards: sentence-case labels, one-line notes. Table: sentence-case
+   headers, two-line rows (name; mode chip + site and dates), borderless
+   action icons. */
+.cx.cx-cl .cx-cl-tbl th {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-tbl .cx-cname b {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx.cx-cl .cx-cl-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 3px;
+}
+.cx.cx-cl .cx-cl-meta .cx-cl-inmode {
+  flex: none;
+  margin-top: 0;
+}
+.cx.cx-cl .cx-cl-meta .cx-mode {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 7px;
+  line-height: 18px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-cname .cx-cl-where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-queue {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx.cx-cl .cx-cl-tbl .cx-health {
+  -webkit-line-clamp: 1;
+  font-size: 12px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib {
+  border-color: transparent;
+  background: transparent;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-tbl .cx-acts .cx-ib:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
+}
+
+/* ---- round 4: stat cards with icon tiles; search and filters head the
+   table card ---- */
+
+.cx.cx-cl .cx-cl-bar {
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--cx-line);
+}
+.cx.cx-cl .cx-cl-bar .cx-sbox {
+  flex: 0 1 320px;
+  min-width: 220px;
+  height: 38px;
+}
+.cx.cx-cl .cx-seg button .n {
+  margin-left: 6px;
+  opacity: 1;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+.cx.cx-cl .cx-seg button[aria-pressed='true'] .n {
+  color: #2563eb;
+}
+
+/* ---- round 5: stat card layout ----
+   The label reads in full on the left (small, grey), the icon tile sits in
+   the top-right corner, then the figure and its note. The search box gives
+   way so the state filter stays on the same line. */
+.cx.cx-cl .cx-cl-bar {
+  flex-wrap: nowrap;
+}
+.cx.cx-cl .cx-cl-bar .cx-sbox {
+  flex: 1 1 240px;
+  min-width: 180px;
+  max-width: 340px;
+}
+.cx.cx-cl .cx-cl-bar .cx-seg {
+  flex: none;
+  flex-wrap: nowrap;
+}
+@media (max-width: 1100px) {
+  .cx.cx-cl .cx-cl-bar {
+    flex-wrap: wrap;
+  }
+  .cx.cx-cl .cx-cl-bar .cx-seg {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+/* ---- round 6: room to breathe ----
+   Taller rows and wider cells; the mode reads as plain text before the
+   dates (the site is in the tooltip); three action icons and a More menu. */
+.cx.cx-cl .cx-cl-tbl tbody td {
+  padding-top: 15px;
+  padding-bottom: 15px;
+}
+.cx.cx-cl .cx-cl-tbl th {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.cx.cx-cl .cx-cl-tbl th,
+.cx.cx-cl .cx-cl-tbl td {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.cx.cx-cl .cx-cl-tbl th:first-child,
+.cx.cx-cl .cx-cl-tbl td:first-child {
+  padding-left: 20px;
+}
+.cx.cx-cl .cx-cl-tbl th:last-child,
+.cx.cx-cl .cx-cl-tbl td:last-child {
+  padding-right: 16px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-cname b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cx.cx-cl .cx-cl-meta {
+  gap: 0;
+  margin-top: 4px;
+}
+.cx.cx-cl .cx-cl-meta .cx-mode {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: inherit;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-meta .cx-mode svg {
+  display: none;
+}
+.cx.cx-cl .cx-cl-meta .cx-cl-inmode::after {
+  content: '·';
+  margin: 0 6px;
+  color: var(--cx-ink-4);
+}
+.cx.cx-cl .cx-cl-team > div {
+  line-height: 1.35;
+}
+.cx.cx-cl .cx-cl-sub {
+  margin-top: 3px;
+}
+.cx.cx-cl .cx-cl-tbl .cx-acts,
+.cx.cx-cl .cx-cl-tbl .cx-acts {
+  gap: 6px;
+}
+.cx-cl-more {
+  min-width: 150px;
+}
+
+/* ---- the figures as one line under the title (no stat block) ---- */
+.cx.cx-cl .cx-ph p.cx-desc {
+  max-width: none;
+  margin-top: 6px;
+}
+.cx.cx-cl .cx-cl-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 4px;
+  font-size: 13px;
+  color: var(--cx-ink-3);
+}
+.cx.cx-cl .cx-cl-stats > span {
+  white-space: nowrap;
+}
+.cx.cx-cl .cx-cl-stats > span + span::before {
+  content: '·';
+  margin: 0 10px;
+  color: var(--cx-ink-4);
+}
+.cx.cx-cl .cx-cl-stats b {
+  font-weight: 600;
+  color: var(--cx-ink);
+  font-variant-numeric: tabular-nums;
+}
+.cx.cx-cl .cx-cl-stats .is-bad,
+.cx.cx-cl .cx-cl-stats .is-bad b {
+  color: var(--cx-bad);
+}
+.cx.cx-cl .cx-ph {
+  margin-bottom: 18px;
+}

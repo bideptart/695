@@ -561,6 +561,23 @@ const CallScripts = () => {
     </div>
   ) : null;
 
+  const viewSwitch = (
+    <Seg
+      label="Scripts or templates"
+      value={view}
+      onChange={(v) => {
+        setView(v);
+        setSelectedId('');
+        closeEditor();
+      }}
+      options={[
+        { value: 'scripts', label: 'Scripts' },
+        { value: 'templates', label: 'Templates' },
+      ]}
+    />
+  );
+  const showSplit = !isLoading && (rows.length > 0 || Boolean(editing));
+
   const noun = view === 'templates' ? (total === 1 ? 'template' : 'templates') : total === 1 ? 'script' : 'scripts';
   const left = (
     <Card
@@ -573,6 +590,7 @@ const CallScripts = () => {
         </span>
       }
     >
+      <div className="cx-toolbar cx-cardbar cx-scr-viewbar">{viewSwitch}</div>
       <div className="cx-scr-list" role="listbox" aria-label={view === 'templates' ? 'Templates' : 'Scripts'}>
         {rows.map((row) => (
           <button
@@ -585,9 +603,11 @@ const CallScripts = () => {
             title={editing ? 'Save or throw away the change first.' : undefined}
             onClick={() => setSelectedId(idOf(row))}
           >
-            <b>{row?.name || 'Untitled script'}</b>
+            <span className="cx-scr-srow-top">
+              <b>{row?.name || 'Untitled script'}</b>
+              {statusTag(row)}
+            </span>
             <span>{rowLine(row)}</span>
-            {statusTag(row)}
           </button>
         ))}
       </div>
@@ -597,9 +617,8 @@ const CallScripts = () => {
   return (
     <CxPage className="cx-scr-page">
       <PageHead
-        eyebrow="Campaign · setup"
         title="Call scripts"
-        desc="What the agent says and asks. Answers are saved to the person's record, so the next call — and the reports — can use them."
+        info="What the agent says and asks. Answers are saved to the person's record, so the next call — and the reports — can use them."
         actions={
           <>
             <Btn icon={Eye} reason={selected ? '' : 'Pick a script first.'} onClick={() => setPreviewOpen(true)}>
@@ -614,23 +633,11 @@ const CallScripts = () => {
       {!canEdit ? (
         <ViewOnly>Scripts are written by owners and supervisors; you can read them and see them as an agent.</ViewOnly>
       ) : null}
-      <div className="cx-toolbar cx-scr-toolbar">
-        <Seg
-          label="Scripts or templates"
-          value={view}
-          onChange={(v) => {
-            setView(v);
-            setSelectedId('');
-            closeEditor();
-          }}
-          options={[
-            { value: 'scripts', label: 'Scripts' },
-            { value: 'templates', label: 'Templates' },
-          ]}
-        />
-      </div>
+      {/* With the list on screen the switch heads the list column; while
+          loading or empty it stands on its own above the card. */}
+      {showSplit ? null : <div className="cx-toolbar cx-scr-toolbar">{viewSwitch}</div>}
 
-      {isLoading ? (
+      {!showSplit && isLoading ? (
         <Card>
           <div className="cx-card-b cx-scr-wait">Loading {view === 'templates' ? 'templates' : 'scripts'}…</div>
         </Card>

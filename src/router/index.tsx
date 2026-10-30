@@ -1,4 +1,5 @@
-import { createBrowserRouter, Outlet, Navigate } from 'react-router-dom';
+import { createBrowserRouter, Outlet, Navigate, useParams } from 'react-router-dom';
+import { BILLING_BASE, LICENSING_SLUGS, slugOf, tabOfSlug } from '@/pages/admin-settings/licensing/slugs';
 import {
   ABSOLUTE,
   BILLING_REDIRECTS,
@@ -169,6 +170,7 @@ const Pricing = lazy(() => import('@/pages/pricing'));
 const SignUp = lazy(() => import('@/pages/signup'));
 const SignUpPayment = lazy(() => import('@/pages/signup/payment'));
 const GetStarted = lazy(() => import('@/pages/get-started'));
+const SignUpLicensing = lazy(() => import('@/pages/signup-licensing'));
 const PaymentSuccess = lazy(() => import('@/pages/signup/payment-success'));
 const PhoneLines = lazy(() => import('@/pages/signup/phone-lines'));
 const RecordingDetails = lazy(() => import('@/pages/video-meetings/recordings/recording-details'));
@@ -229,6 +231,12 @@ const CostCentres = lazy(() => import('@/pages/admin-settings/billing/cost-centr
 const BillingUsage = lazy(() => import('@/pages/admin-settings/billing/usage'));
 const BillingResources = lazy(() => import('@/pages/admin-settings/billing/resources'));
 const BillingModules = lazy(() => import('@/pages/admin-settings/billing/modules'));
+const Licensing = lazy(() => import('@/pages/admin-settings/licensing'));
+const LicensingAddressMoved = () => {
+  const { tab, sub } = useParams();
+  return <Navigate to={`${BILLING_BASE}/${slugOf(tabOfSlug(tab ?? 'my-plans'))}${sub ? `/${sub}` : ''}`} replace />;
+};
+const LicensingSuperAdmin = lazy(() => import('@/pages/admin-settings/licensing/super-admin'));
 const PlansPricing = lazy(() => import('@/pages/admin-settings/billing/plans-pricing'));
 
 /* Which page each billing section renders.
@@ -404,6 +412,13 @@ export const router = createBrowserRouter([
         path: 'get-started',
         element: <GetStarted />,
         id: 'get-started',
+      },
+      {
+        /* Licensing sign-up (six steps). The page sends itself away unless the
+           build is a dev build or VITE_LICENSING_ENABLED=1. */
+        path: 'sign-up/licensing',
+        element: <SignUpLicensing />,
+        id: 'sign-up-licensing',
       },
       {
         path: 'payment',
@@ -1823,10 +1838,18 @@ export const router = createBrowserRouter([
             id: 'billing',
             children: [
               {
-                /* Admin-only like every section below: it is the company's money. */
+                /* Billing opens on My Plans, the first screen of the new Billing
+                   section. The older summary page stays at /billing/summary. */
                 index: true,
-                element: <ProtectedRoute element={<BillingSummary />} guard={{ adminOnly: true }} />,
+                element: <Navigate to={`${BILLING_BASE}/my-plans`} replace />,
               },
+              /* The Billing screens: /admin-settings/billing/<tab>/<sub>. The page
+                 itself reads the person's role from the server and shows only
+                 what that role may see. */
+              ...LICENSING_SLUGS.map((slug) => ({
+                path: `${slug}/:sub?`,
+                element: <ProtectedRoute element={<Licensing />} sectionName="Billing" />,
+              })),
               ...BILLING_SECTIONS.map((section) => ({
                 path: section.path,
                 element: (
@@ -1843,6 +1866,21 @@ export const router = createBrowserRouter([
                 element: <Navigate to={ABSOLUTE(moved.to)} replace />,
               })),
             ],
+          },
+          {
+            /* Licensing: one subscription, a plan per seat. The tab and sub-tab
+               are in the address so a screen can be linked to. */
+            path: 'licensing/:tab?/:sub?',
+            id: 'licensing',
+            /* The first address this section had; bookmarks move to Billing. */
+            element: <LicensingAddressMoved />,
+          },
+          {
+            /* Super Admin Licensing: read only, all organizations. The screen
+               checks the role itself (the server refuses anyone else). */
+            path: 'licensing-admin/:page?/:sub?',
+            id: 'licensing-admin',
+            element: <ProtectedRoute element={<LicensingSuperAdmin />} sectionName="Super Admin Licensing" />,
           },
           {
             path: 'compliance',

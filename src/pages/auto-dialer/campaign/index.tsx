@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  MoreHorizontal,
   Volume2,
   Pause,
   Pencil,
@@ -27,6 +28,12 @@ import {
 } from 'lucide-react';
 
 import SideDrawer from '@/components/custom/side-drawer';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { handleAlert } from '@/lib/utils';
 import {
   allNumbersList,
@@ -64,7 +71,6 @@ import {
   CxPage,
   Denied,
   IconAction,
-  Kpis,
   Modal,
   ModeChip,
   PageHead,
@@ -72,7 +78,6 @@ import {
   SearchBox,
   Seg,
   StatePill,
-  type KpiItem,
 } from '../shared/cx';
 
 import AddEditCampaign from './add-edit-campaign';
@@ -358,14 +363,15 @@ const CampaignRow = ({
     >
       <td className="cx-cname">
         <b title={nameOf(row?.name)}>{nameOf(row?.name) || 'Unnamed campaign'}</b>
-        <span>
-          {site}
-          {days.startDay ? ` · ${days.windowText}` : ' · no dates set'}
-        </span>
-        {/* On a narrow screen the Mode column folds in here. */}
-        <span className="cx-cl-inmode">
-          {modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}
-        </span>
+        <div className="cx-cl-meta">
+          {/* On a narrow screen the Mode column folds in here. */}
+          <span className="cx-cl-inmode">
+            {modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}
+          </span>
+          <span className="cx-cl-where" title={site}>
+            {days.startDay ? days.windowText : 'No dates set'}
+          </span>
+        </div>
       </td>
       <td className="cx-cl-modecol">
         {modeKnown ? <ModeChip mode={mode} /> : <span className="cx-cl-muted">Not set</span>}
@@ -374,7 +380,13 @@ const CampaignRow = ({
         <div className="cx-cl-team">
           <Users className="cx-i" aria-hidden="true" />
           <div>
-            {row?.queue ? String(row.queue) : <span className="cx-cl-muted">No team queue</span>}
+            {row?.queue ? (
+              <span className="cx-cl-queue" title={String(row.queue)}>
+                Queue {String(row.queue).split('@')[0]}
+              </span>
+            ) : (
+              <span className="cx-cl-muted">No team queue</span>
+            )}
             {members.length ? (
               <button
                 type="button"
@@ -443,10 +455,16 @@ const CampaignRow = ({
         )}
       </td>
       <td>
-        <StatePill state={state} />
-        <span className={`cx-health ${health.tone}`} title={health.title || health.text}>
-          {health.text}
+        <span title={health.title || health.text}>
+          <StatePill state={state} />
         </span>
+        {/* The line under the pill only when it says more than the pill does:
+            a warning, or what a running campaign is doing right now. */}
+        {health.tone || state === 'run' ? (
+          <span className={`cx-health ${health.tone}`} title={health.title || health.text}>
+            {health.text}
+          </span>
+        ) : null}
         {offerFix ? (
           /* The row opens the campaign on a click; this button must not. */
           <span className="cx-cl-fixwrap" onClick={(event) => event.stopPropagation()}>
@@ -485,23 +503,58 @@ const CampaignRow = ({
           )}
           <IconAction icon={Eye} label="Open" reason={gates.open} onClick={() => onOpen(row)} />
           <IconAction icon={Pencil} label="Edit" reason={editReason} onClick={() => onEdit(row)} />
-          <IconAction icon={Copy} label="Copy" reason={gates.create} onClick={() => onCopy(row)} />
-          <IconAction
-            icon={Trash2}
-            label="Delete"
-            reason={deleteReason}
-            onClick={() => onDelete(row)}
-          />
-          {/* Kept from the old row: a campaign past its end date can be given
-              a new run. Shown only where it applies. */}
-          {canReschedule ? (
-            <IconAction
-              icon={CalendarClock}
-              label="Reschedule"
-              reason={gates.run}
-              onClick={() => onReschedule(row)}
-            />
-          ) : null}
+          {/* The rarer actions wait behind "More", so a row shows three icons
+              instead of six. The menu sits in a portal, and React still bubbles
+              its clicks to the row - which would open the campaign - so they
+              stop here. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="cx-ib"
+                title="More"
+                aria-label="More actions"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="cx-cl-more"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {/* Kept from the old row: a campaign past its end date can be
+                  given a new run. Shown only where it applies. */}
+              {canReschedule ? (
+                <DropdownMenuItem
+                  disabled={Boolean(gates.run)}
+                  title={gates.run || undefined}
+                  onSelect={() => onReschedule(row)}
+                >
+                  <CalendarClock aria-hidden="true" />
+                  Reschedule
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                disabled={Boolean(gates.create)}
+                title={gates.create || undefined}
+                onSelect={() => onCopy(row)}
+              >
+                <Copy aria-hidden="true" />
+                Copy
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={Boolean(deleteReason)}
+                title={deleteReason || undefined}
+                onSelect={() => onDelete(row)}
+              >
+                <Trash2 aria-hidden="true" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </td>
     </tr>
@@ -685,6 +738,15 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     });
     return map;
   }, [allCampaigns]);
+
+  const stateCounts = useMemo(() => {
+    const out: Partial<Record<CampaignState, number>> = {};
+    allCampaigns.forEach((row) => {
+      const st = stateById[String(row?._id)];
+      if (st) out[st] = (out[st] || 0) + 1;
+    });
+    return out;
+  }, [allCampaigns, stateById]);
 
   const kpis = useMemo(() => {
     const count = (s: CampaignState) =>
@@ -1014,48 +1076,36 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     (row) => stateById[String(row?._id)] === 'run' && routeOf(row)?.receives === false,
   ).length;
   const attention = kpis.attention + notReceiving;
-  const KPIS: KpiItem[] = [
-    {
-      label: 'Running now',
-      value: kpis.running,
-      small: `/ ${kpis.total}`,
-      sub: `${kpis.scheduled} scheduled · ${kpis.paused} paused`,
-    },
-    {
-      label: 'Need attention',
-      value: attention,
-      tone: attention ? 'warn' : undefined,
-      sub: notReceiving
-        ? 'waiting for agents, not ready, or not receiving calls'
-        : 'waiting for agents or not ready',
-    },
-    kpis.boards
-      ? {
-          label: 'Agents on duty',
-          value: kpis.onDuty,
-          small: kpis.people ? `/ ${kpis.people}` : undefined,
-          sub: 'signed in, across running campaigns',
-        }
-      : {
-          label: 'Agents on duty',
-          value: 'Not reported',
-          compact: true,
-          sub: 'shows while a campaign is running',
-        },
-    {
-      /* Not "Calls today": the stored figures count contacts called since
-         each campaign began, and nothing on this page counts by day. */
-      label: 'Contacts called',
-      value: fmt(kpis.dialed),
-      sub: `${fmt(kpis.answered)} reached a person`,
-    },
-    {
-      label: 'Reach rate',
-      value: kpis.dialed ? `${Math.round((kpis.answered / kpis.dialed) * 100)}%` : 'No calls yet',
-      compact: !kpis.dialed,
-      sub: 'people reached ÷ contacts called',
-    },
-  ];
+  /* The page's figures as one quiet line under the title, not a block of
+     boxes: the state counts already sit on the filter below, so the line
+     carries only what the filter does not. Attention is red only when there
+     is some. */
+  const reachRate = kpis.dialed ? Math.round((kpis.answered / kpis.dialed) * 100) : null;
+  const statLine = (
+    <span className="cx-cl-stats">
+      <span>
+        <b>{kpis.running}</b> of {kpis.total} running
+      </span>
+      <span
+        className={attention ? 'is-bad' : undefined}
+        title={notReceiving ? 'Waiting for agents, not ready, or not receiving calls' : 'Waiting for agents or not ready'}
+      >
+        <b>{attention}</b> need attention
+      </span>
+      <span>
+        <b>{fmt(kpis.dialed)}</b> contacts called
+      </span>
+      <span title="People reached ÷ contacts called">
+        <b>{fmt(kpis.answered)}</b> reached{reachRate == null ? '' : ` (${reachRate}%)`}
+      </span>
+      {kpis.boards ? (
+        <span title="Signed in across running campaigns">
+          <b>{kpis.onDuty}</b>
+          {kpis.people ? ` of ${kpis.people}` : ''} agents on duty
+        </span>
+      ) : null}
+    </span>
+  );
 
   const truncated = num(listResult?.total) > allCampaigns.length;
 
@@ -1063,9 +1113,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     <CxPage className="cx-cl">
       {!embedded ? (
         <PageHead
-          eyebrow="Campaign · outbound and inbound"
           title="Campaigns"
-          desc={`${access.isOwner ? 'Every campaign in the company.' : 'Campaigns run by the teams you supervise.'} Open one to watch it live.`}
+          info={`${access.isOwner ? 'Every campaign in the company.' : 'Campaigns run by the teams you supervise.'} Open one to watch it live.`}
+          desc={statLine}
           actions={
             <>
               <Btn icon={Users} onClick={() => navigate('/campaign/leads')}>
@@ -1083,18 +1133,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           }
         />
       ) : null}
-
-      {!embedded ? <Kpis items={KPIS} /> : null}
-
-      <div className="cx-toolbar">
-        <SearchBox value={search} onChange={setSearch} placeholder="Search campaigns" />
-        <Seg
-          label="Campaign state"
-          value={filter}
-          onChange={setFilter}
-          options={FILTERS.map(([value, label]) => ({ value, label }))}
-        />
-      </div>
 
       <Card
         foot={
@@ -1144,6 +1182,20 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           </>
         }
       >
+        {/* Search and the state filter head the table they act on. */}
+        <div className="cx-toolbar cx-cl-bar">
+          <SearchBox value={search} onChange={setSearch} placeholder="Search campaigns" />
+          <Seg
+            label="Campaign state"
+            value={filter}
+            onChange={setFilter}
+            options={FILTERS.map(([value, label]) => ({
+              value,
+              label,
+              count: value === 'all' ? allCampaigns.length : stateCounts[value] || 0,
+            }))}
+          />
+        </div>
         <div className="cx-tblwrap">
           <table className="cx-tbl cx-cl-tbl">
             <thead>

@@ -612,3 +612,42 @@
   font-weight: 500;
   color: var(--cx-ink-3);
 }
+
+/* ---- calmer page (28 Oct 2026) ----
+   The Scripts / Templates switch heads the list column (both halves of the
+   track share its width), and each row reads name + status on one line,
+   the details under it. */
+.cx .cx-scr-viewbar {
+  padding: 10px 12px;
+}
+.cx .cx-scr-viewbar .cx-seg {
+  display: flex;
+  width: 100%;
+}
+.cx .cx-scr-viewbar .cx-seg button {
+  flex: 1;
+}
+.cx .cx-scr-srow {
+  gap: 4px;
+  padding: 13px 16px;
+}
+.cx .cx-scr-srow > span.cx-scr-srow-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  font-size: inherit;
+  color: var(--cx-ink);
+}
+.cx .cx-scr-srow-top b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.cx .cx-scr-srow-top .cx-tag {
+  flex: none;
+}

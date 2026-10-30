@@ -12,6 +12,9 @@ const PageSidebarLayout = ({
   fullHeightOnMobile = false,
   fillWidth = false,
   showCollapseButton = true,
+  hideTitle = false,
+  className = '',
+  bodyClassName = '',
 }: {
   title?: string;
   headerCustomClass?: string;
@@ -24,6 +27,11 @@ const PageSidebarLayout = ({
   fillWidth?: boolean;
   // The chat nav supplies its own collapse control.
   showCollapseButton?: boolean;
+  // Keep the title for the layout's sizing rules but don't draw the header.
+  hideTitle?: boolean;
+  // Hooks for page styles on the rail and on the scrolling body under the header.
+  className?: string;
+  bodyClassName?: string;
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -35,6 +43,7 @@ const PageSidebarLayout = ({
       onMouseLeave={() => setHovered(false)}
       className={cn(
         'relative bg-white transition-all duration-300  ease-in-out',
+        className,
         isCampaignResponsiveTopbar
           ? 'h-auto lg:h-full'
           : isAdminResponsiveTopbar
@@ -98,7 +107,7 @@ const PageSidebarLayout = ({
       )}
 
       <div className={cn('flex flex-col', fullHeightOnMobile ? 'h-full' : 'h-auto sm:h-full')}>
-        {(title || action) && (
+        {!hideTitle && (title || action) && (
           <div
             className={cn(
               'flex items-center justify-between p-3 transition-opacity duration-300 border-b border-gray-200 min-h-[65px]',
@@ -117,6 +126,7 @@ const PageSidebarLayout = ({
         <div
           className={cn(
             'transition-all duration-500 ease-in-out flex-1 min-h-0',
+            bodyClassName,
             fullHeightOnMobile
               ? 'overflow-hidden'
               : isCampaignResponsiveTopbar
