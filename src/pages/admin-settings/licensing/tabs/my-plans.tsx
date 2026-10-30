@@ -447,9 +447,6 @@ const Status = (p: TabProps) => {
           ) : null}
           {owner ? (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button type="button" variant="outline" disabled={act.busy} onClick={() => act.run(() => p.api.simulateRenewal())}>
-                Simulate renewal
-              </Button>
               {sub.cancelAtRenewal ? (
                 <Button type="button" variant="primary" disabled={act.busy} onClick={() => act.run(() => p.api.cancelSubscription(false))}>
                   Undo cancellation
