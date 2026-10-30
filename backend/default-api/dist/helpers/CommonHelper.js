@@ -2460,6 +2460,25 @@ class CommonHelper {
         return __awaiter(this, arguments, void 0, function* (tax_calculation_id, actual_cost, licenses, company_uuid = null, ignore_error = false, website_uuid = null) {
             var _a, _b;
             try {
+                /* MCM_SIGNUP_NO_TAX_V1: no tax for now; set SIGNUP_TAX=stripe to turn it back on. */
+                if (process.env.SIGNUP_TAX !== "stripe" && String(tax_calculation_id || "") === "NOTAX") {
+                    const sub = Number((Number(actual_cost) * Number(licenses)).toFixed(2));
+                    return {
+                        total_cost: sub,
+                        taxResponse: {
+                            plan_cost: Number(Number(actual_cost).toFixed(2)),
+                            sub_total: sub,
+                            tax_amount: 0,
+                            total_amount: sub,
+                            licenses: licenses,
+                            tax_percentage: 0,
+                            tax_per_license: 0,
+                            currency: "usd",
+                            tax_calculation_id: "NOTAX",
+                            tax_location: { country: "", state: "", postal_code: "", city: "", line1: "" },
+                        },
+                    };
+                }
                 const stripeDetails = yield CommonHelper.getStripeDetails(company_uuid, website_uuid);
                 const stripeSecretKey = String((_a = stripeDetails === null || stripeDetails === void 0 ? void 0 : stripeDetails.stripe_secret_key) !== null && _a !== void 0 ? _a : "").trim();
                 if (!stripeSecretKey) {
@@ -2597,6 +2616,25 @@ class CommonHelper {
                 }
                 if (!plan_cost_obj) {
                     throw new Error("plan_cost_obj not resolved");
+                }
+                if (process.env.SIGNUP_TAX !== "stripe") {
+                    return {
+                        plan_cost: full_plan_cost_before_proration !== null && full_plan_cost_before_proration !== void 0 ? full_plan_cost_before_proration : plan_cost,
+                        per_license_cost: Number(total_cost / licenses).toFixed(2),
+                        licenses,
+                        sub_total: Number(total_cost).toFixed(2),
+                        tax_amount: "0.00",
+                        tax_percentage: "0.00",
+                        total_amount: Number(total_cost).toFixed(2),
+                        currency: "usd",
+                        tax_calculation_id: "NOTAX",
+                        tax_location: { country, state, postal_code, city, line1 },
+                        discount_applied: Boolean(plan_cost_obj === null || plan_cost_obj === void 0 ? void 0 : plan_cost_obj.discount_enabled),
+                        discount_amount: (plan_cost_obj === null || plan_cost_obj === void 0 ? void 0 : plan_cost_obj.discount_enabled)
+                            ? Math.max(0, plan_cost_obj.original_price * licenses - total_cost).toFixed(2)
+                            : "0.00",
+                        total_cost: Number(Number(total_cost || 0).toFixed(2)),
+                    };
                 }
                 const stripeDetails = yield CommonHelper.getStripeDetails(normalizedCompanyUuid || null, normalizedWebsiteUuid || null);
                 const stripeSecretKey = String((_a = stripeDetails === null || stripeDetails === void 0 ? void 0 : stripeDetails.stripe_secret_key) !== null && _a !== void 0 ? _a : "").trim();

@@ -88,7 +88,6 @@ function Dashboard({ s, api, apply }: TabProps) {
       right={owner ? (
         <>
           <Button variant="secondary" disabled={busy} onClick={() => run(() => api.cancelSubscription(!sub.cancelAtRenewal))}>{sub.cancelAtRenewal ? 'Keep subscription' : 'Cancel subscription'}</Button>
-          <Button variant="secondary" disabled={busy} onClick={() => run(() => api.simulateRenewal())}>Simulate renewal</Button>
         </>
       ) : undefined}
     >
@@ -240,7 +239,7 @@ const ORDER_COLS: Column<Order>[] = [
 
 function Orders({ s }: TabProps) {
   return (
-    <Card title="Orders" right={<span className="text-xs text-gray-500">Simulated</span>}>
+    <Card title="Orders" >
       <DataTable label="Orders" columns={ORDER_COLS} rows={s.orders} rowKey={(o) => o.id} noun={['order', 'orders']} search={{ placeholder: 'Search orders', text: (o) => `${o.id} ${KIND_LABEL[o.kind]} ${o.summary} ${o.status}` }} empty={<div className="font-semibold text-gray-800">No orders yet</div>} />
     </Card>
   );

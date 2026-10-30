@@ -45,7 +45,9 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const scheduled = cycleSwitch || !!q?.scheduled;
   const choose = !cycleSwitch && !!q && q.whenOptions.length > 0;
   const total = cycleSwitch ? 0 : (q?.charge.totalCents ?? 0);
-  const kind = cycleSwitch ? 'switch' : (q?.kind ?? 'same');
+  const rawKind = cycleSwitch ? 'switch' : (q?.kind ?? 'same');
+  /* A plan with no list price is the top of the ladder: moving off it is a downgrade. */
+  const kind = rawKind === 'from_unpriced' ? 'downgrade' : rawKind;
   const switchReason = cycleSwitch && seatPrice(to, target) === null ? `${to.plan_name} has no price on the ${target === 'YEARLY' ? 'annual' : 'monthly'} billing cycle.` : null;
   const reason = cycleSwitch ? switchReason : pc.reason;
   const usable = cycleSwitch ? !switchReason && s.me.role === 'owner' : pc.usable;
@@ -68,7 +70,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const totalLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} total` : `Total (${curNoun} now, ${noun} after)`;
   const estimateLabel = cur === target ? `${noun[0].toUpperCase()}${noun.slice(1)} estimate` : `Estimate (${curNoun} now, ${noun} after)`;
   const diff = featureDiff(from, to);
-  const verb = kind === 'upgrade' ? 'Upgrade' : kind === 'downgrade' ? 'Downgrade' : kind === 'from_unpriced' ? 'Change plan' : 'Switch billing';
+  const verb = kind === 'upgrade' ? 'Upgrade' : kind === 'downgrade' ? 'Downgrade' : 'Switch billing';
 
   const confirm = () => {
     if (!usable || !sure) return;
@@ -86,7 +88,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
             Cancel
           </Button>
           <Button type="button" variant="primary" disabled={!usable || !sure || !!st?.blocked || act.busy} onClick={confirm}>
-            {cycleSwitch ? 'Confirm switch' : kind === 'downgrade' ? 'Schedule Downgrade' : kind === 'from_unpriced' ? 'Schedule change' : `Confirm ${verb}`}
+            {cycleSwitch ? 'Confirm switch' : kind === 'downgrade' ? 'Schedule Downgrade' : `Confirm ${verb}`}
           </Button>
         </>
       }
@@ -166,8 +168,8 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
           </div>
         ) : (
           <Note>
-            <b>{cycleSwitch ? 'The new billing cycle starts at your renewal' : kind === 'from_unpriced' ? 'The change takes effect at the next renewal' : 'Downgrades take effect at the next renewal'}, {fmtDay(sub.renewal)}.</b>{' '}
-            {kind === 'from_unpriced' ? 'Your current plan has no list price on this billing cycle, so it cannot be compared. ' : ''}Nothing is charged today and your current plan stays until then.
+            <b>{cycleSwitch ? 'The new billing cycle starts at your renewal' : 'Downgrades take effect at the next renewal'}, {fmtDay(sub.renewal)}.</b>{' '}
+            {rawKind === 'from_unpriced' ? 'Your current plan has no list price on this billing cycle, so it cannot be compared. ' : ''}Nothing is charged today and your current plan stays until then.
           </Note>
         )}
       </div>
