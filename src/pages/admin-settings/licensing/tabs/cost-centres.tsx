@@ -103,14 +103,14 @@ export default function CostCentresTab(p: TabProps) {
   const costs = useMemo(() => seatCosts(p.s, store.allocs), [p.s, store.allocs]);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Note>
         <span>
           <b>Cost centres split costs for your reports. They don’t change your invoice.</b> Nothing here changes what is charged, the tax, or who is billed.
           {canEdit ? '' : ' Only the Account Owner changes them; you can read them and run the reports.'}
         </span>
       </Note>
-      <div>
+      <div className="min-w-0">
         <SubTabs tabs={subTabs} value={active} onChange={p.setSub} />
         {store.failed ? (
           <Card>

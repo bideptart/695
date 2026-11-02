@@ -100,7 +100,7 @@ export default function NumbersResource({ s }: TabProps) {
   ];
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Card title="Numbers" right={<Link to="/admin-settings/numbers/all" className="text-sm font-semibold text-primary hover:underline">Manage numbers</Link>}>
         <KpiRow>
           <Kpi label="Numbers held" value={rows.length} sub={`${stats.voice} voice · ${stats.fax} fax`} />

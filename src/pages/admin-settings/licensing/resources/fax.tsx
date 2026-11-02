@@ -26,7 +26,7 @@ export default function FaxResource(_: TabProps) {
   const warm = rows.filter((r) => r.tone === 'warn' || r.tone === 'full').length;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Card title="Fax lines" right={<span className="text-xs text-gray-500">{usage ? periodLabel(usage.period) : '—'}</span>}>
         <KpiRow>
           <Kpi label="Fax lines" value={rows.length} sub="allowance is per line" />

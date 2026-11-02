@@ -94,7 +94,7 @@ export default function StorageResource({ s }: TabProps) {
   const tone = pct > 90 ? 'bg-red-500' : pct > 75 ? 'bg-amber-500' : 'bg-primary';
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Card title="Storage">
         {q.isPending ? (
           <div className="p-4 text-sm text-gray-500">Reading your storage…</div>
