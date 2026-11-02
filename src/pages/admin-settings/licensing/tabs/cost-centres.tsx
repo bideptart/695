@@ -276,6 +276,8 @@ interface Target {
   monthlyCents: number;
   /* The split that applies to this item and where it comes from. */
   text: string;
+  /* When the split set here is not what the reports show (people or locations below it have their own). */
+  note?: string;
   own: Allocation[];
   from: string;
 }
@@ -364,6 +366,15 @@ function SplitDialog({ target, centres, close, onSave, onClear, busy }: { target
   );
 }
 
+const ownText = (own: Allocation[]): string => own.map((p) => `${p.code} ${p.percent}%`).join(' · ');
+
+/* What the reports show for an item can differ from the split set on it, because a person's
+   own split beats their licence type's, and a licence type's beats its location's. Say so. */
+const differsNote = (own: Allocation[], effective: { code: string; cents: number; share: number }[], monthly: number): string | undefined => {
+  const eff = splitText(effective, monthly);
+  return eff && eff !== ownText(own) ? `Reports show ${eff}, because some people have a split of their own.` : undefined;
+};
+
 function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
   const [level, setLevel] = useState<Level>('person');
   const [edit, setEdit] = useState<Target | null>(null);
@@ -394,7 +405,7 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
         const own = store.allocs.licence[r.planUuid] ?? [];
         /* What the report shows for this licence type: its own split, or the sum of the people's and locations' splits on it. */
         const anySet = costs.some((c) => c.planUuid === r.planUuid && c.from !== 'none');
-        return { id: r.planUuid, label: r.planName, sub: `${plural(r.seats, 'seat')} · ${r.free} free`, level, seats: r.seats, monthlyCents: r.monthlyCents, text: splitText(r.split, r.monthlyCents), own, from: own.length ? 'licence' : anySet ? 'mixed' : 'none' };
+        return { id: r.planUuid, label: r.planName, sub: `${plural(r.seats, 'seat')} · ${r.free} free`, level, seats: r.seats, monthlyCents: r.monthlyCents, text: own.length ? ownText(own) : splitText(r.split, r.monthlyCents), note: own.length ? differsNote(own, r.split, r.monthlyCents) : undefined, own, from: own.length ? 'licence' : anySet ? 'mixed' : 'none' };
       });
     }
     return s.locations
@@ -404,7 +415,7 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
         const own = store.allocs.location[l.id] ?? [];
         const row = locationReport(costs).find((x) => x.locationId === l.id);
         const anySet = mine.some((c) => c.from !== 'none');
-        return { id: l.id, label: l.name, sub: `${plural(mine.length, 'seat')}`, level, seats: mine.length, monthlyCents: mine.reduce((n, c) => n + c.monthlyCents, 0), text: row ? splitText(row.split, row.monthlyCents) : `${UNASSIGNED} 100%`, own, from: own.length ? 'location' : anySet ? 'mixed' : 'none' };
+        return { id: l.id, label: l.name, sub: `${plural(mine.length, 'seat')}`, level, seats: mine.length, monthlyCents: mine.reduce((n, c) => n + c.monthlyCents, 0), text: own.length ? ownText(own) : row ? splitText(row.split, row.monthlyCents) : `${UNASSIGNED} 100%`, note: own.length && row ? differsNote(own, row.split, row.monthlyCents) : undefined, own, from: own.length ? 'location' : anySet ? 'mixed' : 'none' };
       });
   }, [level, costs, s.locations, store.allocs]);
 
@@ -419,7 +430,13 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
   const cols: Column<Target>[] = [
     { key: 'item', label: level === 'person' ? 'Person' : level === 'licence' ? 'Licence type' : 'Location', minWidth: 240, sortValue: (t) => t.label, render: (t) => <><div className="font-semibold">{t.label}</div><div className="text-xs text-gray-500">{t.sub}</div></> },
     ...(s.showPrices ? ([{ key: 'cost', label: 'Monthly cost', align: 'right', width: 140, sortValue: (t: Target) => t.monthlyCents, render: (t: Target) => money(t.monthlyCents) }] satisfies Column<Target>[]) : []),
-    { key: 'split', label: 'Split', minWidth: 240, render: (t) => <span className="text-sm">{t.text || `${UNASSIGNED} 100%`}</span> },
+    { key: 'split', label: 'Split', minWidth: 240, render: (t) => (
+        <>
+          <span className="text-sm">{t.text || `${UNASSIGNED} 100%`}</span>
+          {t.note ? <div className="mt-0.5 text-xs text-gray-500">{t.note}</div> : null}
+        </>
+      ),
+    },
     { key: 'from', label: 'Comes from', width: 170, sortValue: (t) => t.from, render: (t) => <Chip tone={t.from === 'none' ? 'warn' : t.from === level ? 'good' : 'info'}>{t.from === 'none' ? 'Unassigned 100%' : t.from === level ? 'Own split' : FROM_WORDS[t.from]}</Chip> },
     ...(canEdit ? ([{ key: 'act', label: '', width: 120, align: 'right', render: (t: Target) => <Button size="sm" variant="secondary" disabled={store.saving || !store.centres.length} onClick={() => setEdit(t)}>{t.own.length ? 'Edit split' : 'Set split'}</Button> }] satisfies Column<Target>[]) : []),
   ];
