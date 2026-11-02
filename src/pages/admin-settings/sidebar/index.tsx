@@ -568,6 +568,7 @@ export const adminSettingArr = (
         ['Add-ons', 'add-ons'],
         ['Usage & Limits', 'usage'],
         ['Billing & Orders', 'billing-orders'],
+        ['Cost Centres', 'cost-centres'],
       ]
         .filter(([, tab]) =>
           IS_ADMIN || IS_ACCOUNT_ADMIN ? true : ['my-plans', 'subscription', 'add-ons'].includes(tab),

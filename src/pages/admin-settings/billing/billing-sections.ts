@@ -112,12 +112,6 @@ export const BILLING_SECTIONS: BillingSection[] = [
     icon: 'BillingPlanIcon',
     purpose: 'Extras on top of your plan, and which ones you already have.',
   },
-  {
-    path: 'cost-centres',
-    label: 'Cost centres',
-    icon: 'BillingPlanIcon',
-    purpose: 'Reporting labels. They change nothing about what is charged.',
-  },
 ];
 
 export const BILLING_ROOT = '/admin-settings/billing';
