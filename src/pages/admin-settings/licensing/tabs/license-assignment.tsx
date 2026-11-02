@@ -84,7 +84,6 @@ function People({ s, api, apply, openDialog }: TabProps) {
         <>
           <Button size="sm" variant="secondary" className={b} disabled={busyKey !== null} onClick={() => call(`rs-${seat.id}`, () => api.resendInvite(seat.id))}>Resend</Button>
           <Button size="sm" variant="secondary" className={b} disabled={busyKey !== null} onClick={() => call(`ri-${seat.id}`, () => api.revokeInvite(seat.id))}>Revoke invite</Button>
-          <Button size="sm" variant="link" className={b} disabled={busyKey !== null} onClick={() => call(`ac-${seat.id}`, () => api.acceptInvite(seat.id))}>Accept (simulated)</Button>
         </>
       );
     }
