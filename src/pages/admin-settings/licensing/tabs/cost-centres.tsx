@@ -223,18 +223,18 @@ function Directory({ s, store, costs, canEdit }: ViewProps) {
     store.save({ centres: store.centres.map((x) => (x.code === c.code ? { ...x, archived: !x.archived } : x)) }, c.archived ? `${c.code} restored.` : `${c.code} archived. Old reports still show it.`);
 
   const cols: Column<CostCentre>[] = [
-    { key: 'code', label: 'Code', width: 150, sortValue: (c) => c.code, render: (c) => <span className="font-mono text-[13px] font-semibold">{c.code}</span> },
-    { key: 'name', label: 'Name', minWidth: 180, sortValue: (c) => c.name, render: (c) => c.name },
-    { key: 'ref', label: 'External reference', width: 170, sortValue: (c) => c.externalReference ?? '', render: (c) => c.externalReference || <span className="text-gray-400">—</span> },
-    { key: 'seats', label: 'Seats (by share)', align: 'right', width: 150, sortValue: (c) => by.get(c.code)?.seats ?? 0, render: (c) => (by.get(c.code)?.seats ?? 0).toFixed(1) },
-    ...(showMoney ? ([{ key: 'cost', label: 'Monthly cost', align: 'right', width: 150, sortValue: (c: CostCentre) => by.get(c.code)?.monthlyCents ?? 0, render: (c: CostCentre) => money(by.get(c.code)?.monthlyCents ?? 0) }] satisfies Column<CostCentre>[]) : []),
-    { key: 'status', label: 'Status', width: 120, sortValue: (c) => (c.archived ? 1 : 0), render: (c) => (c.archived ? <Chip>Archived</Chip> : <Chip tone="good">Active</Chip>) },
+    { key: 'code', label: 'Code', width: 110, sortValue: (c) => c.code, render: (c) => <span className="font-mono text-[13px] font-semibold">{c.code}</span> },
+    { key: 'name', label: 'Name', minWidth: 130, sortValue: (c) => c.name, render: (c) => c.name },
+    { key: 'ref', label: 'External ref.', width: 120, sortValue: (c) => c.externalReference ?? '', render: (c) => c.externalReference || <span className="text-gray-400">—</span> },
+    { key: 'seats', label: 'Seats', align: 'right', width: 90, sortValue: (c) => by.get(c.code)?.seats ?? 0, render: (c) => (by.get(c.code)?.seats ?? 0).toFixed(1) },
+    ...(showMoney ? ([{ key: 'cost', label: 'Monthly cost', align: 'right', width: 120, sortValue: (c: CostCentre) => by.get(c.code)?.monthlyCents ?? 0, render: (c: CostCentre) => money(by.get(c.code)?.monthlyCents ?? 0) }] satisfies Column<CostCentre>[]) : []),
+    { key: 'status', label: 'Status', width: 100, sortValue: (c) => (c.archived ? 1 : 0), render: (c) => (c.archived ? <Chip>Archived</Chip> : <Chip tone="good">Active</Chip>) },
     ...(canEdit
       ? ([
           {
             key: 'actions',
             label: '',
-            width: 190,
+            width: 160,
             align: 'right',
             render: (c: CostCentre) => (
               <span className="inline-flex gap-1.5">
