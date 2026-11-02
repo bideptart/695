@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { UNASSIGNED, licenceReport, personReport, personTable, readAllocations, seatCosts, splitText, summaryReport } from './cost-centres-model';
+import { UNASSIGNED, licenceReport, locationReport, personReport, personTable, readAllocations, seatCosts, splitText, summaryReport } from './cost-centres-model';
 import type { LicensingSnapshot } from './types';
 
 const plan = (uuid: string, name: string, month: number) => ({ uuid, plan_name: name, cost: [{ type: 'MONTHLY', original_price: month }] });
@@ -23,7 +23,7 @@ const snap = (): LicensingSnapshot =>
 
 test('nothing set anywhere: every seat is Unassigned at 100%', () => {
   const c = seatCosts(snap(), readAllocations({}));
-  assert.deepEqual(c[0].split, [{ code: UNASSIGNED, cents: 2000 }]);
+  assert.deepEqual(c[0].split, [{ code: UNASSIGNED, cents: 2000, share: 1 }]);
   assert.equal(c[0].from, 'none');
   const sum = summaryReport(c, []);
   assert.equal(sum[0].code, UNASSIGNED);
@@ -61,4 +61,23 @@ test('stored junk is dropped; the person table has one row a person', () => {
   const al = readAllocations({ person: { a: [{ code: 'X', percent: '60' }, { nope: 1 }], b: 'bad' }, licence: null });
   assert.deepEqual(al.person, { a: [{ code: 'X', percent: 60 }] });
   assert.equal(personTable(personReport(seatCosts(snap(), al))).rows.length, 2);
+});
+
+test('location report groups seats by where the person works; free seats have no location', () => {
+  const al = readAllocations({ location: { ny: [{ code: 'NYC', percent: 100 }] } });
+  const rows = locationReport(seatCosts(snap(), al));
+  const ny = rows.find((r) => r.locationId === 'ny')!;
+  assert.deepEqual([ny.seats, ny.monthlyCents, ny.split[0].code], [2, 5200, 'NYC']);
+  const none = rows.find((r) => r.locationName === 'No location yet')!;
+  assert.deepEqual([none.seats, none.split[0].code], [1, UNASSIGNED]);
+});
+
+test('shares add to one seat and survive a seat with no price', () => {
+  const s0 = snap();
+  s0.plans = [];
+  const c = seatCosts(s0, readAllocations({ licence: { std: [{ code: 'A', percent: 50 }, { code: 'B', percent: 50 }] } }));
+  assert.equal(c[0].monthlyCents, 0);
+  assert.equal(c[0].split.reduce((n, p) => n + p.share, 0), 1);
+  const sum = summaryReport(c, []);
+  assert.equal(sum.find((r) => r.code === 'A')!.seats, 1);
 });

@@ -70,7 +70,7 @@ export interface SeatCost {
   free: boolean;
   monthlyCents: number;
   /* Cents a month per cost centre (UNASSIGNED when no split applies). */
-  split: { code: string; cents: number }[];
+  split: { code: string; cents: number; /* 0 to 1: this centre's share of the seat */ share: number }[];
   from: AllocationLevel | 'none';
 }
 
@@ -85,9 +85,11 @@ export const seatCosts = (s: LicensingSnapshot, allocs: Allocations): SeatCost[]
     const monthlyCents = price?.perMonthCents ?? 0;
     const locationId = person?.locationId ?? '';
     const { parts, from } = resolveAllocation({ person: x.personId ? allocs.person[x.personId] : undefined, licence: allocs.licence[x.planUuid], location: locationId ? allocs.location[locationId] : undefined });
+    /* A share is the part's percent (it totals 100), so it still means something when the seat has no price. */
+    const percentOf = (code: string) => (parts.find((q) => q.code === code)?.percent ?? 0) / 100;
     const split = parts.length
-      ? splitAmount(monthlyCents / 100, parts).map((r) => ({ code: r.code, cents: Math.round(r.amount * 100) }))
-      : [{ code: UNASSIGNED, cents: monthlyCents }];
+      ? splitAmount(monthlyCents / 100, parts).map((r) => ({ code: r.code, cents: Math.round(r.amount * 100), share: percentOf(r.code) }))
+      : [{ code: UNASSIGNED, cents: monthlyCents, share: 1 }];
     return {
       seatId: x.id,
       personId: x.personId,
@@ -117,11 +119,10 @@ export interface SummaryRow {
 export const summaryReport = (costs: SeatCost[], directory: CostCentre[]): SummaryRow[] => {
   const by = new Map<string, SummaryRow>();
   for (const c of costs) {
-    const total = c.monthlyCents || 0;
     for (const part of c.split) {
       const row = by.get(part.code) ?? { code: part.code, name: directory.find((d) => d.code === part.code)?.name ?? (part.code === UNASSIGNED ? 'Not allocated' : part.code), seats: 0, monthlyCents: 0 };
       row.monthlyCents += part.cents;
-      row.seats += total > 0 ? part.cents / total : 1 / c.split.length;
+      row.seats += part.share;
       by.set(part.code, row);
     }
   }
@@ -134,7 +135,7 @@ export interface LicenceRow {
   seats: number;
   free: number;
   monthlyCents: number;
-  split: { code: string; cents: number }[];
+  split: { code: string; cents: number; share: number }[];
 }
 
 export const licenceReport = (costs: SeatCost[]): LicenceRow[] => {
@@ -146,17 +147,50 @@ export const licenceReport = (costs: SeatCost[]): LicenceRow[] => {
     row.monthlyCents += c.monthlyCents;
     for (const p of c.split) {
       const at = row.split.find((x) => x.code === p.code);
-      if (at) at.cents += p.cents;
-      else row.split.push({ ...p });
+      if (at) {
+        at.cents += p.cents;
+        at.share += p.share;
+      } else row.split.push({ ...p });
     }
     by.set(c.planUuid, row);
   }
   return Array.from(by.values()).sort((a, b) => b.monthlyCents - a.monthlyCents || a.planName.localeCompare(b.planName));
 };
 
+export interface LocationRow {
+  locationId: string;
+  locationName: string;
+  seats: number;
+  monthlyCents: number;
+  split: { code: string; cents: number; share: number }[];
+}
+
+export const NO_LOCATION = '—';
+
+/* Seats grouped by where their person works. A seat nobody holds yet (or an
+   invitation not yet accepted) has no location and is grouped apart. */
+export const locationReport = (costs: SeatCost[]): LocationRow[] => {
+  const by = new Map<string, LocationRow>();
+  for (const c of costs) {
+    const key = c.locationId || NO_LOCATION;
+    const row = by.get(key) ?? { locationId: key, locationName: c.locationName || 'No location yet', seats: 0, monthlyCents: 0, split: [] };
+    row.seats += 1;
+    row.monthlyCents += c.monthlyCents;
+    for (const p of c.split) {
+      const at = row.split.find((x) => x.code === p.code);
+      if (at) {
+        at.cents += p.cents;
+        at.share += p.share;
+      } else row.split.push({ ...p });
+    }
+    by.set(key, row);
+  }
+  return Array.from(by.values()).sort((a, b) => b.monthlyCents - a.monthlyCents || a.locationName.localeCompare(b.locationName));
+};
+
 export const personReport = (costs: SeatCost[]): SeatCost[] => costs.filter((c) => !c.free).sort((a, b) => a.person.localeCompare(b.person));
 
-export const splitText = (split: { code: string; cents: number }[], monthlyCents: number): string =>
+export const splitText = (split: { code: string; cents: number; share?: number }[], monthlyCents: number): string =>
   split
     .map((p) => (monthlyCents > 0 ? `${p.code} ${Math.round((p.cents / monthlyCents) * 100)}%` : p.code))
     .join(' · ');
@@ -178,6 +212,11 @@ export const summaryTable = (rows: SummaryRow[]): Table => ({
 export const licenceTable = (rows: LicenceRow[]): Table => ({
   head: ['Licence type', 'Seats', 'Free seats', 'Monthly cost (USD)', 'Split'],
   rows: rows.map((r) => [r.planName, r.seats, r.free, dollars(r.monthlyCents), splitText(r.split, r.monthlyCents)]),
+});
+
+export const locationTable = (rows: LocationRow[]): Table => ({
+  head: ['Location', 'Seats', 'Monthly cost (USD)', 'Split'],
+  rows: rows.map((r) => [r.locationName, r.seats, dollars(r.monthlyCents), splitText(r.split, r.monthlyCents)]),
 });
 
 export const personTable = (rows: SeatCost[]): Table => ({
