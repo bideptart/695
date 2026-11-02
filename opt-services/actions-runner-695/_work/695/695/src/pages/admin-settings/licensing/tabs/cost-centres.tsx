@@ -15,7 +15,6 @@
    lib/licensing/cost-centres-model.ts, with tests. */
 
 import { useMemo, useState } from 'react';
-import { Info } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
@@ -99,25 +98,6 @@ const useStore = () => {
 };
 
 /* ------------------------------------------------------------------- page */
-
-/* The one-line rule, kept out of the page's way until somebody asks for it. */
-function InfoTip({ canEdit }: { canEdit: boolean }) {
-  return (
-    <span className="group relative inline-flex align-middle">
-      <button type="button" aria-label="What cost centres are" aria-describedby="cc-info" className="inline-flex size-5 items-center justify-center rounded-full text-gray-500 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-        <Info className="size-4" aria-hidden />
-      </button>
-      <span
-        id="cc-info"
-        role="tooltip"
-        className="pointer-events-none invisible absolute left-0 top-full z-30 mt-2 w-80 max-w-[80vw] rounded-lg border border-gray-200 bg-white p-3 text-xs font-normal normal-case leading-relaxed text-gray-700 opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
-      >
-        <b className="text-gray-900">Cost centres split costs for your reports. They don’t change your invoice.</b> Nothing here changes what is charged, the tax, or who is billed.
-        {canEdit ? '' : ' Only the Account Owner changes them; you can read them and run the reports.'}
-      </span>
-    </span>
-  );
-}
 
 export default function CostCentresTab(p: TabProps) {
   const active = pickSub(p.sub, subTabs);
@@ -223,18 +203,18 @@ function Directory({ s, store, costs, canEdit }: ViewProps) {
     store.save({ centres: store.centres.map((x) => (x.code === c.code ? { ...x, archived: !x.archived } : x)) }, c.archived ? `${c.code} restored.` : `${c.code} archived. Old reports still show it.`);
 
   const cols: Column<CostCentre>[] = [
-    { key: 'code', label: 'Code', width: 150, sortValue: (c) => c.code, render: (c) => <span className="font-mono text-[13px] font-semibold">{c.code}</span> },
-    { key: 'name', label: 'Name', minWidth: 180, sortValue: (c) => c.name, render: (c) => c.name },
-    { key: 'ref', label: 'External reference', width: 170, sortValue: (c) => c.externalReference ?? '', render: (c) => c.externalReference || <span className="text-gray-400">—</span> },
-    { key: 'seats', label: 'Seats (by share)', align: 'right', width: 150, sortValue: (c) => by.get(c.code)?.seats ?? 0, render: (c) => (by.get(c.code)?.seats ?? 0).toFixed(1) },
-    ...(showMoney ? ([{ key: 'cost', label: 'Monthly cost', align: 'right', width: 150, sortValue: (c: CostCentre) => by.get(c.code)?.monthlyCents ?? 0, render: (c: CostCentre) => money(by.get(c.code)?.monthlyCents ?? 0) }] satisfies Column<CostCentre>[]) : []),
-    { key: 'status', label: 'Status', width: 120, sortValue: (c) => (c.archived ? 1 : 0), render: (c) => (c.archived ? <Chip>Archived</Chip> : <Chip tone="good">Active</Chip>) },
+    { key: 'code', label: 'Code', width: 110, sortValue: (c) => c.code, render: (c) => <span className="font-mono text-[13px] font-semibold">{c.code}</span> },
+    { key: 'name', label: 'Name', minWidth: 130, sortValue: (c) => c.name, render: (c) => c.name },
+    { key: 'ref', label: 'External ref.', width: 120, sortValue: (c) => c.externalReference ?? '', render: (c) => c.externalReference || <span className="text-gray-400">—</span> },
+    { key: 'seats', label: 'Seats', align: 'right', width: 90, sortValue: (c) => by.get(c.code)?.seats ?? 0, render: (c) => (by.get(c.code)?.seats ?? 0).toFixed(1) },
+    ...(showMoney ? ([{ key: 'cost', label: 'Monthly cost', align: 'right', width: 120, sortValue: (c: CostCentre) => by.get(c.code)?.monthlyCents ?? 0, render: (c: CostCentre) => money(by.get(c.code)?.monthlyCents ?? 0) }] satisfies Column<CostCentre>[]) : []),
+    { key: 'status', label: 'Status', width: 100, sortValue: (c) => (c.archived ? 1 : 0), render: (c) => (c.archived ? <Chip>Archived</Chip> : <Chip tone="good">Active</Chip>) },
     ...(canEdit
       ? ([
           {
             key: 'actions',
             label: '',
-            width: 190,
+            width: 160,
             align: 'right',
             render: (c: CostCentre) => (
               <span className="inline-flex gap-1.5">
@@ -253,11 +233,7 @@ function Directory({ s, store, costs, canEdit }: ViewProps) {
 
   return (
     <Card
-      title={
-        <span className="inline-flex items-center gap-2">
-          Directory <InfoTip canEdit={!!canEdit} />
-        </span>
-      }
+      title="Directory"
       right={
         canEdit ? (
           <Button variant="primary" size="sm" onClick={() => setDialog('new')}>
@@ -300,6 +276,8 @@ interface Target {
   monthlyCents: number;
   /* The split that applies to this item and where it comes from. */
   text: string;
+  /* When the split set here is not what the reports show (people or locations below it have their own). */
+  note?: string;
   own: Allocation[];
   from: string;
 }
@@ -388,6 +366,15 @@ function SplitDialog({ target, centres, close, onSave, onClear, busy }: { target
   );
 }
 
+const ownText = (own: Allocation[]): string => own.map((p) => `${p.code} ${p.percent}%`).join(' · ');
+
+/* What the reports show for an item can differ from the split set on it, because a person's
+   own split beats their licence type's, and a licence type's beats its location's. Say so. */
+const differsNote = (own: Allocation[], effective: { code: string; cents: number; share: number }[], monthly: number): string | undefined => {
+  const eff = splitText(effective, monthly);
+  return eff && eff !== ownText(own) ? `Reports show ${eff}, because some people have a split of their own.` : undefined;
+};
+
 function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
   const [level, setLevel] = useState<Level>('person');
   const [edit, setEdit] = useState<Target | null>(null);
@@ -418,7 +405,7 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
         const own = store.allocs.licence[r.planUuid] ?? [];
         /* What the report shows for this licence type: its own split, or the sum of the people's and locations' splits on it. */
         const anySet = costs.some((c) => c.planUuid === r.planUuid && c.from !== 'none');
-        return { id: r.planUuid, label: r.planName, sub: `${plural(r.seats, 'seat')} · ${r.free} free`, level, seats: r.seats, monthlyCents: r.monthlyCents, text: splitText(r.split, r.monthlyCents), own, from: own.length ? 'licence' : anySet ? 'mixed' : 'none' };
+        return { id: r.planUuid, label: r.planName, sub: `${plural(r.seats, 'seat')} · ${r.free} free`, level, seats: r.seats, monthlyCents: r.monthlyCents, text: own.length ? ownText(own) : splitText(r.split, r.monthlyCents), note: own.length ? differsNote(own, r.split, r.monthlyCents) : undefined, own, from: own.length ? 'licence' : anySet ? 'mixed' : 'none' };
       });
     }
     return s.locations
@@ -428,7 +415,7 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
         const own = store.allocs.location[l.id] ?? [];
         const row = locationReport(costs).find((x) => x.locationId === l.id);
         const anySet = mine.some((c) => c.from !== 'none');
-        return { id: l.id, label: l.name, sub: `${plural(mine.length, 'seat')}`, level, seats: mine.length, monthlyCents: mine.reduce((n, c) => n + c.monthlyCents, 0), text: row ? splitText(row.split, row.monthlyCents) : `${UNASSIGNED} 100%`, own, from: own.length ? 'location' : anySet ? 'mixed' : 'none' };
+        return { id: l.id, label: l.name, sub: `${plural(mine.length, 'seat')}`, level, seats: mine.length, monthlyCents: mine.reduce((n, c) => n + c.monthlyCents, 0), text: own.length ? ownText(own) : row ? splitText(row.split, row.monthlyCents) : `${UNASSIGNED} 100%`, note: own.length && row ? differsNote(own, row.split, row.monthlyCents) : undefined, own, from: own.length ? 'location' : anySet ? 'mixed' : 'none' };
       });
   }, [level, costs, s.locations, store.allocs]);
 
@@ -443,18 +430,20 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
   const cols: Column<Target>[] = [
     { key: 'item', label: level === 'person' ? 'Person' : level === 'licence' ? 'Licence type' : 'Location', minWidth: 240, sortValue: (t) => t.label, render: (t) => <><div className="font-semibold">{t.label}</div><div className="text-xs text-gray-500">{t.sub}</div></> },
     ...(s.showPrices ? ([{ key: 'cost', label: 'Monthly cost', align: 'right', width: 140, sortValue: (t: Target) => t.monthlyCents, render: (t: Target) => money(t.monthlyCents) }] satisfies Column<Target>[]) : []),
-    { key: 'split', label: 'Split', minWidth: 240, render: (t) => <span className="text-sm">{t.text || `${UNASSIGNED} 100%`}</span> },
+    { key: 'split', label: 'Split', minWidth: 240, render: (t) => (
+        <>
+          <span className="text-sm">{t.text || `${UNASSIGNED} 100%`}</span>
+          {t.note ? <div className="mt-0.5 text-xs text-gray-500">{t.note}</div> : null}
+        </>
+      ),
+    },
     { key: 'from', label: 'Comes from', width: 170, sortValue: (t) => t.from, render: (t) => <Chip tone={t.from === 'none' ? 'warn' : t.from === level ? 'good' : 'info'}>{t.from === 'none' ? 'Unassigned 100%' : t.from === level ? 'Own split' : FROM_WORDS[t.from]}</Chip> },
     ...(canEdit ? ([{ key: 'act', label: '', width: 120, align: 'right', render: (t: Target) => <Button size="sm" variant="secondary" disabled={store.saving || !store.centres.length} onClick={() => setEdit(t)}>{t.own.length ? 'Edit split' : 'Set split'}</Button> }] satisfies Column<Target>[]) : []),
   ];
 
   return (
     <Card
-      title={
-        <span className="inline-flex items-center gap-2">
-          Allocations <InfoTip canEdit={!!canEdit} />
-        </span>
-      }
+      title="Allocations"
       right={<span className="text-xs text-gray-500">A person’s split beats their licence type’s, which beats their location’s.</span>}
     >
       <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
@@ -570,11 +559,7 @@ function Reports({ s, store, costs }: ViewProps) {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Card
-        title={
-          <span className="inline-flex items-center gap-2">
-            Reports <InfoTip canEdit={false} />
-          </span>
-        }
+        title="Reports"
         right={
           <Button size="sm" variant="primary" onClick={file}>
             Download CSV

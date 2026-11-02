@@ -31,12 +31,15 @@ const ICONS: Record<string, ReactNode> = {
 /* The page head every Admin screen has: the area as a small label, the screen's
    own name as the title, and one line saying what it is for. No guide, logic or
    "know more" buttons: the screens explain themselves in place. */
-export function Header({ title }: { title: string }) {
+export function Header({ title, info }: { title: string; info?: ReactNode }) {
   return (
     <div className="mcm-adminpage-head">
       <div className="mcm-adminpage-title">
         <div className="mcm-adminpage-eyebrow">Billing</div>
-        <h1>{title}</h1>
+        <h1 className={info ? 'inline-flex items-center gap-2' : undefined}>
+          {title}
+          {info}
+        </h1>
         <p>Plans, seats and who holds them.</p>
       </div>
     </div>

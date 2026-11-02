@@ -24,6 +24,7 @@ import { loadDriver, type Driver } from './driver';
 import { Banner, GetStarted, Header, SummaryCard } from './shell-parts';
 import { LICENSING_TABS, type DialogProps, type LicensingDialog } from './tab-props';
 import { SubTabs } from './parts-b/kit';
+import { InfoTip } from './parts-b/info-tip';
 
 
 /* Tabs written before the flag existed that draw their own row. */
@@ -227,7 +228,17 @@ export default function LicensingPage() {
   return (
     <TooltipProvider delayDuration={150}>
       <section className="mcm-adminpage" data-testid="licensing-shell">
-        <Header title={label || 'Billing'} />
+        <Header
+          title={label || 'Billing'}
+          info={
+            tabId === 'cost-centres' ? (
+              <InfoTip label="What cost centres are" id="cc-info">
+                <b className="text-gray-900">Cost centres split costs for your reports. They don’t change your invoice.</b> Nothing here changes what is charged, the tax, or who is billed.
+                {snap && snap.me.role !== 'owner' ? ' Only the Account Owner changes them; you can read them and run the reports.' : ''}
+              </InfoTip>
+            ) : undefined
+          }
+        />
         <div className="mcm-adminpage-body">
         {driver?.demo ? <DemoBar demo={driver.demo} s={snap} reload={reload} /> : null}
 
