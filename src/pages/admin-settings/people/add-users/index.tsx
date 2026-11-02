@@ -152,6 +152,13 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
         /payment[\s_-]*required/i.test(errorMessage) ||
         /payment\b.*\brequired/i.test(errorMessage);
 
+      /* Refused because Licensing bills this company (the page could not tell
+         beforehand): invite through Licensing instead. */
+      if (response?.status === 409 && errorCode.toUpperCase() === 'BILLED_IN_LICENSING') {
+        void inviteThroughLicensing(watchUsers, watchSite?.value, true);
+        return;
+      }
+
       // Anything else already surfaces through the shared axios error toast.
       if (!needsPayment) return;
 
@@ -308,16 +315,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
      gets an invite e-mail to set their own password. Returns false when the
      company is not on Licensing, so the old route runs as before. */
   const [invitingLicensed, setInvitingLicensed] = useState(false);
-  const inviteThroughLicensing = async (users: any[], siteId?: string): Promise<boolean> => {
+  const inviteThroughLicensing = async (users: any[], siteId?: string, force = false): Promise<boolean> => {
     let api: typeof import('@/lib/licensing/http-api').httpApi;
     let snap: Awaited<ReturnType<typeof api.load>>;
     try {
       ({ httpApi: api } = await import('@/lib/licensing/http-api'));
       snap = await api.load();
-    } catch {
-      return false;
+    } catch (e: any) {
+      /* The server already said this company is billed by Licensing, so the old route is no use: say why Licensing could not be read. */
+      if (force) handleAlert({ text: `Licensing could not be read (${String(e?.message || e || 'no answer')}). Reload the page and try again.`, type: 'error' });
+      return force;
     }
-    if (!snap?.subscription) return false;
+    if (!snap?.subscription) {
+      if (force) handleAlert({ text: 'This company has no Licensing subscription to invite on. Ask support.', type: 'error' });
+      return force;
+    }
     const { newKey } = await import('@/lib/licensing/view');
     const roleOf = (label: string) => {
       const l = String(label || '').trim().toUpperCase();
