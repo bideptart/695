@@ -2,7 +2,7 @@
    "get started" state and the left menu. Presentation only. */
 
 import type { ReactNode } from 'react';
-import { ChevronRight, CreditCard, FileText, Layers, ListChecks, MapPin, PieChart, Tag, Users } from 'lucide-react';
+import { ChevronRight, Coins, CreditCard, FileText, Layers, ListChecks, MapPin, PieChart, Tag, Users } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -22,6 +22,7 @@ const ICONS: Record<string, ReactNode> = {
   'add-ons': <Layers className="size-4" />,
   usage: <PieChart className="size-4" />,
   'billing-orders': <CreditCard className="size-4" />,
+  'cost-centres': <Coins className="size-4" />,
 };
 
 

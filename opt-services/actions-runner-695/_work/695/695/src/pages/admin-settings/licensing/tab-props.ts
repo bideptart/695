@@ -47,6 +47,7 @@ export const LICENSING_TABS = [
   { id: 'add-ons', label: 'Add-ons', roles: ['owner', 'location_admin', 'group_admin', 'agent'] },
   { id: 'usage', label: 'Usage & Limits', roles: ['owner', 'location_admin', 'group_admin'] },
   { id: 'billing-orders', label: 'Billing & Orders', roles: ['owner', 'location_admin'] },
+  { id: 'cost-centres', label: 'Cost Centres', roles: ['owner', 'location_admin'] },
 ] as const;
 
 export type LicensingTabId = (typeof LICENSING_TABS)[number]['id'];

@@ -227,7 +227,6 @@ const CallCoverage = lazy(() => import('@/pages/admin-settings/call-coverage'));
 const FaxTestRun = lazy(() => import('@/pages/admin-settings/fax-test-run'));
 const StatementOfAccount = lazy(() => import('@/pages/admin-settings/billing/statement'));
 const BillingSummary = lazy(() => import('@/pages/admin-settings/billing/summary'));
-const CostCentres = lazy(() => import('@/pages/admin-settings/billing/cost-centres'));
 const BillingUsage = lazy(() => import('@/pages/admin-settings/billing/usage'));
 const BillingResources = lazy(() => import('@/pages/admin-settings/billing/resources'));
 const BillingModules = lazy(() => import('@/pages/admin-settings/billing/modules'));
@@ -254,7 +253,6 @@ const BILLING_ELEMENTS: Record<string, ReactElement> = {
   invoices: <Invoice />,
   statement: <StatementOfAccount />,
   modules: <BillingModules />,
-  'cost-centres': <CostCentres />,
   'add-ons': <AddOns />,
 };
 /* Admin ▸ Users reuses the Directory screens rather than keeping a second,

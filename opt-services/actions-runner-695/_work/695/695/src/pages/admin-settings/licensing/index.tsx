@@ -27,7 +27,7 @@ import { SubTabs } from './parts-b/kit';
 
 
 /* Tabs written before the flag existed that draw their own row. */
-const DRAWS_OWN_SUBTABS = new Set(['license-assignment', 'usage', 'billing-orders']);
+const DRAWS_OWN_SUBTABS = new Set(['license-assignment', 'usage', 'billing-orders', 'cost-centres']);
 
 const DIALOG_LOADERS = import.meta.glob('./dialogs/*.tsx') as Record<string, () => Promise<{ default: ComponentType<DialogProps<never>> }>>;
 

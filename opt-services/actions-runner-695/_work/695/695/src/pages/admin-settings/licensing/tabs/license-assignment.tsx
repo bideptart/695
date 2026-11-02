@@ -17,14 +17,35 @@ import {
   type PersonRow,
 } from '@/lib/licensing/scope';
 import type { Seat } from '@/lib/licensing/types';
+import { Suspense, lazy } from 'react';
+import { useCompanyFeatures } from '@/hooks/rbac';
 import type { TabProps } from '../tab-props';
 import { Avatar, Card, Chip, FilterSelect, Kpi, SubTabs, fmtDay, inputCls, money, pickSub } from '../parts-b/kit';
 import { DataTable, type Column } from '../parts-b/data-table';
 
+const NumbersResource = lazy(() => import('../resources/numbers'));
+const StorageResource = lazy(() => import('../resources/storage'));
+const AiResource = lazy(() => import('../resources/ai'));
+const FaxResource = lazy(() => import('../resources/fax'));
+
 export const subTabs = [
   { id: 'people', label: 'People and licences' },
   { id: 'inventory', label: 'Licence inventory' },
+  { id: 'numbers', label: 'Numbers' },
+  { id: 'storage', label: 'Storage' },
+  { id: 'ai', label: 'AI' },
+  { id: 'fax', label: 'Fax' },
 ];
+
+/* Numbers, Storage, AI and Fax are the company's own resources: the owner and
+   location admins see them (the server scopes what each may read). AI only when
+   the plan carries it, as the old Plan page did. */
+export const resourceTabsFor = (role: string, aiOn: boolean) =>
+  subTabs.filter((t) => {
+    if (t.id === 'people' || t.id === 'inventory') return true;
+    if (role !== 'owner' && role !== 'location_admin') return false;
+    return t.id === 'ai' ? aiOn : true;
+  });
 
 const ROLE_LABEL: Record<string, string> = { owner: 'Owner', location_admin: 'Location Admin', group_admin: 'Group Admin', agent: 'Agent' };
 
@@ -37,11 +58,20 @@ const STATUS_CHIP: Record<Seat['status'], { tone: 'good' | 'warn' | 'bad' | 'mut
 };
 
 export default function LicenseAssignmentTab(p: TabProps) {
-  const active = pickSub(p.sub, subTabs);
+  const { features } = useCompanyFeatures();
+  const visible = resourceTabsFor(p.s.me.role, Boolean(features?.plan_features?.ai?.IS_SHOW));
+  const active = pickSub(p.sub, visible);
   return (
     <div>
-      <SubTabs tabs={subTabs} value={active} onChange={p.setSub} />
-      {active === 'people' ? <People {...p} /> : <Inventory {...p} />}
+      <SubTabs tabs={visible} value={active} onChange={p.setSub} />
+      {active === 'people' ? <People {...p} /> : null}
+      {active === 'inventory' ? <Inventory {...p} /> : null}
+      <Suspense fallback={<div className="p-4 text-sm text-gray-500">Loading…</div>}>
+        {active === 'numbers' ? <NumbersResource {...p} /> : null}
+        {active === 'storage' ? <StorageResource {...p} /> : null}
+        {active === 'ai' ? <AiResource {...p} /> : null}
+        {active === 'fax' ? <FaxResource {...p} /> : null}
+      </Suspense>
     </div>
   );
 }
