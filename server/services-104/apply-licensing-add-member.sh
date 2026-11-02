@@ -8,7 +8,7 @@
 set -euo pipefail
 DIST=/var/www/prod/default-api/dist
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STAMP=20261102
+STAMP=20261102b
 R=$DIST/routers/userRoute.js; C=$DIST/controllers/UserController.js
 
 if [[ "${1:-}" == "--rollback" ]]; then
@@ -17,7 +17,7 @@ if [[ "${1:-}" == "--rollback" ]]; then
   echo "Rolled back and restarted default-api."; exit 0
 fi
 
-if grep -q MCM_ADD_MEMBER_LICENSING_V1 "$C" "$R"; then
+if grep -q MCM_ADD_MEMBER_LICENSING_V2 "$C"; then
   echo "Already applied."
 else
   # dry run on a copy first
