@@ -15,7 +15,6 @@
    lib/licensing/cost-centres-model.ts, with tests. */
 
 import { useMemo, useState } from 'react';
-import { Info } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
@@ -99,25 +98,6 @@ const useStore = () => {
 };
 
 /* ------------------------------------------------------------------- page */
-
-/* The one-line rule, kept out of the page's way until somebody asks for it. */
-function InfoTip({ canEdit }: { canEdit: boolean }) {
-  return (
-    <span className="group relative inline-flex align-middle">
-      <button type="button" aria-label="What cost centres are" aria-describedby="cc-info" className="inline-flex size-5 items-center justify-center rounded-full text-gray-500 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-        <Info className="size-4" aria-hidden />
-      </button>
-      <span
-        id="cc-info"
-        role="tooltip"
-        className="pointer-events-none invisible absolute left-0 top-full z-30 mt-2 w-80 max-w-[80vw] rounded-lg border border-gray-200 bg-white p-3 text-xs font-normal normal-case leading-relaxed text-gray-700 opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
-      >
-        <b className="text-gray-900">Cost centres split costs for your reports. They don’t change your invoice.</b> Nothing here changes what is charged, the tax, or who is billed.
-        {canEdit ? '' : ' Only the Account Owner changes them; you can read them and run the reports.'}
-      </span>
-    </span>
-  );
-}
 
 export default function CostCentresTab(p: TabProps) {
   const active = pickSub(p.sub, subTabs);
@@ -253,11 +233,7 @@ function Directory({ s, store, costs, canEdit }: ViewProps) {
 
   return (
     <Card
-      title={
-        <span className="inline-flex items-center gap-2">
-          Directory <InfoTip canEdit={!!canEdit} />
-        </span>
-      }
+      title="Directory"
       right={
         canEdit ? (
           <Button variant="primary" size="sm" onClick={() => setDialog('new')}>
@@ -450,11 +426,7 @@ function AllocationsView({ s, store, costs, canEdit }: ViewProps) {
 
   return (
     <Card
-      title={
-        <span className="inline-flex items-center gap-2">
-          Allocations <InfoTip canEdit={!!canEdit} />
-        </span>
-      }
+      title="Allocations"
       right={<span className="text-xs text-gray-500">A person’s split beats their licence type’s, which beats their location’s.</span>}
     >
       <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
@@ -570,11 +542,7 @@ function Reports({ s, store, costs }: ViewProps) {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Card
-        title={
-          <span className="inline-flex items-center gap-2">
-            Reports <InfoTip canEdit={false} />
-          </span>
-        }
+        title="Reports"
         right={
           <Button size="sm" variant="primary" onClick={file}>
             Download CSV
