@@ -41,18 +41,25 @@
   margin: 0 0 0 -8px;
   padding: 0;
   list-style: none;
+  /* Five steps must all stay on screen: the stepper takes the row's width and
+     the connecting bars give way first, never the step names. */
+  flex: 1 1 0;
   min-width: 0;
 }
 .mcm-page .pad-step-li {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+.mcm-page .pad-step-li:not(:first-child) {
+  flex: 1 1 auto;
 }
 .mcm-page .pad-step {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: 6px;
+  padding: 4px 6px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -105,6 +112,9 @@
 }
 .mcm-page .pad-step-bar {
   width: 34px;
+  flex: 1 1 8px;
+  min-width: 8px;
+  max-width: 34px;
   height: 2px;
   border-radius: 2px;
   background: var(--line);
@@ -717,5 +727,21 @@
   }
   .mcm-page .pad-loc {
     flex: 1 1 100%;
+  }
+}
+
+/* Between a phone and a wide window the five step names still have to fit. */
+@media (min-width: 640px) and (max-width: 860px) {
+  .mcm-page .pad-step {
+    gap: 4px;
+    padding: 4px 3px;
+    font-size: 12px;
+  }
+  .mcm-page .pad-step-n {
+    width: 20px;
+    height: 20px;
+  }
+  .mcm-page .pad-step-li {
+    gap: 3px;
   }
 }

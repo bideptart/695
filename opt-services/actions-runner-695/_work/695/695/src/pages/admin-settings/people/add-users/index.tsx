@@ -31,6 +31,12 @@ import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
 import { handleAlert } from '@/lib/utils';
+import { httpApi } from '@/lib/licensing/http-api';
+import { mem } from '../../licensing/memory';
+import type { ActionResult, LicensingSnapshot } from '@/lib/licensing/types';
+import { newKey } from '@/lib/licensing/view';
+import PlanStep, { defaultPlanFor, planProblem, seatNeeds } from './plan-step';
+import ReviewStep, { reviewBlocked } from './review-step';
 import '@/components/mcm/people-kit/people-kit.css';
 import './add-people.css';
 
@@ -59,6 +65,28 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   const [isPaymentRequired, setIspaymentRequired] = useState<any>(false);
   const [orderSummary, setOrderSummary] = useState<any>(null);
   const [currentStep, setCurrentStep] = useState(1);
+  /* A company billed by Licensing: each person gets a plan of their own, which
+     adds a step (Choose plan) and turns payment into a review (Review and add).
+     Anyone else keeps the original steps. `lic` is null until it is known. */
+  const [lic, setLic] = useState<LicensingSnapshot | null>(null);
+  const [licReady, setLicReady] = useState(false);
+  const licensed = !!lic?.subscription;
+  const [planPicks, setPlanPicks] = useState<string[]>([]);
+  const [placing, setPlacing] = useState(false);
+  useEffect(() => {
+    let live = true;
+    httpApi
+      .load()
+      .then((snap) => live && setLic(snap))
+      .catch(() => undefined)
+      .finally(() => live && setLicReady(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const applyLic = (r: ActionResult) => {
+    if (r.ok) setLic(r.snapshot);
+  };
   /* Starts from the form's own default, not a hard-coded 'common'. The form
      opens with "Send them an invite link" chosen (password_type: 'email' in
      formInitialState), but this said 'common', so step 2 validated a password
@@ -152,13 +180,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
         /payment[\s_-]*required/i.test(errorMessage) ||
         /payment\b.*\brequired/i.test(errorMessage);
 
-      /* Refused because Licensing bills this company (the page could not tell
-         beforehand): invite through Licensing instead. */
-      if (response?.status === 409 && errorCode.toUpperCase() === 'BILLED_IN_LICENSING') {
-        void inviteThroughLicensing(watchUsers, watchSite?.value, true);
-        return;
-      }
-
       // Anything else already surfaces through the shared axios error toast.
       if (!needsPayment) return;
 
@@ -194,6 +215,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     invalidateGlobalUsersDirectory(queryClient);
 
     refetchUserApi();
+    if (licensed) {
+      /* The seats changed: re-read them here and let the Billing pages re-read too. */
+      mem.snap = null;
+      httpApi.load().then(setLic).catch(() => undefined);
+    }
     const users = data?.data?.result?.createdUsers || [];
     setCreated(true);
     onDirtyChange?.(false);
@@ -219,7 +245,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
       return yupResolver(schemaValidationForAddUser);
     }
 
-    if (currentStep === 2) {
+    if (currentStep === (licensed ? 3 : 2)) {
       if (typeOfPassword === 'common') {
         return yupResolver(passwordValidationSchema);
       }
@@ -262,13 +288,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   /* Payment is a step of its own when seats have to be bought: it used to
      replace the Setup options panel while the header still said step 2. */
   const needsPaymentStep = (orderSummary?.totalPayableUnit ?? 0) > 0;
-  const assignStepNumber = needsPaymentStep ? 4 : 3;
-  const StepContent = [
-    { number: 1, title: 'Add user info' },
-    { number: 2, title: 'Setup options' },
-    ...(needsPaymentStep ? [{ number: 3, title: 'Payment' }] : []),
-    ...(needsPaymentStep || assignStep ? [{ number: assignStepNumber, title: 'Assign numbers' }] : []),
-  ];
+  const assignStepNumber = licensed ? 5 : needsPaymentStep ? 4 : 3;
+  const StepContent = licensed
+    ? [
+        { number: 1, title: 'Add user info' },
+        { number: 2, title: 'Choose plan' },
+        { number: 3, title: 'Setup options' },
+        { number: 4, title: 'Review and add' },
+        { number: 5, title: 'Assign numbers' },
+      ]
+    : [
+        { number: 1, title: 'Add user info' },
+        { number: 2, title: 'Setup options' },
+        ...(needsPaymentStep ? [{ number: 3, title: 'Payment' }] : []),
+        ...(needsPaymentStep || assignStep ? [{ number: assignStepNumber, title: 'Assign numbers' }] : []),
+      ];
   const shownStep = assignStep ? assignStepNumber : status === 'show_payment' ? 3 : currentStep;
   const shownTitle = StepContent.find((step) => step.number === shownStep)?.title || '';
   const [payState, setPayState] = useState<{ disabled: boolean; loading: boolean; label: string }>({
@@ -280,7 +314,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   /* Seats, said once along the top rather than in a panel of its own. The
      numbers come from the step that computes them, so the two cannot disagree;
      until it has run there is nothing worth showing. */
-  const seatLine = orderSummary
+  const seatLine = orderSummary && licReady && !licensed
     ? {
         free: orderSummary?.availableLicenses ?? 0,
         adding: orderSummary?.watchUserLength ?? 0,
@@ -309,86 +343,97 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     return true;
   };
 
-  /* A company billed by Licensing cannot use the old add-member route (the
-     server refuses it so nobody is billed twice). Its people are invited
-     through Licensing: a free seat is used, or one is bought, and the person
-     gets an invite e-mail to set their own password. Returns false when the
-     company is not on Licensing, so the old route runs as before. */
-  const [invitingLicensed, setInvitingLicensed] = useState(false);
-  const inviteThroughLicensing = async (users: any[], siteId?: string, force = false): Promise<boolean> => {
-    let api: typeof import('@/lib/licensing/http-api').httpApi;
-    let snap: Awaited<ReturnType<typeof api.load>>;
-    try {
-      ({ httpApi: api } = await import('@/lib/licensing/http-api'));
-      snap = await api.load();
-    } catch (e: any) {
-      /* The server already said this company is billed by Licensing, so the old route is no use: say why Licensing could not be read. */
-      if (force) handleAlert({ text: `Licensing could not be read (${String(e?.message || e || 'no answer')}). Reload the page and try again.`, type: 'error' });
-      return force;
-    }
-    if (!snap?.subscription) {
-      if (force) handleAlert({ text: 'This company has no Licensing subscription to invite on. Ask support.', type: 'error' });
-      return force;
-    }
-    const { newKey } = await import('@/lib/licensing/view');
-    const roleOf = (label: string) => {
-      const l = String(label || '').trim().toUpperCase();
-      if (l === 'MANAGER') return 'location_admin' as const;
-      if (l === 'SUB-ADMIN') return 'group_admin' as const;
-      return 'agent' as const;
-    };
-    const mineLoc = snap.people.find((x) => x.id === snap.me.personId)?.locationId || '';
-    const locationId = siteId || mineLoc || snap.locations.find((l) => l.active)?.id || '';
-    const free = snap.seats.find((x) => x.status === 'unassigned');
-    const planUuid = free?.planUuid || snap.subscription.mainPlanUuid;
-    const mainPlan = snap.plans.find((x) => x.uuid === planUuid);
-    const mainSelfServe = !!mainPlan && Number(mainPlan.sales_led) !== 1 && mainPlan.billing_model !== 'QUOTE' && (mainPlan.cost || []).some((c: any) => Number(c.original_price) > 0);
-    /* Every seat is taken and the plan cannot be bought on a screen (a quote plan such as Ultimate): say so plainly rather than quote a price error. */
-    if (!free && !mainSelfServe) {
-      handleAlert({ text: `Every seat is in use, and ${mainPlan?.plan_name || 'your plan'} is sold through Sales, so a new seat cannot be bought here. Ask Sales to add seats, or free one under Billing › License Assignment.`, type: 'error' });
-      return true;
-    }
-    setInvitingLicensed(true);
-    try {
-      /* One call per role: an invitation carries a single role. */
-      const groups = new Map<string, { name: string; email: string }[]>();
-      for (const u of users) {
-        const role = roleOf(u?.role?.label);
-        groups.set(role, [...(groups.get(role) || []), { name: `${u.first_name || ''} ${u.last_name || ''}`.trim(), email: String(u.email || '').trim() }]);
-      }
-      let sent = 0;
-      for (const [role, people] of groups) {
-        const r = await api.invite({ idempotencyKey: newKey(), people, role: role as any, locationId, groupId: null, planUuid });
-        if (!r.ok) {
-          handleAlert({ text: r.message, type: 'error' });
-          if (sent) break;
-          return true;
-        }
-        sent += people.length;
-      }
-      paymentRef.current?.resetPaymentState();
-      setStatus('');
-      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
-      queryClient.invalidateQueries({ queryKey: ['pendingInvites'] });
-      queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
-      queryClient.invalidateQueries({ queryKey: ['directoryPersonStates'] });
-      invalidateGlobalUsersDirectory(queryClient);
-      setCreated(true);
-      onDirtyChange?.(false);
-      notify(`${sent} ${sent === 1 ? 'invitation' : 'invitations'} sent. They get an e-mail to set their password.`);
-      setAddedCount(sent);
-      setAddedMode('email');
-    } finally {
-      setInvitingLicensed(false);
-    }
-    return true;
+  const planPeople = (rows: any[]) =>
+    (rows || []).map((u: any) => ({ name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim(), email: String(u?.email || '').trim() }));
+  /* One plan per person, always as many as there are people. */
+  const alignedPicks = (count: number) => {
+    const base = lic ? defaultPlanFor(lic) : '';
+    return Array.from({ length: count }, (_, i) => planPicks[i] || planPicks[0] || base);
   };
 
-  const onSubmit = async (data: any) => {
+  /* Last step for a company billed by Licensing: buy the seats the choices need
+     (nothing is bought for a plan with enough free seats), then create the people
+     on those seats. Buying again after a failed create costs nothing: the seats
+     bought are free seats now, and the count is taken from the fresh snapshot. */
+  const placeLicensed = async (data: any) => {
+    const { password_type, users, site } = data || {};
+    if (!lic || blockedByMissingRole(users)) return;
+    const picks = alignedPicks(users.length);
+    const why = reviewBlocked(lic, picks);
+    if (why) {
+      handleAlert({ text: why, type: 'error' });
+      return;
+    }
+    setPlacing(true);
+    try {
+      let snap = lic;
+      for (const r of seatNeeds(lic, picks).rows) {
+        if (r.toBuy <= 0) continue;
+        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy });
+        if (!res.ok) {
+          handleAlert({ text: res.message, type: 'error' });
+          return;
+        }
+        snap = res.snapshot;
+        setLic(snap);
+      }
+      mutateAddMember({
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any, i: number) => ({
+          ...item,
+          role: role?.label,
+          password: password_type === 'common' ? data?.password : password,
+          plan_uuid: picks[i],
+        })),
+        site_uuid: site?.value,
+      });
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  /* The steps of the Licensing flow: 1 info, 2 plan, 3 setup options, 4 review. */
+  const onSubmitLicensed = (data: any) => {
+    const users = data?.users || [];
+    if (currentStep === 1) {
+      if (isUserValidatorError) return;
+      setPlanPicks(alignedPicks(users.length));
+      setCurrentStep(2);
+      return;
+    }
+    if (currentStep === 2) {
+      const picks = alignedPicks(users.length);
+      if (picks.some((x) => !x)) {
+        handleAlert({ text: 'Choose a plan for everyone.', type: 'error' });
+        return;
+      }
+      for (const r of seatNeeds(lic!, picks).rows) {
+        const why = planProblem(lic!, r.uuid, r.count);
+        if (why) {
+          handleAlert({ text: why, type: 'error' });
+          return;
+        }
+      }
+      setCurrentStep(3);
+      return;
+    }
+    if (currentStep === 3) {
+      setCurrentStep(4);
+      return;
+    }
+    void placeLicensed(data);
+  };
+
+  const onSubmit = (data: any) => {
     const { password_type, users, site } = data || {};
     const blocked = inviteBlockedReason(me, dataGetMyPlanDetails);
     if (blocked) {
       handleAlert({ text: blocked, type: 'error' });
+      return;
+    }
+
+    if (licensed) {
+      onSubmitLicensed(data);
       return;
     }
 
@@ -401,7 +446,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
         setStatus('show_payment');
       } else {
         if (blockedByMissingRole(users)) return;
-        if (await inviteThroughLicensing(users, site?.value)) return;
         mutateAddMember({
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
           users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any) => ({
@@ -496,10 +540,13 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     setStatus('');
   };
 
+  const licPeople = planPeople(watchUsers);
+  const licPicks = alignedPicks(licPeople.length);
   const stepLookUp: any = {
     1: (
       <AddUserInfo
         {...{
+          licensed,
           setIspaymentRequired,
           setOrderSummary,
           setIsUserValidatorError,
@@ -525,7 +572,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
             /* So the button that charges the card can name the amount. */
             totalDue: paymentCalculation?.total_amount,
             totalCurrency: dueCurrency,
-            isApiLoad: isPendingAddMember || invitingLicensed,
+            isApiLoad: isPendingAddMember,
             handle3DSSuccess,
             handle3DSFailure,
           },
@@ -535,6 +582,37 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     ),
   };
 
+  /* Steps 2 to 4 of the Licensing flow. */
+  const licStepLookUp: any = lic
+    ? {
+        1: stepLookUp[1],
+        2: <PlanStep s={lic} people={licPeople} picks={licPicks} setPicks={setPlanPicks} onSales={(uuid) => window.open(`/pricing?planId=${encodeURIComponent(uuid)}`, '_blank', 'noopener')} />,
+        3: (
+          <SetupOption
+            {...{
+              isPaymentRequired: false,
+              orderSummary: null,
+              status: '',
+              dataGetMyPlanDetails,
+              setPaymentCalculation,
+              paymentProps: { onSuccessPayment, paymentRef, onPayStateChange: setPayState, totalDue: 0, totalCurrency: 'USD', isApiLoad: false, handle3DSSuccess, handle3DSFailure },
+              setTypeOfPassword,
+            }}
+          />
+        ),
+        4: (
+          <ReviewStep
+            s={lic}
+            api={httpApi}
+            apply={applyLic}
+            people={(watchUsers || []).map((u: any, i: number) => ({ ...licPeople[i], role: String(u?.role?.label || '') }))}
+            picks={licPicks}
+          />
+        ),
+      }
+    : {};
+  const licNeeds = lic ? seatNeeds(lic, licPicks) : null;
+  const licBlocked = lic && currentStep === 4 ? reviewBlocked(lic, licPicks) : null;
   const peopleCount = watchUsers?.length || 0;
   const peopleWord = `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`;
   /* What the add will cost, said beside the button that commits to it. */
@@ -689,7 +767,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                         {step.title}
                       </span>
                     ) : step.number === shownStep + 1 &&
-                      !isPendingAddMember && !invitingLicensed &&
+                      !isPendingAddMember &&
                       step.number !== assignStepNumber ? (
                       <button type="submit" form="mcm-invite-form" className="pad-step is-next">
                         {num}
@@ -747,15 +825,19 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
             {/* The fields scroll; the footer stays put under them, with the
                 cost line beside the button that commits to it. */}
             <div className="pad-scroll mcm-invite-scroll min-h-0 flex-1 overflow-y-auto">
-              {stepLookUp?.[currentStep]}
+              {licensed ? licStepLookUp[currentStep] : stepLookUp?.[currentStep]}
             </div>
             <div className="pad-foot">
               <div className="pad-foot-row">
                 {currentStep === 1 ? (
                   <p className="pad-foot-sum">
                     <strong>{peopleWord}</strong>
-                    <span aria-hidden="true">·</span>
-                    {costLine}
+                    {licensed ? null : (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        {costLine}
+                      </>
+                    )}
                   </p>
                 ) : (
                   <button type="button" className="pk-btn" onClick={goBack}>
@@ -783,10 +865,20 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                   ) : (
                     <button
                       type="submit"
-                      disabled={isPendingAddMember || invitingLicensed || isUserValidatorError}
+                      disabled={isPendingAddMember || placing || isUserValidatorError || (licensed && currentStep === 4 && !!licBlocked)}
                       className="pk-btn primary"
                     >
-                      {isPendingAddMember || invitingLicensed ? (
+                      {licensed && (isPendingAddMember || placing) ? (
+                        <Loader variant="white" />
+                      ) : licensed ? (
+                        currentStep < 4 ? (
+                          'Continue'
+                        ) : licNeeds && licNeeds.totalCents > 0 && lic?.showPrices ? (
+                          `Pay $${(licNeeds.totalCents / 100).toFixed(2)} and add ${peopleCount === 1 ? '1 person' : `${peopleCount} people`}`
+                        ) : (
+                          `Add ${peopleCount === 1 ? '1 person' : `${peopleCount} people`}`
+                        )
+                      ) : isPendingAddMember ? (
                         /* white: this button is filled with the accent, and a
                            brand-coloured spinner can vanish into it. */
                         <Loader variant="white" />
@@ -820,7 +912,12 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               {/* What happens after the last click, said before it: the
                   account exists straight away, nobody signs in until the
                   invite is accepted, and numbers come after. */}
-              {currentStep === 2 ? (
+              {licensed && currentStep === 4 ? (
+                <p className="pad-foot-hint">
+                  <strong>{peopleWord}</strong> · They can sign in once they accept the invite. Phone numbers are assigned after this.
+                </p>
+              ) : null}
+              {!licensed && currentStep === 2 ? (
                 <p className="pad-foot-hint">
                   <strong>{peopleWord}</strong> · {costLine}.{' '}
                   {status !== 'show_payment'

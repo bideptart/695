@@ -3,6 +3,7 @@ import {
   FALLBACK_LANGUAGES,
   translateApi,
   TranslateError,
+  type TranslateAccent,
   type TranslateLanguage,
   type TranslateStatus,
 } from '@/lib/translate-api';
@@ -18,7 +19,7 @@ const POLL_FAST_MS = 1000; // while connecting
 export function useCallTranslation(enabled: boolean) {
   const [status, setStatus] = useState<TranslateStatus | null>(null);
   const [languages, setLanguages] = useState<TranslateLanguage[]>(FALLBACK_LANGUAGES);
-  const [busy, setBusy] = useState<null | 'start' | 'languages' | 'pause' | 'resume' | 'original'>(null);
+  const [busy, setBusy] = useState<null | 'start' | 'languages' | 'pause' | 'resume' | 'original' | 'accent'>(null);
   const [error, setError] = useState<string | null>(null);
   const [available, setAvailable] = useState(true);
   const alive = useRef(true);
@@ -88,6 +89,7 @@ export function useCallTranslation(enabled: boolean) {
     start: (a: string, b: string) => run('start', () => translateApi.start(a, b)),
     applyLanguages: (a: string, b: string) => run('languages', () => translateApi.setLanguages(a, b)),
     setOriginalVoice: (on: boolean) => run('original', () => translateApi.setOriginalVoice(on)),
+    setAccent: (accent: TranslateAccent) => run('accent', () => translateApi.setAccent(accent)),
     pause: () => run('pause', () => translateApi.pause()),
     resume: () => run('resume', () => translateApi.resume()),
   };

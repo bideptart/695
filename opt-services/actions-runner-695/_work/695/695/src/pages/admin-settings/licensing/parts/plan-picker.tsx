@@ -27,10 +27,12 @@ export interface PlanPickerProps {
   compareTo?: PricingPlan | null;
   /* Show how many free seats of each plan there are (inviting). */
   showFree?: boolean;
+  /* Where "Know more" opens for a plan (a new tab). Absent: no link. */
+  knowMoreHref?: (uuid: string) => string;
   name: string;
 }
 
-export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, markUuid, compareTo, showFree, name }: PlanPickerProps) => {
+export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, markUuid, compareTo, showFree, knowMoreHref, name }: PlanPickerProps) => {
   const lines = useMemo(() => categoriesOf(s.plans), [s.plans]);
   const startLine = categoryOf(s.plans.find((p) => p.uuid === (value || currentUuid)) ?? null) ?? lines[0];
   const [line, setLine] = useState(startLine);
@@ -99,6 +101,17 @@ export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, ma
                 <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => onSales(p.uuid)}>
                   Talk to sales
                 </Button>
+              ) : null}
+              {knowMoreHref ? (
+                <a
+                  href={knowMoreHref(p.uuid)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-auto pt-2 text-xs font-semibold text-primary hover:underline"
+                >
+                  Know more about {p.plan_name} ↗
+                </a>
               ) : null}
             </>
           );

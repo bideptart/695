@@ -59,6 +59,7 @@ const AddUserInfo = ({
   setIsUserValidatorError,
   dataGetMyPlanDetails,
   setPaymentCalculation,
+  licensed = false,
   validationErrors,
   setValidationErrors,
 }: any) => {
@@ -544,11 +545,14 @@ const AddUserInfo = ({
     }
   }, [user_info]);
 
+  /* A company billed by Licensing chooses a plan per person on the next step, so
+     this step says nothing about seats or cost. */
   useEffect(() => {
-    setIspaymentRequired(licenseInfo.extraCharge);
-  }, [licenseInfo.extraCharge]);
+    if (!licensed) setIspaymentRequired(licenseInfo.extraCharge);
+  }, [licenseInfo.extraCharge, licensed]);
 
   useEffect(() => {
+    if (licensed) return;
     setOrderSummary({
       watchUserLength: users.length,
       availableLicenses: licenseInfo?.available,
@@ -988,7 +992,7 @@ const AddUserInfo = ({
         </div>
       ) : null}
 
-      {licenseInfo.extraCharge ? (
+      {licenseInfo.extraCharge && !licensed ? (
         <OrderSummary
           mainCustomClass="mt-3"
           customClass="w-full"

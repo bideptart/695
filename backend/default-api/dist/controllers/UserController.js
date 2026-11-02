@@ -1103,10 +1103,16 @@ class UserController extends BaseController_1.default {
                so they can be used for the new people below. */
             yield DeletedUserService_1.default.purgeExpired(company_uuid);
             let index = 0;
+            /* MCM_ADD_MEMBER_LICENSING_V2: the plan chosen for each person travels beside the row, not inside it. */
+            const seatPlanWanted = [];
             /**
              * VALIDATE EACH USER IN LOOP
              */
             for (let user of users) {
+                if (user && user.plan_uuid !== undefined) {
+                    seatPlanWanted[index] = String(user.plan_uuid || "").trim();
+                    delete user.plan_uuid;
+                }
                 /* No password came with the row: the person chooses their own
                    through the invite link (services/UserInviteService.ts). The row
                    still needs one - the column and the create validator require
@@ -1275,17 +1281,31 @@ class UserController extends BaseController_1.default {
             let licenses = (_b = provisioned === null || provisioned === void 0 ? void 0 : provisioned.licenses) !== null && _b !== void 0 ? _b : 1;
             let licenses_remaining = licenses - totalUsers;
             let users_applying = values.length;
-            /* MCM_ADD_MEMBER_LICENSING_V1: a company billed by Licensing counts and uses its SEATS. */
+            /* MCM_ADD_MEMBER_LICENSING_V2: a company billed by Licensing counts and uses its SEATS, one plan per person. */
             let licensedSeats = null;
             {
                 const isLicensed = yield database_1.sequelize.query("SELECT 1 AS x FROM licensing_subscriptions WHERE company_uuid = :c LIMIT 1", { replacements: { c: company_uuid }, type: "SELECT" }).catch(() => []);
                 if (isLicensed.length) {
-                    licensedSeats = yield database_1.sequelize.query("SELECT uuid FROM company_licenses WHERE company_uuid = :c AND user_uuid IS NULL AND is_license_revoked = 0 AND (seat_status IS NULL OR seat_status = 'unassigned') ORDER BY created_at", { replacements: { c: company_uuid }, type: "SELECT" });
+                    licensedSeats = yield database_1.sequelize.query("SELECT l.uuid AS uuid, COALESCE(l.plan_uuid, s.main_plan_uuid) AS plan_uuid FROM company_licenses l JOIN licensing_subscriptions s ON s.company_uuid = l.company_uuid WHERE l.company_uuid = :c AND l.user_uuid IS NULL AND l.is_license_revoked = 0 AND (l.seat_status IS NULL OR l.seat_status = 'unassigned') ORDER BY l.created_at", { replacements: { c: company_uuid }, type: "SELECT" });
                     licenses_remaining = licensedSeats.length;
                     if (users_applying > licenses_remaining) {
                         return _super.sendError.call(this, res, licenses_remaining
                             ? `Only ${licenses_remaining} free seat${licenses_remaining === 1 ? "" : "s"} left for ${users_applying} people. Seats are bought under Billing, not here.`
                             : "Every seat is in use. Seats are bought under Billing (My Plans, or Sales for a Sales plan), not here.");
+                    }
+                    /* Each person needs a free seat of the plan chosen for them. */
+                    const wantedCount = {};
+                    for (let i = 0; i < users_applying; i++) {
+                        const w = seatPlanWanted[i] || "";
+                        if (w) wantedCount[w] = (wantedCount[w] || 0) + 1;
+                    }
+                    for (const w of Object.keys(wantedCount)) {
+                        const have = licensedSeats.filter((x) => x.plan_uuid === w).length;
+                        if (have < wantedCount[w]) {
+                            const named = yield Plan_1.default.findOne({ where: { uuid: w }, attributes: ["plan_name"] }).catch(() => null);
+                            const nm = (named && named.plan_name) || "that plan";
+                            return _super.sendError.call(this, res, `Only ${have} free ${nm} seat${have === 1 ? "" : "s"} for ${wantedCount[w]} ${wantedCount[w] === 1 ? "person" : "people"}. Buy the seats first, then add them.`);
+                        }
                     }
                 }
             }
@@ -1400,8 +1420,10 @@ class UserController extends BaseController_1.default {
                             let emptyLicense = null;
                             let createdLicense = null;
                             if (licensedSeats) {
-                                /* MCM_ADD_MEMBER_LICENSING_V1: the person takes a free seat; the row keeps its plan. */
-                                emptyLicense = licensedSeats.shift() || null;
+                                /* MCM_ADD_MEMBER_LICENSING_V2: the person takes a free seat of THEIR plan; the row keeps it. */
+                                const wantedPlan = seatPlanWanted[createdUsers.indexOf(user)] || "";
+                                const at = wantedPlan ? licensedSeats.findIndex((x) => x.plan_uuid === wantedPlan) : 0;
+                                emptyLicense = at >= 0 ? licensedSeats.splice(at, 1)[0] : null;
                                 if (emptyLicense) {
                                     yield database_1.sequelize.query("UPDATE company_licenses SET user_uuid = :u, seat_status = 'assigned', assigned_at = NOW(), updated_at = NOW() WHERE uuid = :id AND user_uuid IS NULL", { replacements: { u: user === null || user === void 0 ? void 0 : user.uuid, id: emptyLicense.uuid } });
                                     createdLicense = { uuid: emptyLicense.uuid };

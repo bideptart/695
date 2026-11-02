@@ -194,7 +194,7 @@ const Overview = (p: TabProps) => {
             ['Renews', fmtDay(sub.renewal)],
             ['Billing frequency', cycle === 'YEARLY' ? 'Annual' : 'Monthly'],
             ['Organization seats', `${sm.total} (your seat + ${sm.others} for others) · ${sm.used} used · ${sm.available} free`],
-            ...(money && s.payments[0] ? [['Last payment', `${s.payments[0].id} · ${formatCents(s.payments[0].amountCents)} · ${s.payments[0].status === 'paid' ? 'Paid (simulated)' : s.payments[0].status}`]] : []),
+            ...(money && s.payments[0] ? [['Last payment', `${s.payments[0].id} · ${formatCents(s.payments[0].amountCents)} · ${s.payments[0].status === 'paid' ? 'Paid' : s.payments[0].status}`]] : []),
           ].map(([k, v], i) => (
             <div key={k} className={`flex justify-between gap-4 py-2 ${i ? 'border-t border-gray-200' : ''}`}>
               <span className="text-gray-600">{k}</span>
@@ -507,7 +507,7 @@ const Charges = (p: TabProps) => {
   rows.push({ key: 'tot', label: `Total per ${cycle === 'YEARLY' ? 'year' : 'month'}`, amount: formatCents(bill.totalCents), strong: true });
   rows.push({ key: 'next', label: 'Next charge', amount: s.subscription ? fmtDay(s.subscription.renewal) : 'None scheduled' });
   return (
-    <Card title={`${cycle === 'YEARLY' ? 'Yearly' : 'Monthly'} charges`} right={<span className="text-xs text-gray-500">Estimate, simulated</span>}>
+    <Card title={`${cycle === 'YEARLY' ? 'Yearly' : 'Monthly'} charges`} right={<span className="text-xs text-gray-500">Estimate</span>}>
       <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-1 text-sm" role="table" aria-label="Charges">
         {rows.map((r, i) => (
           <div role="row" key={r.key} className={`flex justify-between gap-4 py-2 ${i ? 'border-t border-gray-200' : ''} ${r.strong ? 'font-bold text-gray-900' : 'text-gray-700'}`}>

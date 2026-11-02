@@ -1,7 +1,7 @@
 {
-  "after": "4e529d2e27094d74f623433b61f6d6442de73859",
+  "after": "74020bc737f7a7b0371a23fa64358fe2c1d54c5e",
   "base_ref": null,
-  "before": "1d9b8f5704f04141c792f8effe6a8889afbedb26",
+  "before": "926ffc03a7fac0c4c8dfddb55bdaea59b956cadc",
   "commits": [
     {
       "author": {
@@ -13,14 +13,14 @@
         "name": "Codex Recovery"
       },
       "distinct": true,
-      "id": "4e529d2e27094d74f623433b61f6d6442de73859",
-      "message": "Add people uses the real invite pipeline again (kit apply-licensing-add-member.sh lets it run on Licensing seats); Accept (simulated) and 'simulated' labels removed\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>",
-      "timestamp": "2026-11-02T05:59:51Z",
-      "tree_id": "05d8998de98daa5b0f99c1f310c4e9c4b8fd7d34",
-      "url": "https://github.com/bideptart/695/commit/4e529d2e27094d74f623433b61f6d6442de73859"
+      "id": "74020bc737f7a7b0371a23fa64358fe2c1d54c5e",
+      "message": "Add people: tighter stepper between 640 and 860 px\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-11-02T07:51:31Z",
+      "tree_id": "54dbbeee4d6ea2b9a88da55db29b4925d42a166b",
+      "url": "https://github.com/bideptart/695/commit/74020bc737f7a7b0371a23fa64358fe2c1d54c5e"
     }
   ],
-  "compare": "https://github.com/bideptart/695/compare/1d9b8f5704f0...4e529d2e2709",
+  "compare": "https://github.com/bideptart/695/compare/926ffc03a7fa...74020bc737f7",
   "created": false,
   "deleted": false,
   "forced": false,
@@ -34,11 +34,11 @@
       "name": "Codex Recovery"
     },
     "distinct": true,
-    "id": "4e529d2e27094d74f623433b61f6d6442de73859",
-    "message": "Add people uses the real invite pipeline again (kit apply-licensing-add-member.sh lets it run on Licensing seats); Accept (simulated) and 'simulated' labels removed\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>",
-    "timestamp": "2026-11-02T05:59:51Z",
-    "tree_id": "05d8998de98daa5b0f99c1f310c4e9c4b8fd7d34",
-    "url": "https://github.com/bideptart/695/commit/4e529d2e27094d74f623433b61f6d6442de73859"
+    "id": "74020bc737f7a7b0371a23fa64358fe2c1d54c5e",
+    "message": "Add people: tighter stepper between 640 and 860 px\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>",
+    "timestamp": "2026-11-02T07:51:31Z",
+    "tree_id": "54dbbeee4d6ea2b9a88da55db29b4925d42a166b",
+    "url": "https://github.com/bideptart/695/commit/74020bc737f7a7b0371a23fa64358fe2c1d54c5e"
   },
   "pusher": {
     "email": "bideptartment8976@gmail.com",
@@ -130,9 +130,9 @@
     "private": true,
     "pull_request_creation_policy": "all",
     "pulls_url": "https://api.github.com/repos/bideptart/695/pulls{/number}",
-    "pushed_at": 1793599193,
+    "pushed_at": 1793605892,
     "releases_url": "https://api.github.com/repos/bideptart/695/releases{/id}",
-    "size": 470392,
+    "size": 470466,
     "ssh_url": "git@github.com:bideptart/695.git",
     "stargazers": 0,
     "stargazers_count": 0,
