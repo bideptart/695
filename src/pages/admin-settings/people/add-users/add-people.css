@@ -729,3 +729,19 @@
     flex: 1 1 100%;
   }
 }
+
+/* Between a phone and a wide window the five step names still have to fit. */
+@media (min-width: 640px) and (max-width: 860px) {
+  .mcm-page .pad-step {
+    gap: 4px;
+    padding: 4px 3px;
+    font-size: 12px;
+  }
+  .mcm-page .pad-step-n {
+    width: 20px;
+    height: 20px;
+  }
+  .mcm-page .pad-step-li {
+    gap: 3px;
+  }
+}
