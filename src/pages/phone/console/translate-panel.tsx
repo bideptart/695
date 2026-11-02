@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { Ic } from './icons';
 import {
   AUTO_LANGUAGE,
+  TRANSLATE_ACCENTS,
   loadLanguagePrefs,
   saveLanguagePrefs,
   translateStateLabel,
+  type TranslateAccent,
   type TranslateLanguage,
 } from '@/lib/translate-api';
 import type { CallTranslation } from './use-call-translation';
@@ -153,7 +155,7 @@ const TranslatePanel = ({
       ) : (
         <p className="xl-note">
           Choose the language each of you hears; Auto-detect answers a person in the language they speak. Either of
-          you can speak any language — each sentence is recognised and translated about 3–4 seconds later. The call
+          you can speak any language — each sentence is recognised and translated about 4–6 seconds later. The call
           stays connected; a short pause while translation starts is normal.
         </p>
       )}
@@ -170,6 +172,24 @@ const TranslatePanel = ({
             Hear their real voice first
             <span className="xl-check-hint"> — then the translation; their voice drops while it plays</span>
           </span>
+        </label>
+      ) : null}
+
+      {state === 'on' ? (
+        <label className="xl-field" htmlFor="xl-accent">
+          <span className="xl-field-label">English voice accent</span>
+          <select
+            id="xl-accent"
+            value={status?.accent ?? 'american'}
+            disabled={Boolean(busy)}
+            onChange={(e) => void translation.setAccent(e.target.value as TranslateAccent)}
+          >
+            {TRANSLATE_ACCENTS.map((a) => (
+              <option key={a.code} value={a.code}>
+                {a.name}
+              </option>
+            ))}
+          </select>
         </label>
       ) : null}
 
