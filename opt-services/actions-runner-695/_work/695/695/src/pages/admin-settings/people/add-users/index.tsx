@@ -152,6 +152,13 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
         /payment[\s_-]*required/i.test(errorMessage) ||
         /payment\b.*\brequired/i.test(errorMessage);
 
+      /* Refused because Licensing bills this company (the page could not tell
+         beforehand): invite through Licensing instead. */
+      if (response?.status === 409 && errorCode.toUpperCase() === 'BILLED_IN_LICENSING') {
+        void inviteThroughLicensing(watchUsers, watchSite?.value, true);
+        return;
+      }
+
       // Anything else already surfaces through the shared axios error toast.
       if (!needsPayment) return;
 
@@ -308,16 +315,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
      gets an invite e-mail to set their own password. Returns false when the
      company is not on Licensing, so the old route runs as before. */
   const [invitingLicensed, setInvitingLicensed] = useState(false);
-  const inviteThroughLicensing = async (users: any[], siteId?: string): Promise<boolean> => {
+  const inviteThroughLicensing = async (users: any[], siteId?: string, force = false): Promise<boolean> => {
     let api: typeof import('@/lib/licensing/http-api').httpApi;
     let snap: Awaited<ReturnType<typeof api.load>>;
     try {
       ({ httpApi: api } = await import('@/lib/licensing/http-api'));
       snap = await api.load();
-    } catch {
-      return false;
+    } catch (e: any) {
+      /* The server already said this company is billed by Licensing, so the old route is no use: say why Licensing could not be read. */
+      if (force) handleAlert({ text: `Licensing could not be read (${String(e?.message || e || 'no answer')}). Reload the page and try again.`, type: 'error' });
+      return force;
     }
-    if (!snap?.subscription) return false;
+    if (!snap?.subscription) {
+      if (force) handleAlert({ text: 'This company has no Licensing subscription to invite on. Ask support.', type: 'error' });
+      return force;
+    }
     const { newKey } = await import('@/lib/licensing/view');
     const roleOf = (label: string) => {
       const l = String(label || '').trim().toUpperCase();
@@ -329,6 +341,13 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     const locationId = siteId || mineLoc || snap.locations.find((l) => l.active)?.id || '';
     const free = snap.seats.find((x) => x.status === 'unassigned');
     const planUuid = free?.planUuid || snap.subscription.mainPlanUuid;
+    const mainPlan = snap.plans.find((x) => x.uuid === planUuid);
+    const mainSelfServe = !!mainPlan && Number(mainPlan.sales_led) !== 1 && mainPlan.billing_model !== 'QUOTE' && (mainPlan.cost || []).some((c: any) => Number(c.original_price) > 0);
+    /* Every seat is taken and the plan cannot be bought on a screen (a quote plan such as Ultimate): say so plainly rather than quote a price error. */
+    if (!free && !mainSelfServe) {
+      handleAlert({ text: `Every seat is in use, and ${mainPlan?.plan_name || 'your plan'} is sold through Sales, so a new seat cannot be bought here. Ask Sales to add seats, or free one under Billing › License Assignment.`, type: 'error' });
+      return true;
+    }
     setInvitingLicensed(true);
     try {
       /* One call per role: an invitation carries a single role. */

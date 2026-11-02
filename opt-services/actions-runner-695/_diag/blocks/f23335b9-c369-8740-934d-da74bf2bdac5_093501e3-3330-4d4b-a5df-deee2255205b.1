@@ -1,0 +1,53 @@
+﻿2026-11-02T05:59:59.8264794Z ##[group]Run actions/checkout@v4
+2026-11-02T05:59:59.8266691Z with:
+2026-11-02T05:59:59.8267501Z   fetch-depth: 0
+2026-11-02T05:59:59.8268421Z   repository: bideptart/695
+2026-11-02T05:59:59.8275638Z   token: ***
+2026-11-02T05:59:59.8276490Z   ssh-strict: true
+2026-11-02T05:59:59.8277320Z   ssh-user: git
+2026-11-02T05:59:59.8278153Z   persist-credentials: true
+2026-11-02T05:59:59.8279118Z   clean: true
+2026-11-02T05:59:59.8279973Z   sparse-checkout-cone-mode: true
+2026-11-02T05:59:59.8429552Z   fetch-tags: false
+2026-11-02T05:59:59.8431466Z   show-progress: true
+2026-11-02T05:59:59.8432742Z   lfs: false
+2026-11-02T05:59:59.8434375Z   submodules: false
+2026-11-02T05:59:59.8435315Z   set-safe-directory: true
+2026-11-02T05:59:59.8437554Z   allow-unsafe-pr-checkout: false
+2026-11-02T05:59:59.8440425Z ##[endgroup]
+2026-11-02T06:00:00.0095285Z Syncing repository: bideptart/695
+2026-11-02T06:00:00.0098255Z ##[group]Getting Git version info
+2026-11-02T06:00:00.0099954Z Working directory is '/opt/actions-runner-695/_work/695/695'
+2026-11-02T06:00:00.0102916Z [command]/usr/bin/git version
+2026-11-02T06:00:00.0103924Z git version 2.43.0
+2026-11-02T06:00:00.0111302Z ##[endgroup]
+2026-11-02T06:00:00.0134085Z Temporarily overriding HOME='/opt/actions-runner-695/_work/_temp/bd24b1b6-564e-4aac-978a-29cd2b406d39' before making global git config changes
+2026-11-02T06:00:00.0136741Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-02T06:00:00.0141325Z [command]/usr/bin/git config --global --add safe.directory /opt/actions-runner-695/_work/695/695
+2026-11-02T06:00:00.0207714Z [command]/usr/bin/git config --local --get remote.origin.url
+2026-11-02T06:00:00.0244411Z https://github.com/bideptart/695
+2026-11-02T06:00:00.0267672Z ##[group]Removing previously created refs, to avoid conflicts
+2026-11-02T06:00:00.0271397Z [command]/usr/bin/git rev-parse --symbolic-full-name --verify --quiet HEAD
+2026-11-02T06:00:00.0305103Z refs/heads/staging
+2026-11-02T06:00:00.0316928Z [command]/usr/bin/git checkout --detach
+2026-11-02T06:00:00.0535339Z HEAD is now at 1d9b8f5704 People > Add people: when every seat is taken and the plan is sold through Sales, say so instead of a price error
+2026-11-02T06:00:00.0600579Z [command]/usr/bin/git branch --delete --force staging
+2026-11-02T06:00:00.0671892Z Deleted branch staging (was 1d9b8f5704).
+2026-11-02T06:00:00.0793018Z ##[endgroup]
+2026-11-02T06:00:00.0795160Z [command]/usr/bin/git submodule status
+2026-11-02T06:00:00.1186814Z ##[group]Cleaning the repository
+2026-11-02T06:00:00.1193667Z [command]/usr/bin/git clean -ffdx
+2026-11-02T06:00:00.1350595Z Removing server/services-104/back-office-api/__pycache__/
+2026-11-02T06:00:00.1366832Z [command]/usr/bin/git reset --hard HEAD
+2026-11-02T06:00:00.1667598Z HEAD is now at 1d9b8f5704 People > Add people: when every seat is taken and the plan is sold through Sales, say so instead of a price error
+2026-11-02T06:00:00.1684197Z ##[endgroup]
+2026-11-02T06:00:00.1689436Z ##[group]Disabling automatic garbage collection
+2026-11-02T06:00:00.1699193Z [command]/usr/bin/git config --local gc.auto 0
+2026-11-02T06:00:00.1762834Z ##[endgroup]
+2026-11-02T06:00:00.1765666Z ##[group]Setting up auth
+2026-11-02T06:00:00.1781281Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-02T06:00:00.1837540Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-02T06:00:00.2245442Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-02T06:00:00.2296424Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-02T06:00:00.2657572Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-02T

@@ -1275,6 +1275,20 @@ class UserController extends BaseController_1.default {
             let licenses = (_b = provisioned === null || provisioned === void 0 ? void 0 : provisioned.licenses) !== null && _b !== void 0 ? _b : 1;
             let licenses_remaining = licenses - totalUsers;
             let users_applying = values.length;
+            /* MCM_ADD_MEMBER_LICENSING_V1: a company billed by Licensing counts and uses its SEATS. */
+            let licensedSeats = null;
+            {
+                const isLicensed = yield database_1.sequelize.query("SELECT 1 AS x FROM licensing_subscriptions WHERE company_uuid = :c LIMIT 1", { replacements: { c: company_uuid }, type: "SELECT" }).catch(() => []);
+                if (isLicensed.length) {
+                    licensedSeats = yield database_1.sequelize.query("SELECT uuid FROM company_licenses WHERE company_uuid = :c AND user_uuid IS NULL AND is_license_revoked = 0 AND (seat_status IS NULL OR seat_status = 'unassigned') ORDER BY created_at", { replacements: { c: company_uuid }, type: "SELECT" });
+                    licenses_remaining = licensedSeats.length;
+                    if (users_applying > licenses_remaining) {
+                        return _super.sendError.call(this, res, licenses_remaining
+                            ? `Only ${licenses_remaining} free seat${licenses_remaining === 1 ? "" : "s"} left for ${users_applying} people. Seats are bought under Billing, not here.`
+                            : "Every seat is in use. Seats are bought under Billing (My Plans, or Sales for a Sales plan), not here.");
+                    }
+                }
+            }
             let total_cost;
             let responsePayload = {
                 requires_action: false,
@@ -1383,20 +1397,32 @@ class UserController extends BaseController_1.default {
                     let remainingPaidLicenseTargets = payable_users;
                     for (let user of createdUsers) {
                         try {
-                            const emptyLicense = yield CompanyLicense_1.default.findOne({
-                                where: {
-                                    company_uuid: company_uuid,
-                                    user_uuid: null,
-                                },
-                                limit: 1,
-                            });
-                            if (emptyLicense) {
-                                yield emptyLicense.destroy();
+                            let emptyLicense = null;
+                            let createdLicense = null;
+                            if (licensedSeats) {
+                                /* MCM_ADD_MEMBER_LICENSING_V1: the person takes a free seat; the row keeps its plan. */
+                                emptyLicense = licensedSeats.shift() || null;
+                                if (emptyLicense) {
+                                    yield database_1.sequelize.query("UPDATE company_licenses SET user_uuid = :u, seat_status = 'assigned', assigned_at = NOW(), updated_at = NOW() WHERE uuid = :id AND user_uuid IS NULL", { replacements: { u: user === null || user === void 0 ? void 0 : user.uuid, id: emptyLicense.uuid } });
+                                    createdLicense = { uuid: emptyLicense.uuid };
+                                }
                             }
-                            const createdLicense = yield CompanyLicense_1.default.create({
-                                user_uuid: user === null || user === void 0 ? void 0 : user.uuid,
-                                company_uuid: company_uuid,
-                            });
+                            else {
+                                emptyLicense = yield CompanyLicense_1.default.findOne({
+                                    where: {
+                                        company_uuid: company_uuid,
+                                        user_uuid: null,
+                                    },
+                                    limit: 1,
+                                });
+                                if (emptyLicense) {
+                                    yield emptyLicense.destroy();
+                                }
+                                createdLicense = yield CompanyLicense_1.default.create({
+                                    user_uuid: user === null || user === void 0 ? void 0 : user.uuid,
+                                    company_uuid: company_uuid,
+                                });
+                            }
                             if (!emptyLicense && remainingPaidLicenseTargets > 0) {
                                 if (createdLicense === null || createdLicense === void 0 ? void 0 : createdLicense.uuid) {
                                     paidCompanyLicenseUuids.push(createdLicense.uuid);
