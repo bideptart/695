@@ -19,6 +19,14 @@ export type TranslateLanguage = { code: string; name: string; native: string };
    service recognises from their first sentence or two. */
 export const AUTO_LANGUAGE = 'auto';
 
+export type TranslateAccent = 'american' | 'british' | 'indian';
+
+export const TRANSLATE_ACCENTS: { code: TranslateAccent; name: string }[] = [
+  { code: 'american', name: 'American' },
+  { code: 'british', name: 'British' },
+  { code: 'indian', name: 'Indian' },
+];
+
 export type TranslateState = 'off' | 'connecting' | 'on' | 'paused';
 
 export type TranslatePlan = {
@@ -38,6 +46,8 @@ export type TranslateStatus = {
   detected_b?: string | null;
   /* you also hear the other person's own voice, quietly under the translation */
   original_voice?: boolean;
+  /* the accent the translated voice uses when it speaks English */
+  accent?: TranslateAccent;
   /* the company's add-on: null when the service does not meter (billing off) */
   plan?: TranslatePlan | null;
 };
@@ -133,6 +143,8 @@ export const translateApi = {
     call<TranslateStatus>('/call/languages', { method: 'POST', body: JSON.stringify({ lang_a, lang_b }) }),
   setOriginalVoice: (on: boolean) =>
     call<TranslateStatus>('/call/original', { method: 'POST', body: JSON.stringify({ on }) }),
+  setAccent: (accent: TranslateAccent) =>
+    call<TranslateStatus>('/call/accent', { method: 'POST', body: JSON.stringify({ accent }) }),
   pause: () => call<TranslateStatus>('/call/pause', { method: 'POST' }),
   resume: () => call<TranslateStatus>('/call/resume', { method: 'POST' }),
 };
