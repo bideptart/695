@@ -29,6 +29,7 @@ import HeaderClock from './HeaderClock';
 import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
 import { Ellipsis, Wallet, X } from 'lucide-react';
+import { WALLET_BALANCE_EVENT } from '@/lib/licensing/wallet-event';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEnv } from '@/lib/utils';
 import { SESSION_ENDED_EVENT, endSessionHere } from '@/lib/session-end';
@@ -299,6 +300,18 @@ const Header = () => {
       clearCampaignSystemEventsInterval();
     };
   }, [clearCampaignSystemEventsInterval]);
+
+  /* Licensing says the balance after every action it answers (a seat bought
+     from the wallet, a plan change, add credits), so the chip follows a spend as
+     well as a top-up without a reload. */
+  useEffect(() => {
+    const onBalance = (e: Event) => {
+      const next = Number((e as CustomEvent<{ amount?: number }>).detail?.amount);
+      if (Number.isFinite(next)) setWalletUpdatedAmount(next);
+    };
+    window.addEventListener(WALLET_BALANCE_EVENT, onBalance);
+    return () => window.removeEventListener(WALLET_BALANCE_EVENT, onBalance);
+  }, []);
 
   useEffect(() => {
     if (socketEventsManager) {

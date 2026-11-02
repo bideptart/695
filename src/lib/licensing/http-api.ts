@@ -91,6 +91,23 @@ const loadCatalogue = (): Promise<AddonCatalogueItem[]> => {
   return catalogueCache;
 };
 
+/* Tells the navbar wallet what the balance is now. Every Licensing answer
+   carries it, so a seat bought from the wallet (or any other spend through
+   Licensing) shows in the navbar at once, as a top-up already does. Only a role
+   that may see money sends it: the others get a wallet of zero in the snapshot. */
+import { WALLET_BALANCE_EVENT } from './wallet-event';
+export { WALLET_BALANCE_EVENT };
+const announceWallet = (s: LicensingSnapshot): void => {
+  try {
+    const cents = s?.wallet?.balanceCents;
+    if (s?.showPrices && typeof cents === 'number' && Number.isFinite(cents)) {
+      window.dispatchEvent(new CustomEvent(WALLET_BALANCE_EVENT, { detail: { amount: cents / 100 } }));
+    }
+  } catch {
+    /* the navbar is a convenience; never fail an action over it */
+  }
+};
+
 const fill = async (raw: LicensingSnapshot): Promise<LicensingSnapshot> => {
   /* Orders, invoices and payments (licensing_* and the company's billings
      history) as cents, ISO dates, newest first. */
@@ -102,6 +119,7 @@ const fill = async (raw: LicensingSnapshot): Promise<LicensingSnapshot> => {
      not see prices must not receive them just because the snapshot's own lists
      were empty, so strip every price from what was fetched for that role. */
   if (!s.showPrices) {
+    announceWallet(s);
     return {
       ...s,
       plans: plans.map((p) => ({ ...p, cost: [] })),
@@ -114,6 +132,7 @@ const fill = async (raw: LicensingSnapshot): Promise<LicensingSnapshot> => {
       })),
     };
   }
+  announceWallet(s);
   return { ...s, plans, addonCatalogue };
 };
 
