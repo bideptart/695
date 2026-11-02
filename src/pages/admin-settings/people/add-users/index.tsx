@@ -341,6 +341,13 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     const locationId = siteId || mineLoc || snap.locations.find((l) => l.active)?.id || '';
     const free = snap.seats.find((x) => x.status === 'unassigned');
     const planUuid = free?.planUuid || snap.subscription.mainPlanUuid;
+    const mainPlan = snap.plans.find((x) => x.uuid === planUuid);
+    const mainSelfServe = !!mainPlan && Number(mainPlan.sales_led) !== 1 && mainPlan.billing_model !== 'QUOTE' && (mainPlan.cost || []).some((c: any) => Number(c.original_price) > 0);
+    /* Every seat is taken and the plan cannot be bought on a screen (a quote plan such as Ultimate): say so plainly rather than quote a price error. */
+    if (!free && !mainSelfServe) {
+      handleAlert({ text: `Every seat is in use, and ${mainPlan?.plan_name || 'your plan'} is sold through Sales, so a new seat cannot be bought here. Ask Sales to add seats, or free one under Billing › License Assignment.`, type: 'error' });
+      return true;
+    }
     setInvitingLicensed(true);
     try {
       /* One call per role: an invitation carries a single role. */
