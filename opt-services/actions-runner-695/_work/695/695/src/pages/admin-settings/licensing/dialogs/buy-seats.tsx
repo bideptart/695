@@ -8,7 +8,7 @@ import { formatCents, quoteSeats, isSelfServe } from '@/lib/licensing/rules';
 import { canBuy, cycleOf, fmtDay, newKey, payState, periodWord, planOf, policyOf } from '@/lib/licensing/view';
 import { minSeats } from '@/lib/pricing-cards';
 import { Button } from '@/components/ui/button';
-import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
+import { cardIdFor, defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
@@ -25,6 +25,7 @@ const BuySeats = ({ s, api, apply, dialog, close }: DialogProps<Extract<Licensin
   const [planUuid, setPlanUuid] = useState<string | null>(d.planUuid ?? first?.uuid ?? null);
   const [qty, setQty] = useState(d.qty ?? 1);
   const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'seat'));
+  const [cardId, setCardId] = useState<string | null>(null);
   const [salesFor, setSalesFor] = useState<string | null>(null);
   const act = useAction(apply);
   const plan = planOf(s, planUuid);
@@ -40,7 +41,7 @@ const BuySeats = ({ s, api, apply, dialog, close }: DialogProps<Extract<Licensin
 
   const buy = () => {
     if (!plan) return;
-    void act.run(() => api.buySeats({ idempotencyKey: newKey(), planUuid: plan.uuid, qty, payWith }), close);
+    void act.run(() => api.buySeats({ idempotencyKey: newKey(), planUuid: plan.uuid, qty, payWith, payCardId: cardIdFor(s, payWith, cardId) }), close);
   };
 
   return (
@@ -90,7 +91,7 @@ const BuySeats = ({ s, api, apply, dialog, close }: DialogProps<Extract<Licensin
               ]}
             />
           ) : null}
-          {s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={quote.charge.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'buy-seats', planUuid: dialog.planUuid, draft: { planUuid, qty, payWith } } })} /> : null}
+          {s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={quote.charge.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} cardId={cardId} onCardId={setCardId} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'buy-seats', planUuid: dialog.planUuid, draft: { planUuid, qty, payWith } } })} /> : null}
         </>
       ) : null}
       {act.error ? <Note tone="bad">{act.error}</Note> : null}

@@ -437,7 +437,7 @@ const ConnectPhoneModal = ({
     setIsSubmitting(true);
     setError('');
 
-    let finalTransferNumber = transferPhone ? `+${transferPhone.replace(/\D/g, '')}` : '';
+    const finalTransferNumber = transferPhone ? `+${transferPhone.replace(/\D/g, '')}` : '';
 
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/voice/channels`, {

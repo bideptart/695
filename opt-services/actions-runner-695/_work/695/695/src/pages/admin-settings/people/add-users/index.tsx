@@ -31,24 +31,19 @@ import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
 import { handleAlert } from '@/lib/utils';
+import { clearDraft, draftPeople, loadDraft, saveDraft, type AddPeopleDraft, type SavedDraft } from '@/lib/add-people-draft';
 import { httpApi } from '@/lib/licensing/http-api';
 import { mem } from '../../licensing/memory';
 import type { ActionResult, LicensingSnapshot } from '@/lib/licensing/types';
 import { newKey } from '@/lib/licensing/view';
-import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
+import { cardIdFor, defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 import PlanStep, { defaultPlanFor, planProblem, seatNeeds } from './plan-step';
 import ReviewStep, { reviewBlocked } from './review-step';
 import '@/components/mcm/people-kit/people-kit.css';
 import './add-people.css';
 
 /* What Add people had when the person left for Add credits (see lib/return-after-payment). */
-export interface AddPeopleDraft {
-  form: any;
-  step: number;
-  planPicks: string[];
-  payWith: PayWith;
-  typeOfPassword: string;
-}
+export type { AddPeopleDraft };
 
 interface AddUsersProps {
   initialDraft?: AddPeopleDraft | null;
@@ -84,6 +79,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   const licensed = !!lic?.subscription;
   const [planPicks, setPlanPicks] = useState<string[]>(initialDraft?.planPicks ?? []);
   const [payWithPick, setPayWithPick] = useState<PayWith | null>(initialDraft?.payWith ?? null);
+  const [cardPick, setCardPick] = useState<string | null>(null);
   const payWith: PayWith = payWithPick ?? (lic ? defaultPayWith(lic, 'seat') : 'credits');
   const [placing, setPlacing] = useState(false);
   useEffect(() => {
@@ -214,6 +210,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   });
 
   const handleSuccess = (data: any) => {
+    clearDraft(String((me as any)?.uuid || (me as any)?.id || ''));
     paymentRef.current?.resetPaymentState();
     paymentData.current = null;
     setStatus('');
@@ -382,7 +379,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
       let snap = lic;
       for (const r of seatNeeds(lic, picks).rows) {
         if (r.toBuy <= 0) continue;
-        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy, payWith });
+        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy, payWith, payCardId: cardIdFor(lic, payWith, cardPick) });
         if (!res.ok) {
           handleAlert({ text: res.message, type: 'error' });
           return;
@@ -392,6 +389,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
         notify(res.message || `${r.toBuy} seat${r.toBuy === 1 ? '' : 's'} bought.`);
       }
       mutateAddMember({
+        /* An invite link only when that is how they sign in; a password you set is theirs at once, with no e-mail. */
+        send_invite: password_type === 'email',
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any, i: number) => ({
           ...item,
@@ -461,6 +460,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
       } else {
         if (blockedByMissingRole(users)) return;
         mutateAddMember({
+          send_invite: password_type === 'email',
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
           users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any) => ({
             ...item,
@@ -507,6 +507,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
     // const totalTax = (taxPercentage * (totalAmountPayable ?? 0)) / 100;
 
     const payload = {
+      send_invite: watchPasswordType === 'email',
       payment: {
         amount: paymentCalculation?.total_amount,
         tax_calculation_id: paymentCalculation?.tax_calculation_id,
@@ -596,8 +597,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
     ),
   };
 
-  /* Left for Add credits or a card: what was typed and chosen is kept, without any password, so it can be put back. */
-  const resumeNote = () => {
+  /* What was typed and chosen, without any password, so it can be put back: after adding credits or a
+     card, or from a saved draft. Never goes past the last step before the people are created. */
+  const draftOf = (): AddPeopleDraft => {
     const raw = formInstance.getValues();
     const form = {
       ...raw,
@@ -606,11 +608,34 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
       users: (raw.users || []).map((u: any) => ({ ...u, password: '', confirm_password: '' })),
     };
     const needsPasswords = (raw.password_type || 'email') !== 'email';
-    return {
-      kind: 'add-people' as const,
-      path: `${window.location.pathname}${window.location.search}`,
-      payload: { form, step: needsPasswords ? Math.min(currentStep, 3) : currentStep, planPicks: licPicks, payWith, typeOfPassword } satisfies AddPeopleDraft,
-    };
+    const lastStep = licensed ? 4 : 2;
+    const passwordStep = licensed ? 3 : 1;
+    return { form, step: needsPasswords ? Math.min(currentStep, passwordStep) : Math.min(currentStep, lastStep), planPicks: licPicks, payWith, typeOfPassword, licensed };
+  };
+  const resumeNote = () => ({ kind: 'add-people' as const, path: `${window.location.pathname}${window.location.search}`, payload: draftOf() });
+
+  /* A saved draft: offered when Add people opens, and written by "Save draft". */
+  const uid = String((me as any)?.uuid || (me as any)?.id || '');
+  const [savedDraft, setSavedDraft] = useState<SavedDraft | null>(null);
+  useEffect(() => {
+    if (!initialDraft && uid && !created) setSavedDraft(loadDraft(uid));
+     
+  }, [uid]);
+  const keepDraft = () => {
+    if (saveDraft(uid, draftOf())) notify('Draft saved. Open Add people any time to carry on.');
+    else handleAlert({ text: 'The draft could not be saved in this browser.', type: 'error' });
+  };
+  const continueDraft = (d: AddPeopleDraft) => {
+    formInstance.reset(d.form as any);
+    setTypeOfPassword(d.typeOfPassword || 'email');
+    setPlanPicks(d.planPicks || []);
+    setPayWithPick(d.payWith || null);
+    setCurrentStep(d.licensed === licensed ? Math.max(1, d.step) : 1);
+    setSavedDraft(null);
+  };
+  const dropDraft = () => {
+    clearDraft(uid);
+    setSavedDraft(null);
   };
   /* Steps 2 to 4 of the Licensing flow. */
   const licStepLookUp: any = lic
@@ -639,6 +664,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
             picks={licPicks}
             payWith={payWith}
             onPayWith={setPayWithPick}
+            cardId={cardPick}
+            onCardId={setCardPick}
             resume={resumeNote}
           />
         ),
@@ -689,9 +716,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
      sends the invite e-mail; nobody is Active until they accept it. */
   const doneSentence =
     addedMode === 'common'
-      ? 'Invite e-mails are on their way. Once they accept the invite, everyone can sign in with the password you set.'
+      ? 'No e-mail is sent. Everyone can sign in now with the password you set, so tell them what it is.'
       : addedMode === 'individual'
-        ? 'Invite e-mails are on their way. Once they accept the invite, each person can sign in with the password you set for them.'
+        ? 'No e-mail is sent. Each person can sign in now with the password you set for them, so tell each of them.'
         : 'Invite e-mails are on their way. They can sign in once they accept the invite.';
 
   return (
@@ -858,6 +885,22 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
             {/* The fields scroll; the footer stays put under them, with the
                 cost line beside the button that commits to it. */}
             <div className="pad-scroll mcm-invite-scroll min-h-0 flex-1 overflow-y-auto">
+              {savedDraft && currentStep === 1 && !created && !hasUnsavedInput ? (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-900" role="status">
+                  <span>
+                    <b>You have an unfinished draft</b> saved {new Date(savedDraft.savedAt).toLocaleString()}
+                    {draftPeople(savedDraft) ? ` · ${draftPeople(savedDraft)} ${draftPeople(savedDraft) === 1 ? 'person' : 'people'}` : ''}.
+                  </span>
+                  <span className="flex gap-2">
+                    <button type="button" className="pk-btn primary" onClick={() => continueDraft(savedDraft.draft)}>
+                      Continue it
+                    </button>
+                    <button type="button" className="pk-btn" onClick={dropDraft}>
+                      Discard
+                    </button>
+                  </span>
+                </div>
+              ) : null}
               {licensed ? licStepLookUp[currentStep] : stepLookUp?.[currentStep]}
             </div>
             <div className="pad-foot">
@@ -879,6 +922,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
                   </button>
                 )}
                 <div className="pad-foot-btns">
+                  {hasUnsavedInput && !created ? (
+                    <button type="button" className="pk-btn" onClick={keepDraft} title="Keep what you have typed, to carry on later">
+                      Save draft
+                    </button>
+                  ) : null}
                   <button type="button" className="pk-btn" onClick={cancel}>
                     Cancel
                   </button>
@@ -947,14 +995,14 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
                   invite is accepted, and numbers come after. */}
               {licensed && currentStep === 4 ? (
                 <p className="pad-foot-hint">
-                  <strong>{peopleWord}</strong> · They can sign in once they accept the invite. Phone numbers are assigned after this.
+                  <strong>{peopleWord}</strong> · {watchPasswordType === 'email' ? 'They can sign in once they accept the invite.' : 'They can sign in straight away with the password you set. No e-mail is sent.'} Phone numbers are assigned after this.
                 </p>
               ) : null}
               {!licensed && currentStep === 2 ? (
                 <p className="pad-foot-hint">
                   <strong>{peopleWord}</strong> · {costLine}.{' '}
                   {status !== 'show_payment'
-                    ? 'They can sign in once they accept the invite. Phone numbers are assigned after this.'
+                    ? (watchPasswordType === 'email' ? 'They can sign in once they accept the invite. Phone numbers are assigned after this.' : 'They can sign in straight away with the password you set. Phone numbers are assigned after this.')
                     : null}
                 </p>
               ) : null}

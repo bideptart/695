@@ -372,7 +372,7 @@ const InboxDetail = ({ inboxId, assistants, onBack }: { inboxId: string; assista
         email: p.email || '',
       })));
     }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [inboxId]);
 
   const patch = (changes: Partial<Inbox>) => setInbox((prev) => (prev ? { ...prev, ...changes } : prev));

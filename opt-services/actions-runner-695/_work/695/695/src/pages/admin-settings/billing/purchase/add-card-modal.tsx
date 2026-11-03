@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { CloseIcon } from '@/assets/icons';
 
-const AddCardModal = ({ open, setOpen }: { open: any; setOpen: any }) => {
+const AddCardModal = ({ open, setOpen, inline = false, onAdded }: { open: any; setOpen: any; inline?: boolean; onAdded?: () => void }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const stripe: any = useStripe();
@@ -35,6 +35,11 @@ const AddCardModal = ({ open, setOpen }: { open: any; setOpen: any }) => {
       queryClient.invalidateQueries({ queryKey: ['useGetSavedCards'], exact: false, type: 'all' });
       handleAlert({ text: data?.data?.message || 'Card added successfully.', type: 'success' });
       setOpen(false);
+      if (inline) {
+        /* Opened inside a dialog that is paying: stay there, and let it re-read the cards. */
+        onAdded?.();
+        return;
+      }
       /* Came here from a dialog that wanted to pay by card: go back to it. */
       const back = finishResume();
       if (back) navigate(back);

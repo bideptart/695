@@ -25,7 +25,7 @@ export const reviewBlocked = (s: LicensingSnapshot, picks: string[], payWith?: P
   return null;
 };
 
-const ReviewStep = ({ s, api, apply, people, picks, payWith, onPayWith, resume }: { s: LicensingSnapshot; api: LicensingApi; apply: (r: ActionResult) => void; people: ReviewPerson[]; picks: string[]; payWith: PayWith; onPayWith: (v: PayWith) => void; resume: () => ResumeNote | null }) => {
+const ReviewStep = ({ s, api, apply, people, picks, payWith, onPayWith, cardId, onCardId, resume }: { s: LicensingSnapshot; api: LicensingApi; apply: (r: ActionResult) => void; people: ReviewPerson[]; picks: string[]; payWith: PayWith; onPayWith: (v: PayWith) => void; cardId: string | null; onCardId: (id: string) => void; resume: () => ResumeNote | null }) => {
   const needs = seatNeeds(s, picks);
   const cycle = cycleOf(s);
   const renewal = s.subscription?.renewal;
@@ -102,7 +102,7 @@ const ReviewStep = ({ s, api, apply, people, picks, payWith, onPayWith, resume }
         ) : null}
       </dl>
 
-      {money && needs.totalCents > 0 ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={needs.totalCents} what="prorated" payWith={payWith} onPayWith={onPayWith} resume={resume} /> : <Note>Nothing is charged: every person takes a free seat.</Note>}
+      {money && needs.totalCents > 0 ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={needs.totalCents} what="prorated" payWith={payWith} onPayWith={onPayWith} cardId={cardId} onCardId={onCardId} resume={resume} /> : <Note>Nothing is charged: every person takes a free seat.</Note>}
       {why ? <Note tone="warn">{why}</Note> : null}
     </div>
   );

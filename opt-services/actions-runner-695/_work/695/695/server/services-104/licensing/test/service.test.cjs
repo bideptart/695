@@ -412,3 +412,15 @@ test("payWith: card pays by card whatever the saved setting says; credits is ref
   assert.equal(short.ok, false);
   assert.equal(short.code, "short_credits");
 });
+
+test("payCardId: a chosen saved card is charged, not the default; a card that is not the company's is refused", async () => {
+  const w = makeWorld();
+  w.org().cards.push({ id: "pm_card_mc", brand: "mastercard", last4: "4444", expires: "01/30", primary: false });
+  const ok = await w.svc.buySeats(w.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key(), payWith: "card", payCardId: "pm_card_mc" });
+  assert.equal(ok.ok, true, ok.message);
+  const charge = cardCharges(w)[0];
+  assert.equal(charge.cardId, "pm_card_mc");
+  const bad = await w.svc.buySeats(w.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key(), payWith: "card", payCardId: "pm_not_mine" });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, "invalid");
+});

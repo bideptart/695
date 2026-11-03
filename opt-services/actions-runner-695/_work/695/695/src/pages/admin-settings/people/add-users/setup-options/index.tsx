@@ -44,7 +44,7 @@ const PASSWORD_OPTIONS = [
     icon: Users,
     title: 'Set one password for everyone',
     blurb:
-      'You tell them the password yourself. They can sign in with it once they accept the invite, which they get by e-mail.',
+      'You tell them the password yourself. They can sign in with it straight away. No e-mail is sent.',
     tag: '',
   },
   {
@@ -53,7 +53,7 @@ const PASSWORD_OPTIONS = [
     icon: KeyRound,
     title: 'Set a password for each person',
     blurb:
-      'You tell each person their password yourself. They can sign in with it once they accept the invite, which they get by e-mail.',
+      'You tell each person their password yourself. They can sign in with it straight away. No e-mail is sent.',
     tag: '',
   },
 ];
@@ -200,8 +200,9 @@ const SetupOption = ({
           <div className="pad-lead">
             <h3>How should they sign in?</h3>
             <p>
-              This applies to everybody you are adding. Nothing here e-mails a password out — the
-              invite link always lets somebody set their own.
+              This applies to everybody you are adding. Nothing here e-mails a password out. With
+              an invite link they choose their own; with a password you set, they can sign in at
+              once and no e-mail is sent.
             </p>
           </div>
 

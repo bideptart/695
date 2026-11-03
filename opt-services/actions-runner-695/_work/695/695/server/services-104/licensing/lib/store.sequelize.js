@@ -357,7 +357,7 @@ function createSequelizeStore(options = {}) {
       /* Only rows with a Stripe payment method (cards.card_id is encrypted, not
          a payment method). last4 is SMALLINT: "0123" reads back as 123. */
       const rows = await q("SELECT payment_method_id, last4, brand, exp_month, exp_year, is_primary FROM cards WHERE company_uuid = :orgId AND payment_method_id IS NOT NULL AND payment_method_id <> '' ORDER BY is_primary DESC, id DESC", { orgId });
-      return rows.map((c) => ({ id: c.payment_method_id, brand: c.brand, last4: c.last4 === null || c.last4 === undefined ? "" : String(c.last4).padStart(4, "0"), expires: `${String(c.exp_month || "").padStart(2, "0")}/${String(c.exp_year || "").slice(-2)}`, primary: Number(c.is_primary) === 1 }));
+      return rows.map((c) => ({ id: c.payment_method_id, brand: c.brand, last4: c.last4 === null || c.last4 === undefined ? "" : String(c.last4).padStart(4, "0"), expires: /^(0?[1-9]|1[0-2])$/.test(String(c.exp_month || "")) && /^\d{2,4}$/.test(String(c.exp_year || "")) ? `${String(c.exp_month).padStart(2, "0")}/${String(c.exp_year).slice(-2)}` : "", primary: Number(c.is_primary) === 1 }));
     },
 
     async findOrderByKey(orgId, key) {

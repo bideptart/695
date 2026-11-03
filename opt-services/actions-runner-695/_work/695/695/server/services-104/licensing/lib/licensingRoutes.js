@@ -53,6 +53,12 @@ async function resolveContextFromDist(req) {
   };
 }
 
+/* How the person chose to pay on the screen: only these two words are taken, anything else means the company's saved setting. */
+const payWithOf = (b) => (b && (b.payWith === "card" || b.payWith === "credits") ? b.payWith : undefined);
+
+/* The saved card the person picked: only a plain Stripe payment-method id is taken, the service checks it is theirs. */
+const cardIdOf = (b) => (b && typeof b.payCardId === "string" && /^[A-Za-z0-9_]{3,80}$/.test(b.payCardId) ? b.payCardId : undefined);
+
 function buildRouters(deps = {}) {
   const express = deps.express || require("express");
   let service = deps.service || null;
@@ -90,20 +96,20 @@ function buildRouters(deps = {}) {
   r.post("/invite/:seatId/revoke", wrap((s, ctx, b, req) => s.revokeInvite(ctx, req.params.seatId)));
   r.post("/invite/:seatId/accept", wrap((s, ctx, b, req) => s.acceptInvite(ctx, req.params.seatId)));
 
-  r.post("/seats/buy", wrap((s, ctx, b, req) => s.buySeats(ctx, { planUuid: b.planUuid, qty: Number(b.qty), idempotencyKey: keyOf(req) })));
+  r.post("/seats/buy", wrap((s, ctx, b, req) => s.buySeats(ctx, { planUuid: b.planUuid, qty: Number(b.qty), idempotencyKey: keyOf(req), payWith: payWithOf(b), payCardId: cardIdOf(b) })));
   r.post("/seats/:seatId/assign", wrap((s, ctx, b, req) => s.assignSeat(ctx, req.params.seatId, b.personId)));
   r.post("/seats/:seatId/revoke", wrap((s, ctx, b, req) => s.revokeSeat(ctx, req.params.seatId)));
   r.post("/seats/:seatId/reassign", wrap((s, ctx, b, req) => s.reassignSeat(ctx, req.params.seatId, b.toPersonId)));
   r.post("/seats/:seatId/status", wrap((s, ctx, b, req) => s.setSeatStatus(ctx, req.params.seatId, b.status)));
   r.post("/people/:personId/role", wrap((s, ctx, b, req) => s.setPersonRole(ctx, req.params.personId, b.role)));
-  r.post("/seats/:seatId/change-plan", wrap((s, ctx, b, req) => s.changePersonPlan(ctx, { seatId: req.params.seatId, toPlanUuid: b.toPlanUuid, when: b.when, idempotencyKey: keyOf(req) })));
+  r.post("/seats/:seatId/change-plan", wrap((s, ctx, b, req) => s.changePersonPlan(ctx, { seatId: req.params.seatId, toPlanUuid: b.toPlanUuid, when: b.when, idempotencyKey: keyOf(req), payWith: payWithOf(b), payCardId: cardIdOf(b) })));
   r.post("/seats/:seatId/cancel-scheduled", wrap((s, ctx, b, req) => s.cancelScheduledChange(ctx, req.params.seatId)));
 
-  r.post("/own-plan", wrap((s, ctx, b, req) => s.changeOwnPlan(ctx, { toPlanUuid: b.toPlanUuid, when: b.when, cycle: b.cycle, idempotencyKey: keyOf(req) })));
+  r.post("/own-plan", wrap((s, ctx, b, req) => s.changeOwnPlan(ctx, { toPlanUuid: b.toPlanUuid, when: b.when, cycle: b.cycle, idempotencyKey: keyOf(req), payWith: payWithOf(b), payCardId: cardIdOf(b) })));
   r.post("/sales-requests", wrap((s, ctx, b) => s.talkToSales(ctx, b.planUuid, b.note)));
 
   /* qty = the new TOTAL held, not "add N" (contract §2.3). */
-  r.post("/addons/buy", wrap((s, ctx, b, req) => s.buyAddon(ctx, { addonId: b.addonId, qty: Number(b.qty), idempotencyKey: keyOf(req) })));
+  r.post("/addons/buy", wrap((s, ctx, b, req) => s.buyAddon(ctx, { addonId: b.addonId, qty: Number(b.qty), idempotencyKey: keyOf(req), payWith: payWithOf(b), payCardId: cardIdOf(b) })));
   r.post("/addons/assign", wrap((s, ctx, b) => s.assignAddon(ctx, { addonId: b.addonId, personIds: b.personIds })));
 
   r.post("/wallet/top-up", wrap((s, ctx, b, req) => s.topUp(ctx, { amountCents: Number(b.amountCents), idempotencyKey: keyOf(req) })));

@@ -279,6 +279,8 @@ export interface MoneyResult {
   idempotencyKey: string;
   /* How the person chose to pay on the screen: the wallet or the card on file. Absent: the company's saved setting. */
   payWith?: 'credits' | 'card';
+  /* With payWith 'card': which saved card (its payment-method id). Absent: the default card. */
+  payCardId?: string;
 }
 
 export interface InviteInput extends MoneyResult {

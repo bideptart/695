@@ -85,7 +85,7 @@ const CaptainFaqs = () => {
     // A search or assistant change starts over from page 1.
     const timer = setTimeout(() => fetchFaqs(selectedId, search, 1), 300);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [search, selectedId]);
 
   const totalPages = Math.max(1, Math.ceil(meta.totalCount / meta.perPage));
@@ -132,7 +132,7 @@ const CaptainFaqs = () => {
       fetchFaqs(selectedId, search, 1, { silent: true });
     }, 5000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [selectedId, faqs.length]);
 
   const openCreateModal = () => {

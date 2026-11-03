@@ -526,7 +526,7 @@ const HttpWizard = ({
     setTestResult(null);
     setTestStatus(null);
     setDaFields([]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [
     form.http_method, form.endpoint_url, form.auth_type,
     form.auth_bearer_token, form.auth_api_key_header, form.auth_api_key_value,
@@ -591,7 +591,7 @@ const HttpWizard = ({
     if (!editId || !snapshotPending.current) return;
     setOriginalSnapshot(payloadKey());
     snapshotPending.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [form, widgetDraftConfig]);
 
   // Restore draft when returning from widget builder

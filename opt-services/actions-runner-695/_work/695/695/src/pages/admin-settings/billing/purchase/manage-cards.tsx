@@ -10,9 +10,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { CircleFadingArrowUp, IdCard } from 'lucide-react';
 import { useUser } from '@/hooks/use-user';
+import { finishResume } from '@/lib/return-after-payment';
+import { useNavigate } from 'react-router-dom';
 
 const ManageCards = () => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { user } = useUser();
   const isTrial = user?.company_info?.is_trial === 'Y';
 
@@ -34,6 +37,9 @@ const ManageCards = () => {
     onSuccess: ({ data }: any) => {
       setPrimarModal(false);
       handleSuccess(data);
+      /* Came here to choose the card a dialog will charge: go back to it. */
+      const back = finishResume();
+      if (back) navigate(back);
     },
   });
 

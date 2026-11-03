@@ -47,7 +47,7 @@ function createSimulatedGateway(options = {}) {
       if (!Number.isInteger(req.amountCents) || req.amountCents < 1) throw new Error("gateway.charge needs a whole number of cents >= 1");
       const seen = byKey.get(req.idempotencyKey);
       if (seen) return Object.assign({}, seen, { duplicate: true });
-      calls.push({ op: "charge", amountCents: req.amountCents, key: req.idempotencyKey, orgId: req.orgId });
+      calls.push({ op: "charge", amountCents: req.amountCents, key: req.idempotencyKey, orgId: req.orgId, cardId: req.cardId || null });
       const card = String(req.cardId || "");
       const decline = declineOrgs.has(req.orgId) || /decline/i.test(card) || !card;
       const answer = decline

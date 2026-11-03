@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { buildBill, formatCents, seatPrice, type ChangeWhen } from '@/lib/licensing/rules';
 import { addonLines, featureDiff, fmtDay, liveSeats, newKey, ownerSeat, payState, periodWord, planChangeState, planOf, seatLines } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
-import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
+import { cardIdFor, defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
@@ -26,6 +26,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const [when, setWhen] = useState<ChangeWhen>(d.when ?? 'now');
   const [sure, setSure] = useState(false);
   const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'plan_change'));
+  const [cardId, setCardId] = useState<string | null>(null);
   const act = useAction(apply);
   /* The owner's own seat moves; with no seat yet, the main plan is the one shown. */
   const pc = planChangeState(s, seat ?? (sub ? { id: '', personId: s.org.ownerPersonId, planUuid: sub.mainPlanUuid, status: 'assigned', boughtAt: s.today, assignedAt: null, invitedEmail: null, scheduled: null, addonIds: [], history: [] } : null), dialog.planUuid, when, dialog.cycle);
@@ -77,7 +78,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
 
   const confirm = () => {
     if (!usable || !sure) return;
-    void act.run(() => api.changeOwnPlan({ idempotencyKey: newKey(), toPlanUuid: to.uuid, when: scheduled ? 'renewal' : 'now', cycle: target, payWith }), close);
+    void act.run(() => api.changeOwnPlan({ idempotencyKey: newKey(), toPlanUuid: to.uuid, when: scheduled ? 'renewal' : 'now', cycle: target, payWith, payCardId: cardIdFor(s, payWith, cardId) }), close);
   };
 
   return (
@@ -191,7 +192,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
 
       {s.showPrices ? (
         total > 0 ? (
-          <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="" payWith={payWith} onPayWith={setPayWith} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'change-own-plan', planUuid: dialog.planUuid, cycle: dialog.cycle, draft: { when, payWith } } })} />
+          <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="" payWith={payWith} onPayWith={setPayWith} cardId={cardId} onCardId={setCardId} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'change-own-plan', planUuid: dialog.planUuid, cycle: dialog.cycle, draft: { when, payWith } } })} />
         ) : (
           <Rows
             rows={[

@@ -95,7 +95,7 @@ export default function CaptainWidgets() {
         fetchWidgets();
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   // Every widget-capable tool (widget / api_widget / lead / form / button) —

@@ -1681,9 +1681,25 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [queryMediaPermissionState, showPermissionPopup, stopMediaStream]);
 
+  /* The microphone check is for the app, not for the public pages a signed-in person can also open
+     (the pricing page, sign-up): a "Permissions Blocked" pop-up over the plans is wrong. It runs as
+     soon as they are on an app page. */
   useEffect(() => {
     if (loader || !user?.token) return;
-    void ensureMandatoryMicrophonePermission();
+    const onPublicPage = () => ['/pricing', '/get-started', '/sign-up'].some((p) => window.location.pathname === p || window.location.pathname.startsWith(`${p}/`));
+    let done = false;
+    const run = () => {
+      if (done || onPublicPage()) return;
+      done = true;
+      void ensureMandatoryMicrophonePermission();
+    };
+    run();
+    if (done) return;
+    const id = window.setInterval(() => {
+      run();
+      if (done) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
   }, [ensureMandatoryMicrophonePermission, loader, user?.token]);
 
   useEffect(() => {
