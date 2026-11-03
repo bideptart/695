@@ -316,10 +316,10 @@ export interface PayState {
   balanceAfterCents: number | null;
 }
 
-export const payState = (s: LicensingSnapshot, kind: ChargeKind, totalCents: number): PayState => {
+export const payState = (s: LicensingSnapshot, kind: ChargeKind, totalCents: number, payWith?: 'credits' | 'card'): PayState => {
   const bal = s.wallet.balanceCents;
   const step = s.wallet.topUpSteps[0] ?? 0;
-  const pay = resolvePayment(totalCents, s.settings.pay[kind], bal);
+  const pay = resolvePayment(totalCents, payWith ?? s.settings.pay[kind], bal);
   const topUpCents = pay.ok ? 0 : topUpNeeded(totalCents, bal, step || pay.shortByCents);
   if (pay.ok) return { pay, blocked: false, autoRefillCents: 0, topUpCents: 0, balanceAfterCents: bal - pay.creditsCents };
   if (s.wallet.autoTopUp.on) {

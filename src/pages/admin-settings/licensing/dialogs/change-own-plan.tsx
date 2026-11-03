@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { buildBill, formatCents, seatPrice, type ChangeWhen } from '@/lib/licensing/rules';
 import { addonLines, featureDiff, fmtDay, liveSeats, newKey, ownerSeat, payState, periodWord, planChangeState, planOf, seatLines } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
+import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
@@ -21,8 +22,10 @@ import { useAction } from '../parts/use-action';
 const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingDialog, { type: 'change-own-plan' }>>) => {
   const sub = s.subscription;
   const seat = ownerSeat(s);
-  const [when, setWhen] = useState<ChangeWhen>('now');
+  const d = (dialog.draft ?? {}) as { when?: ChangeWhen; payWith?: PayWith };
+  const [when, setWhen] = useState<ChangeWhen>(d.when ?? 'now');
   const [sure, setSure] = useState(false);
+  const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'plan_change'));
   const act = useAction(apply);
   /* The owner's own seat moves; with no seat yet, the main plan is the one shown. */
   const pc = planChangeState(s, seat ?? (sub ? { id: '', personId: s.org.ownerPersonId, planUuid: sub.mainPlanUuid, status: 'assigned', boughtAt: s.today, assignedAt: null, invitedEmail: null, scheduled: null, addonIds: [], history: [] } : null), dialog.planUuid, when, dialog.cycle);
@@ -51,7 +54,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
   const switchReason = cycleSwitch && seatPrice(to, target) === null ? `${to.plan_name} has no price on the ${target === 'YEARLY' ? 'annual' : 'monthly'} billing cycle.` : null;
   const reason = cycleSwitch ? switchReason : pc.reason;
   const usable = cycleSwitch ? !switchReason && s.me.role === 'owner' : pc.usable;
-  const st = total > 0 ? payState(s, 'plan_change', total) : null;
+  const st = total > 0 ? payState(s, 'plan_change', total, payWith) : null;
   const others = Math.max(0, liveSeats(s).length - 1);
   const effective = scheduled ? sub.renewal : s.today;
 
@@ -74,7 +77,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
 
   const confirm = () => {
     if (!usable || !sure) return;
-    void act.run(() => api.changeOwnPlan({ idempotencyKey: newKey(), toPlanUuid: to.uuid, when: scheduled ? 'renewal' : 'now', cycle: target }), close);
+    void act.run(() => api.changeOwnPlan({ idempotencyKey: newKey(), toPlanUuid: to.uuid, when: scheduled ? 'renewal' : 'now', cycle: target, payWith }), close);
   };
 
   return (
@@ -188,7 +191,7 @@ const ChangeOwnPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<Lic
 
       {s.showPrices ? (
         total > 0 ? (
-          <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="" />
+          <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what="" payWith={payWith} onPayWith={setPayWith} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'change-own-plan', planUuid: dialog.planUuid, cycle: dialog.cycle, draft: { when, payWith } } })} />
         ) : (
           <Rows
             rows={[

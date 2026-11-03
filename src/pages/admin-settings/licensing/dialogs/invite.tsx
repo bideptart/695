@@ -8,6 +8,7 @@ import { formatCents, isSelfServe, quoteSeats } from '@/lib/licensing/rules';
 import type { Person } from '@/lib/licensing/types';
 import { ROLE_LABEL, canBuy, cycleOf, freeSeatsOf, mainPlan, newKey, parseInvitees, payState, planOf, policyOf } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
+import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
@@ -20,16 +21,19 @@ import TalkToSales from './talk-to-sales';
 const ROLES: Person['role'][] = ['agent', 'group_admin', 'location_admin'];
 const field = 'mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-normal outline-none focus:border-primary focus:ring-2 focus:ring-primary/30';
 
-const Invite = ({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, { type: 'invite' }>>) => {
+const Invite = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingDialog, { type: 'invite' }>>) => {
   const me = s.people.find((p) => p.id === s.me.personId);
   const locations = s.locations.filter((l) => l.active);
-  const [step, setStep] = useState<1 | 2>(1);
-  const [text, setText] = useState('');
-  const [role, setRole] = useState<Person['role']>('agent');
-  const [locationId, setLocationId] = useState(me && locations.some((l) => l.id === me.locationId) ? me.locationId : (locations[0]?.id ?? ''));
-  const [groupId, setGroupId] = useState('');
+  /* What was typed before the person left for Add credits, put back. */
+  const d = (dialog.draft ?? {}) as { step?: 1 | 2; text?: string; role?: Person['role']; locationId?: string; groupId?: string; planUuid?: string | null; payWith?: PayWith };
+  const [step, setStep] = useState<1 | 2>(d.step ?? 1);
+  const [text, setText] = useState(d.text ?? '');
+  const [role, setRole] = useState<Person['role']>(d.role ?? 'agent');
+  const [locationId, setLocationId] = useState(d.locationId ?? (me && locations.some((l) => l.id === me.locationId) ? me.locationId : (locations[0]?.id ?? '')));
+  const [groupId, setGroupId] = useState(d.groupId ?? '');
+  const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'seat'));
   const defaultPlan = s.plans.find((p) => p.uuid === s.subscription?.mainPlanUuid && isSelfServe(p, cycleOf(s)))?.uuid ?? null;
-  const [planUuid, setPlanUuid] = useState<string | null>(defaultPlan);
+  const [planUuid, setPlanUuid] = useState<string | null>(d.planUuid ?? defaultPlan);
   const [salesFor, setSalesFor] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const act = useAction(apply);
@@ -43,7 +47,7 @@ const Invite = ({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, {
   const toBuy = Math.max(0, need - free);
   const sub = s.subscription;
   const buyQuote = plan && sub && toBuy > 0 ? quoteSeats(plan, toBuy, cycle, s.today, sub.renewal, policyOf(s)) : null;
-  const st = buyQuote ? payState(s, 'seat', buyQuote.charge.totalCents) : null;
+  const st = buyQuote ? payState(s, 'seat', buyQuote.charge.totalCents, payWith) : null;
   const may = canBuy(s);
   /* Somebody who may not buy seats cannot invite past the free ones. */
   const noRoom = toBuy > 0 && !may;
@@ -58,11 +62,12 @@ const Invite = ({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, {
   const send = () => {
     if (!plan || personErr) return;
     void act.run(
-      () => api.invite({ idempotencyKey: newKey(), people: parsed.people, role, locationId, groupId: groupId || null, planUuid: plan.uuid }),
+      () => api.invite({ idempotencyKey: newKey(), people: parsed.people, role, locationId, groupId: groupId || null, planUuid: plan.uuid, payWith }),
       close,
     );
   };
 
+  const resume = () => ({ kind: 'licensing-dialog' as const, path: window.location.pathname, payload: { type: 'invite', draft: { step, text, role, locationId, groupId, planUuid, payWith } } });
   const what = `${need} invitation${need === 1 ? '' : 's'}`;
 
   return (
@@ -180,7 +185,7 @@ const Invite = ({ s, api, apply, close }: DialogProps<Extract<LicensingDialog, {
                     Every person needs their own seat.
                     {buyQuote && s.showPrices ? ` Price for the rest of this cycle: ${formatCents(buyQuote.charge.totalCents)}.` : ''}
                   </Note>
-                  {buyQuote && s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={buyQuote.charge.totalCents} what="prorated" /> : null}
+                  {buyQuote && s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={buyQuote.charge.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} resume={resume} /> : null}
                 </>
               ) : null}
               {noRoom ? (

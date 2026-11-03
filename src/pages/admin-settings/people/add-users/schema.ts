@@ -48,12 +48,12 @@ export const schemaValidationForAddUser = yup.object().shape({
           })
           .required('Role is required'),
         extension: inviteExtension(),
-        /* Optional. The platform gives a person their work number; demanding a
-           personal one before anybody can be invited only made admins invent
-           them. Checked for shape only when something was actually typed. */
+        /* Required (3 Nov 2026): the person's own phone is how they are reached.
+           The box starts on the country code alone ("91"), which is not a number. */
         phone: yup
           .string()
           .transform((value) => String(value ?? '').trim())
+          .test('phone-required', 'Phone is required', (value) => String(value || '').replace(/\D/g, '').length > 3)
           .test(
             'phone-length',
             'Invalid Number Format',

@@ -1,5 +1,6 @@
 import PaymentScreen from '@/components/payment';
 import { handleAlert } from '@/lib/utils';
+import { finishResume } from '@/lib/return-after-payment';
 import { addFund } from '@/services/api';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -82,7 +83,8 @@ const TopUp = () => {
        figure until somebody reloaded the page. Refreshing the user is what makes
        the money appear where it was just added. */
     invalidateUserDetails(queryClient);
-    navigate('/admin-settings/billing/invoices');
+    /* Came here from a dialog that needed credits: go back to it, with what was typed. */
+    navigate(finishResume() ?? '/admin-settings/billing/invoices');
   };
 
   return (

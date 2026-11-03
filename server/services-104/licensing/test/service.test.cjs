@@ -399,3 +399,16 @@ test("invite: a free seat on a plan with no price on a screen can be given to a 
   const buy = await w.svc.invite(w.owner, { people: [{ name: "Bo", email: "bo.ent@acme.test" }], role: "agent", locationId: "ny", groupId: null, planUuid: "bp-ent", idempotencyKey: key() });
   assert.equal(buy.ok, false);
 });
+
+test("payWith: card pays by card whatever the saved setting says; credits is refused when the wallet is short", async () => {
+  const w = makeWorld();
+  const before = w.org().walletCents;
+  const r = await w.svc.buySeats(w.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key(), payWith: "card" });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(w.org().walletCents, before, "the wallet is untouched");
+  assert.equal(cardCharges(w).length, 1);
+  w.org().walletCents = 0;
+  const short = await w.svc.buySeats(w.owner, { planUuid: "bp-std", qty: 1, idempotencyKey: key(), payWith: "credits" });
+  assert.equal(short.ok, false);
+  assert.equal(short.code, "short_credits");
+});

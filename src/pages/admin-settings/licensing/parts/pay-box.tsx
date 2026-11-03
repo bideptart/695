@@ -10,6 +10,8 @@ import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licens
 import type { ChargeKind } from '@/lib/licensing/rules';
 import { formatCents } from '@/lib/licensing/rules';
 import { ADD_CREDITS_PATH, newKey, payState, payWords } from '@/lib/licensing/view';
+import { primaryCardOf, type PayWith } from '@/lib/licensing/pay-with';
+import { rememberResume, type Resume } from '@/lib/return-after-payment';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -19,14 +21,22 @@ import { Rows } from './dialog-shell';
 import { useAction } from './use-action';
 
 /* The button every "not enough credits" message carries. */
-export const AddCredits = ({ className }: { className?: string }) => {
+export type ResumeNote = Omit<Resume, 'at' | 'done'>;
+
+export const AddCredits = ({ className, resume, label = 'Add credits' }: { className?: string; resume?: () => ResumeNote | null; label?: string }) => {
   const navigate = useNavigate();
+  const go = () => {
+    /* Leave a note of what was being done, so the screen is back where it was after the payment. */
+    const note = resume?.();
+    if (note) rememberResume(note);
+    navigate(ADD_CREDITS_PATH);
+  };
   return (
     <div className={cn('flex flex-wrap items-center gap-2', className)}>
-      <Button type="button" size="sm" variant="primary" onClick={() => navigate(ADD_CREDITS_PATH)}>
-        Add credits
+      <Button type="button" size="sm" variant="primary" onClick={go}>
+        {label}
       </Button>
-      <span className="text-xs text-gray-600">Opens Billing › Credit &amp; payment. Come back here afterwards.</span>
+      <span className="text-xs text-gray-600">{resume ? 'Opens Billing › Credit & payment, then brings you back here with everything you entered.' : 'Opens Billing › Credit & payment. Come back here afterwards.'}</span>
     </div>
   );
 };
@@ -38,6 +48,9 @@ export const PayBox = ({
   kind,
   totalCents,
   what,
+  payWith,
+  onPayWith,
+  resume,
 }: {
   s: LicensingSnapshot;
   api: LicensingApi;
@@ -46,12 +59,19 @@ export const PayBox = ({
   totalCents: number;
   /* Short words after the amount, e.g. "". */
   what?: string;
+  /* How the person chose to pay; with both, a "Pay with" choice is shown. */
+  payWith?: PayWith;
+  onPayWith?: (v: PayWith) => void;
+  /* What to remember before leaving for Add credits, so they come back to this step. */
+  resume?: () => ResumeNote | null;
 }) => {
   const act = useAction(apply);
-  const st = payState(s, kind, totalCents);
+  const navigate = useNavigate();
+  const st = payState(s, kind, totalCents, payWith);
+  const card = primaryCardOf(s);
   if (totalCents <= 0) return null;
   const w = s.wallet;
-  const card = st.pay.cardCents;
+  const cardCents = st.pay.cardCents;
   const demo = usesDemoDriver();
 
   const topUp = () => act.run(() => api.topUp({ idempotencyKey: newKey(), amountCents: st.topUpCents }));
@@ -60,6 +80,46 @@ export const PayBox = ({
 
   return (
     <div className="space-y-2">
+      {payWith && onPayWith ? (
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Pay with</legend>
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Pay with">
+            <label className={cn('flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-sm', payWith === 'credits' ? 'border-primary bg-blue-50/50 ring-1 ring-primary' : 'border-gray-200 bg-white')}>
+              <input type="radio" name={`pay-with-${kind}`} className="mt-1" checked={payWith === 'credits'} onChange={() => onPayWith('credits')} />
+              <span>
+                <b className="block text-gray-900">Wallet credits</b>
+                <span className="text-xs text-gray-600">
+                  Balance {formatCents(w.balanceCents)}
+                  {w.balanceCents < totalCents ? <span className="ml-1 font-semibold text-red-700">· short by {formatCents(totalCents - w.balanceCents)}</span> : null}
+                </span>
+              </span>
+            </label>
+            <label className={cn('flex items-start gap-2 rounded-lg border p-2.5 text-sm', card ? 'cursor-pointer' : 'cursor-not-allowed opacity-70', payWith === 'card' ? 'border-primary bg-blue-50/50 ring-1 ring-primary' : 'border-gray-200 bg-white')}>
+              <input type="radio" name={`pay-with-${kind}`} className="mt-1" checked={payWith === 'card'} disabled={!card} onChange={() => onPayWith('card')} />
+              <span>
+                <b className="block text-gray-900">Card</b>
+                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4} · expires ${card.expires}` : 'No card on file'}</span>
+              </span>
+            </label>
+          </div>
+          {!card ? (
+            <p className="text-xs text-gray-600">
+              To pay by card, add one first.{' '}
+              <button
+                type="button"
+                className="font-semibold text-primary hover:underline"
+                onClick={() => {
+                  const note = resume?.();
+                  if (note) rememberResume(note);
+                  navigate(ADD_CREDITS_PATH);
+                }}
+              >
+                Add a card
+              </button>
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
       <Rows
         rows={[
           [
@@ -69,7 +129,7 @@ export const PayBox = ({
             </span>,
           ],
           ...(st.pay.source === 'card' || st.pay.source === 'credits_and_card'
-            ? ([[payWords(st.pay), `${formatCents(st.pay.creditsCents)} credits + ${formatCents(card)} card`]] as [string, string][])
+            ? ([[payWords(st.pay), `${formatCents(st.pay.creditsCents)} credits + ${formatCents(cardCents)} card`]] as [string, string][])
             : []),
           ...(st.pay.source !== 'card'
             ? ([
@@ -90,7 +150,7 @@ export const PayBox = ({
             The wallet has {formatCents(w.balanceCents)}; this needs {formatCents(totalCents)}.
           </b>{' '}
           Add {formatCents(Math.max(0, totalCents - w.balanceCents))} or more in credits to go on. Nothing is charged until you confirm.
-          <AddCredits className="mt-2" />
+          <AddCredits className="mt-2" resume={resume} />
           {demo ? (
             <div className="mt-2 flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" disabled={act.busy} onClick={topUp}>

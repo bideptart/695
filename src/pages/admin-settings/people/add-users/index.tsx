@@ -35,12 +35,23 @@ import { httpApi } from '@/lib/licensing/http-api';
 import { mem } from '../../licensing/memory';
 import type { ActionResult, LicensingSnapshot } from '@/lib/licensing/types';
 import { newKey } from '@/lib/licensing/view';
+import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 import PlanStep, { defaultPlanFor, planProblem, seatNeeds } from './plan-step';
 import ReviewStep, { reviewBlocked } from './review-step';
 import '@/components/mcm/people-kit/people-kit.css';
 import './add-people.css';
 
+/* What Add people had when the person left for Add credits (see lib/return-after-payment). */
+export interface AddPeopleDraft {
+  form: any;
+  step: number;
+  planPicks: string[];
+  payWith: PayWith;
+  typeOfPassword: string;
+}
+
 interface AddUsersProps {
+  initialDraft?: AddPeopleDraft | null;
   setDrawerState: (state: boolean) => void;
   /* The outer Dialog's own X, Escape and outside-click live in
      people-screen.tsx, one level up from this form - they cannot see
@@ -58,20 +69,22 @@ const addedMessage = (count: number, serverMessage?: string) => {
   return count > 0 ? `${who} added.${tail ? ` ${tail}` : ''}` : serverMessage || 'People added.';
 };
 
-const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
+const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDraft }) => {
   const { data: dataGetMyPlanDetails } = useGetMyPlanDetails();
   const { user: me, refetch: refetchUserApi } = useUser();
 
   const [isPaymentRequired, setIspaymentRequired] = useState<any>(false);
   const [orderSummary, setOrderSummary] = useState<any>(null);
-  const [currentStep, setCurrentStep] = useState(1);
+  const [currentStep, setCurrentStep] = useState(initialDraft?.step ?? 1);
   /* A company billed by Licensing: each person gets a plan of their own, which
      adds a step (Choose plan) and turns payment into a review (Review and add).
      Anyone else keeps the original steps. `lic` is null until it is known. */
   const [lic, setLic] = useState<LicensingSnapshot | null>(null);
   const [licReady, setLicReady] = useState(false);
   const licensed = !!lic?.subscription;
-  const [planPicks, setPlanPicks] = useState<string[]>([]);
+  const [planPicks, setPlanPicks] = useState<string[]>(initialDraft?.planPicks ?? []);
+  const [payWithPick, setPayWithPick] = useState<PayWith | null>(initialDraft?.payWith ?? null);
+  const payWith: PayWith = payWithPick ?? (lic ? defaultPayWith(lic, 'seat') : 'credits');
   const [placing, setPlacing] = useState(false);
   useEffect(() => {
     let live = true;
@@ -97,7 +110,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
      which is the one thing that called setTypeOfPassword. Present since at
      least the 11 Sep commit. */
   const [typeOfPassword, setTypeOfPassword] = useState<string>(
-    formInitialState?.password_type || 'email',
+    initialDraft?.typeOfPassword || formInitialState?.password_type || 'email',
   );
   const [isUserValidatorError, setIsUserValidatorError] = useState(false);
   /* The server's answers on email, phone and extension, held here so they
@@ -258,7 +271,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   };
 
   const formInstance = useForm<any>({
-    defaultValues: formInitialState,
+    defaultValues: initialDraft?.form ?? formInitialState,
     resolver: getResolver(currentStep, typeOfPassword),
     mode: 'onChange',
   });
@@ -359,7 +372,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     const { password_type, users, site } = data || {};
     if (!lic || blockedByMissingRole(users)) return;
     const picks = alignedPicks(users.length);
-    const why = reviewBlocked(lic, picks);
+    const why = reviewBlocked(lic, picks, payWith);
     if (why) {
       handleAlert({ text: why, type: 'error' });
       return;
@@ -369,13 +382,14 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
       let snap = lic;
       for (const r of seatNeeds(lic, picks).rows) {
         if (r.toBuy <= 0) continue;
-        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy });
+        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy, payWith });
         if (!res.ok) {
           handleAlert({ text: res.message, type: 'error' });
           return;
         }
         snap = res.snapshot;
         setLic(snap);
+        notify(res.message || `${r.toBuy} seat${r.toBuy === 1 ? '' : 's'} bought.`);
       }
       mutateAddMember({
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -582,6 +596,22 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     ),
   };
 
+  /* Left for Add credits or a card: what was typed and chosen is kept, without any password, so it can be put back. */
+  const resumeNote = () => {
+    const raw = formInstance.getValues();
+    const form = {
+      ...raw,
+      password: '',
+      confirm_password: '',
+      users: (raw.users || []).map((u: any) => ({ ...u, password: '', confirm_password: '' })),
+    };
+    const needsPasswords = (raw.password_type || 'email') !== 'email';
+    return {
+      kind: 'add-people' as const,
+      path: `${window.location.pathname}${window.location.search}`,
+      payload: { form, step: needsPasswords ? Math.min(currentStep, 3) : currentStep, planPicks: licPicks, payWith, typeOfPassword } satisfies AddPeopleDraft,
+    };
+  };
   /* Steps 2 to 4 of the Licensing flow. */
   const licStepLookUp: any = lic
     ? {
@@ -607,12 +637,15 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
             apply={applyLic}
             people={(watchUsers || []).map((u: any, i: number) => ({ ...licPeople[i], role: String(u?.role?.label || '') }))}
             picks={licPicks}
+            payWith={payWith}
+            onPayWith={setPayWithPick}
+            resume={resumeNote}
           />
         ),
       }
     : {};
   const licNeeds = lic ? seatNeeds(lic, licPicks) : null;
-  const licBlocked = lic && currentStep === 4 ? reviewBlocked(lic, licPicks) : null;
+  const licBlocked = lic && currentStep === 4 ? reviewBlocked(lic, licPicks, payWith) : null;
   const peopleCount = watchUsers?.length || 0;
   const peopleWord = `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`;
   /* What the add will cost, said beside the button that commits to it. */
