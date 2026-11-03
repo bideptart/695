@@ -13,6 +13,8 @@ import { effectiveCampaignCountry } from '@/lib/campaign-country';
 import { hoursCompliance, zoneCountryMismatch } from '@/lib/campaign-compliance';
 import { getCountryName, resolveCompanyDefaultCountry } from '@/lib/company-default-country';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
+import { campaignRecordingByPolicy } from '@/lib/recording-policy';
+import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { useHomeCountry } from '@/lib/home-country';
 import { useGetSite } from '@/hooks/common';
 import { getCallingRules } from '@/services/api';
@@ -98,6 +100,13 @@ const SettingsAndPermission = ({
     staleTime: 5 * 60 * 1000,
   });
   const { data: siteListData } = useGetSite();
+  /* What the company's own recording rule does to this campaign's calls. A
+     switch that looked off on a campaign the company records anyway is what
+     the owner reported on 3 Nov 2026 (lib/recording-policy.ts). */
+  const recordingByPolicy = campaignRecordingByPolicy(
+    (companyDefaults?.settings as any)?.recording,
+    !isOutboundCampaign ? 'inbound' : isServerDialed(dialMethod) ? 'server_dialled' : 'preview',
+  );
   const { homeCountry } = useHomeCountry();
   const seededCountry =
     resolveCompanyDefaultCountry({ companySettings: companyDefaults?.settings, sites: siteListData })
@@ -595,7 +604,9 @@ const SettingsAndPermission = ({
               <div className="flex gap-2">
                 <Label>Call Recording</Label>
                 <Switch
-                  disabled={isLockedWhileRunning}
+                  disabled={isLockedWhileRunning || recordingByPolicy.forced}
+                  aria-label={recordingByPolicy.forced ? recordingByPolicy.label : 'Call Recording'}
+                  title={recordingByPolicy.forced ? recordingByPolicy.detail : undefined}
                   onCheckedChange={(checked) => {
                     setValue(
                       'settings.recording.automatic',
@@ -608,14 +619,28 @@ const SettingsAndPermission = ({
                       { shouldDirty: true, shouldValidate: true },
                     );
                   }}
-                  checked={isAutomaticRecordingEnabled}
+                  /* Shown on when the company records these calls anyway; the
+                     campaign's own saved choice is left as it is. */
+                  checked={Boolean(isAutomaticRecordingEnabled) || recordingByPolicy.forced}
                 />
               </div>
             </div>
-            <p className="mcm-cw-side-help text-gray-900 text-sm">
-              Turn on this feature to automatically record this campaign call. The recording will be
-              accessible in your campaign call logs.{' '}
-            </p>
+            {recordingByPolicy.label ? (
+              <div
+                className={`mcm-cw-rec-policy rounded-md border px-2 py-1.5 text-xs ${recordingByPolicy.forced ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-200 bg-amber-50 text-amber-800'}`}
+                role="note"
+                data-testid="campaign-recording-policy"
+              >
+                <b className="font-semibold">{recordingByPolicy.label}</b>
+                <span className="block">{recordingByPolicy.detail}</span>
+              </div>
+            ) : null}
+            {recordingByPolicy.forced ? null : (
+              <p className="mcm-cw-side-help text-gray-900 text-sm">
+                Turn on this feature to automatically record this campaign call. The recording will be
+                accessible in your campaign call logs.{' '}
+              </p>
+            )}
           </div>
         </div>
 

@@ -324,3 +324,70 @@ export const willThisCallRecord = ({
     reason,
   };
 };
+
+/* ── what a campaign's Call Recording switch can and cannot decide ────────── */
+
+export type CampaignRecordingKind = 'preview' | 'server_dialled' | 'inbound';
+
+export interface CampaignRecordingByPolicy {
+  /** The company rule records these calls whatever the campaign switch says. */
+  forced: boolean;
+  /** The company rule is on but each person's own setting may change it
+      (Preview calls, placed from the agent's own phone, rule unlocked). */
+  mayRecord: boolean;
+  /** Short words for the switch, '' when the company says nothing. */
+  label: string;
+  /** One sentence saying why and where it is changed. */
+  detail: string;
+}
+
+const NOT_BY_POLICY: CampaignRecordingByPolicy = { forced: false, mayRecord: false, label: '', detail: '' };
+
+/**
+ * Whether the company's own recording rule records a campaign's calls, so the
+ * campaign wizard can say so instead of showing a switch that looks off.
+ *
+ * Owner, 3 Nov 2026: campaign "QA Preview" was saved with Call Recording off
+ * and the lead call recorded anyway. fs-xml-api logged, for that call (ext
+ * 1000, 10:58:29 UTC): `recording policy resolved ... source: company,
+ * locked_by: company, mode: all` - Company settings › Recording is on for all
+ * calls, applied and locked. That is a real company policy and the switch
+ * obeyed it; the wizard simply never said so.
+ *
+ * Mirrors the three paths in dialplan_service.py:
+ *  - Preview: the agent's phone places the call, so the outbound path reads
+ *    effective_recording_policy() (company -> office -> person, locks
+ *    honoured). A company rule that is applied AND locked always records; an
+ *    unlocked one records people who have not saved their own choice.
+ *  - Progressive / Predictive: the answered call goes through
+ *    campaign_connect, which takes the campaign switch first and otherwise
+ *    company_recording_policy() - the company's on/off, locks not consulted.
+ *  - Inbound: the number's route reads effective_recording_policy() with no
+ *    person, which is the company's own on/off.
+ */
+export const campaignRecordingByPolicy = (
+  companyRecording: unknown,
+  kind: CampaignRecordingKind,
+): CampaignRecordingByPolicy => {
+  const mode = recordingMode(companyRecording);
+  const direction = kind === 'inbound' ? 'inbound' : 'outbound';
+  if (!shouldRecord(mode, direction)) return NOT_BY_POLICY;
+
+  const { apply, locked } = ruleFlags(companyRecording);
+  const which =
+    mode === 'all' ? 'all calls' : mode === 'incoming' ? 'incoming calls' : 'outgoing calls';
+  if ((apply && locked) || kind !== 'preview') {
+    return {
+      forced: true,
+      mayRecord: false,
+      label: "Recorded by your company's policy",
+      detail: `Your company records ${which} (Company settings › Recording${apply && locked ? ', locked' : ''}), so this campaign's calls are recorded whatever this switch says. Change it there.`,
+    };
+  }
+  return {
+    forced: false,
+    mayRecord: true,
+    label: "Your company's policy may record these calls",
+    detail: `Your company records ${which} (Company settings › Recording) for anyone who has not chosen otherwise in their own settings, so some agents' calls may be recorded even with this switch off.`,
+  };
+};
