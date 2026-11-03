@@ -260,7 +260,7 @@ const CampaignAutoJoiner = () => {
        isRegistered/hasSipContact are true again, the same way the workspace
        page's own "back on duty" handling already does it. */
     // Only the duty transition matters here; the rest is read at that moment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [myDuty?.duty, enabled, ownsRing]);
 
   /* The window the agent is looking at takes the ring. Until 14 Sep the
@@ -327,7 +327,7 @@ const CampaignAutoJoiner = () => {
     })();
     /* tabsVersion ticks every 5 s with the heartbeat, which is what re-runs
        this once the settle time has passed. */
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [enabled, ownsRing, tabsVersion, browserRing.campaignId, browserRing.contact, sipContact, isRegistered, sessions, myDuty]);
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { useUser } from '@/hooks/use-user';
+import { canSeeCompanyFunds } from '@/lib/funds-access';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -289,7 +290,7 @@ const AvatarContent = ({ setProfileState }: any) => {
           <KeyRound className={menuIcon} />
           Change password
         </button>
-        {features?.plan_features?.billing?.action?.view && (
+        {canSeeCompanyFunds(user?.user_info?.role, Boolean(features?.plan_features?.billing?.action?.view)) && (
           <button
             type="button"
             className={menuItem}

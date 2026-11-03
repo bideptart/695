@@ -769,7 +769,7 @@ const DialpadCampaignOverview = ({
     });
     return explained || { message: '', terminal: false };
     // totalContacts re-runs this each time the card empties, so a fresh skip is seen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [statsReason, offerReason, campaignDetailForWait, activeCampaign, totalContacts, myDuty]);
   const waitReason = wait.message;
   const isWaitTerminal = wait.terminal;

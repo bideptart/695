@@ -1258,7 +1258,7 @@ const MyCampaignListStandalone = () => {
         claimingRef.current = false;
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [ownsRing, tabsVersion, browserRing.campaignId, browserRing.contact, sipContact, isRegistered, sessions, campaignActionPendingId]);
 
   const handleJoinCampaign = async (campaign: any, options: { replacing?: boolean } = {}) => {

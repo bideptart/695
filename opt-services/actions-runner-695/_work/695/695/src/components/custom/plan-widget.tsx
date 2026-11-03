@@ -1,3 +1,4 @@
+import { canSeeCompanyFunds } from '@/lib/funds-access';
 import { FC, useEffect, useRef, useState } from 'react';
 import { useUser } from '@/hooks/use-user';
 import moment from 'moment';
@@ -56,14 +57,17 @@ const UpgradePlanWidget: FC = () => {
     user?.auth?.payment_verified === 0 ||
     user?.auth?.payment_verified === '0';
 
+  /* The plan, its expiry and the Upgrade and payment actions are the Account Owner's: nobody else is shown them. */
+  const isOwner = canSeeCompanyFunds(user?.user_info?.role, true);
   const shouldShowPlanWidget =
-    isPaymentPending ||
+    isOwner &&
+    (isPaymentPending ||
     isPlanExpired ||
     companyInfo?.is_trial === 'Y' ||
     (!isPlanExpired &&
       daysLeftUntilExpiration !== null &&
       daysLeftUntilExpiration <= 3 &&
-      daysLeftUntilExpiration >= 0);
+      daysLeftUntilExpiration >= 0));
 
   useEffect(() => {
     if (shouldShowPlanWidget && !hasAutoOpenedForCurrentCondition) {
