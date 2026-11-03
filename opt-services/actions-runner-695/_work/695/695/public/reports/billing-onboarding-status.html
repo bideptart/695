@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Billing and Onboarding Status</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working status report. A header with the build and the date, a four-count
+   summary, then one table per area with a status pill on every row. Problems found
+   today sit in their own block, above the checklist the owner clicks through. */
+:root {
+  color-scheme: light;
+  --paper: #f4f6f5;
+  --panel: #ffffff;
+  --ink: #16211f;
+  --ink-2: #4b5a57;
+  --line: #d9e0de;
+  --accent: #0b6b61;
+  --accent-soft: #dff1ee;
+  --live: #1b7a3d;
+  --live-soft: #def3e4;
+  --check: #8a5a00;
+  --check-soft: #fbefcf;
+  --issue: #b3261e;
+  --issue-soft: #fbe1de;
+  --server: #1f5fa8;
+  --server-soft: #dfeafa;
+  --off: #5d6b68;
+  --off-soft: #e7ecea;
+  --display: "Bricolage Grotesque", "Segoe UI", sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1615;
+    --panel: #172120;
+    --ink: #e6efed;
+    --ink-2: #a2b3af;
+    --line: #2a3836;
+    --accent: #5fc9bb;
+    --accent-soft: #163733;
+    --live: #6fd391;
+    --live-soft: #153523;
+    --check: #f0c45f;
+    --check-soft: #3a2f10;
+    --issue: #ff8f86;
+    --issue-soft: #40201d;
+    --server: #8fbcf3;
+    --server-soft: #172d4a;
+    --off: #9db0ab;
+    --off-soft: #213130;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1615;
+  --panel: #172120;
+  --ink: #e6efed;
+  --ink-2: #a2b3af;
+  --line: #2a3836;
+  --accent: #5fc9bb;
+  --accent-soft: #163733;
+  --live: #6fd391;
+  --live-soft: #153523;
+  --check: #f0c45f;
+  --check-soft: #3a2f10;
+  --issue: #ff8f86;
+  --issue-soft: #40201d;
+  --server: #8fbcf3;
+  --server-soft: #172d4a;
+  --off: #9db0ab;
+  --off-soft: #213130;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.55 var(--body);
+  padding-block: 32px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1080px; margin-inline: auto; display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; }
+h2 { font-size: 22px; line-height: 1.2; }
+h3 { font-size: 16px; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+.mono { font-family: var(--mono); font-size: 0.92em; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: grid; gap: 14px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 22px; color: var(--ink-2); font-size: 13px; }
+.meta b { color: var(--ink); font-weight: 600; }
+
+.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.count { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 4px; }
+.count strong { font: 700 30px/1 var(--display); font-variant-numeric: tabular-nums; }
+.count span { font-size: 13px; color: var(--ink-2); }
+.count.live strong { color: var(--live); }
+.count.check strong { color: var(--check); }
+.count.server strong { color: var(--server); }
+.count.issue strong { color: var(--issue); }
+
+section { display: grid; gap: 14px; }
+.lede { color: var(--ink-2); }
+.tablebox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 620px; }
+th { text-align: left; font: 500 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); padding: 12px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; width: 26%; }
+td.status { white-space: nowrap; width: 1%; }
+td small { display: block; color: var(--ink-2); font-size: 13px; margin-top: 2px; font-weight: 400; }
+
+.pill { display: inline-flex; align-items: center; gap: 7px; font: 500 12px/1 var(--body); padding: 6px 10px 6px 9px; border-radius: 999px; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.p-live { color: var(--live); background: var(--live-soft); }
+.p-check { color: var(--check); background: var(--check-soft); }
+.p-server { color: var(--server); background: var(--server-soft); }
+.p-issue { color: var(--issue); background: var(--issue-soft); }
+.p-off { color: var(--off); background: var(--off-soft); }
+
+.issues { display: grid; gap: 10px; }
+.issue { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: start; }
+.issue .sev { font: 500 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 8px; border-radius: 4px; }
+.sev.high { color: var(--issue); background: var(--issue-soft); }
+.sev.med { color: var(--check); background: var(--check-soft); }
+.sev.low { color: var(--off); background: var(--off-soft); }
+.issue h3 { grid-column: 2; }
+.issue p { grid-column: 2; color: var(--ink-2); }
+.issue .do { grid-column: 2; color: var(--ink); }
+.issue .do b { font-weight: 600; }
+
+.steps { counter-reset: s; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px 12px 52px; position: relative; }
+.steps li::before { content: counter(s); position: absolute; left: 16px; top: 12px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 12px/24px var(--mono); text-align: center; }
+.steps b { font-weight: 600; }
+.steps span { display: block; color: var(--ink-2); font-size: 13.5px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+footer { color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 560px) {
+  td:first-child { width: auto; }
+  .issue { grid-template-columns: 1fr; }
+  .issue h3, .issue p, .issue .do { grid-column: 1; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">695 · Billing, People and Onboarding</div>
+    <h1>Billing and Onboarding Status</h1>
+    <div class="meta">
+      <span>As of <b>3 Nov 2026</b></span>
+      <span>Live build <b class="mono">8a105167</b>, the same as <span class="mono">staging</span></span>
+      <span>Site <b>695.mycountrymobile.com</b></span>
+    </div>
+    <p class="lede">Every update made in this work, with where it stands. A row marked Live is on the website now. I can check the code, the tests and the server from here, but I cannot sign in or pass the human check, so anything behind a login is marked for you to click through. The problems I found while checking are in their own section.</p>
+  </header>
+
+  <div class="counts" aria-label="Summary">
+    <div class="count live"><strong>15</strong><span>updates live and covered by tests or server checks</span></div>
+    <div class="count check"><strong>9</strong><span>live, but only you can confirm them by using them</span></div>
+    <div class="count server"><strong>6</strong><span>updates that needed a server step, now applied and checked</span></div>
+    <div class="count issue"><strong>3</strong><span>serious problems found today that need action</span></div>
+  </div>
+
+  <div class="legend" aria-label="Status key">
+    <span class="pill p-live">Live</span>
+    <span class="pill p-check">Live, needs your click-through</span>
+    <span class="pill p-server">Server step applied</span>
+    <span class="pill p-issue">Problem found</span>
+    <span class="pill p-off">Not built</span>
+  </div>
+
+  <section>
+    <h2>Checks run today</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Check</th><th>Result</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Live site against staging</td><td>Both report the same commit, <span class="mono">8a105167</span>.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>Deploy gate</td><td>Type check and the core regression suite pass for this build; the deploy refuses to publish otherwise.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>Licensing server tests</td><td>126 tests, 0 failed (6 are skipped because they need a database). Includes new tests for paying by card, a chosen card and seat purchases.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>New screens are in the live files</td><td>Strings from the new Cost Centres, Add people, payment box and onboarding screens are present. The removed “Accept (simulated)” and “Simulate renewal” are absent from the newest build. Older files that still contain them stay on disk, unused.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>Server patches in place</td><td>Add-member v2, no-tax, SMS internal auth, the card choice (<span class="mono">payWith</span>, <span class="mono">payCardId</span>), the new-company database migration and the notification-api secret are all present.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>Services</td><td>default-api, tenant-api, socket-api, notification-api and sms-api are all online.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>Public endpoints</td><td>Plan list answers 200. The licensing snapshot answers 401 without a session, as it should. The tax quote returns $0 with the no-tax code. Pricing, get-started and Cost Centres pages answer 200.</td><td class="status"><span class="pill p-live">Passed</span></td></tr>
+        <tr><td>Anything behind a login</td><td>Sign-up end to end, the invite e-mail, a real card payment, the role views. Listed in the checklist at the end.</td><td class="status"><span class="pill p-check">Needs you</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Billing section</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Update</th><th>What changed</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Addresses and menu</td><td>Every Billing tab has its own address under <span class="mono">/admin-settings/billing/</span>. Old licensing addresses redirect. The sidebar keeps the current page highlighted on deeper pages.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Views per role</td><td>Owner, Location Admin, Group Admin and Agent each see only their own tabs. Prices are hidden from everyone but the owner.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>My Plans</td><td>Overview, Change plan, Status and mode, History. Change plan shows plans by section, an info badge, and Upgrade or Downgrade on each button. A move up offers Immediately or From next month; a move down offers From next month only. A scheduled change shows a banner and a Requested plan card with Cancel plan change.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Subscription</td><td>Overview, Plans, Who has which plan (hidden from Group Admin and Agent), Add-ons and Monthly charges.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Locations</td><td>List and detail page. The detail has a Subscription card (vendor, plan, price, billing, record) beside the location facts, with Groups below.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>License Assignment</td><td>People and licences, Licence inventory, and the new Numbers, Storage, AI and Fax sub-tabs. The Reassign button is removed. Storage can still be bought by card.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Add-ons</td><td>Actions and tables follow the role. An Agent sees only their own add-ons.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Usage and Billing &amp; Orders</td><td>Dashboard, estimate, licences, orders, history and activity. Simulate renewal is removed from every page.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Cost Centres</td><td>New tab. Directory (code rules, archive and restore), Allocations by person, licence type or location with the exact 100% rule, and Reports (Summary, By licence type, By location, By person) with charts and a CSV download. One info button beside the page title carries the rule that cost centres never change an invoice.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Speed and polish</td><td>Data is loaded ahead of the tabs, requests time out with a Try again, tables share one aligned design, and the navbar wallet now drops when you spend as well as rising when you add credits.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Prototype leftovers</td><td>Removed the “Accept (simulated)” button and the “simulated” labels. The server route for simulated renewals remains but is refused while Stripe is the card gateway.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Payments</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Update</th><th>What changed</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Pay with wallet or card</td><td>A Pay with choice on the last step of Add people, buying seats, add-ons and plan changes. Wallet credits shows the balance and any shortfall. The server now receives the choice; before, it dropped it and always used the wallet.</td><td class="status"><span class="pill p-server">Server step applied</span></td></tr>
+        <tr><td>Any saved card, or a new one</td><td>A drop-down of every card saved on the company, with the default marked, and Use another card to add one inside the payment box. The server charges the card chosen and refuses one that is not the company’s. With no choice it charges the default card only, as before.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Back to where you were</td><td>Add credits, Add a card or setting the default card saves what you typed and returns you to the same step afterwards. Works from People, Directory, Departments and the Billing dialogs.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Card expiry</td><td>The stored expiry is encrypted and printed as nonsense. It is now shown only when it is a real date.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Card gateway</td><td>Stripe in test mode, failing closed if card payments are not switched on.</td><td class="status"><span class="pill p-server">Server step applied</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>People and Add people</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Update</th><th>What changed</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Add people on Licensing</td><td>The People page called an old billing route that the server blocks for companies billed by Licensing. Add people now uses the real invite pipeline on Licensing seats: the person is created, gets an e-mail with a link, and finishes on the accept-invite page.</td><td class="status"><span class="pill p-server">Server step applied</span></td></tr>
+        <tr><td>A plan for each person</td><td>Five steps: Add user info, Choose plan, Setup options, Review and add, Assign numbers. Same plan for everyone, or a plan per person. Know more opens a details pop-up; Compare all plans opens the pricing page in a new tab. The server gives each person a free seat of their own plan.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Review and add</td><td>Table of people and seats, free versus bought, the amount charged today, the effect on each bill, then pay and create. Only missing seats are bought, and a retry never buys twice.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Password options</td><td>A password you set (one for everyone, or one each) makes the person Active at once, with no e-mail. The invite-link option works as before.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Save draft</td><td>Keeps what you typed, the plans and the step for two weeks in this browser, never a password. A banner offers Continue it or Discard when Add people opens again.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Phone is required</td><td>The phone number carries a red star and a bare country code no longer passes.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>People list refreshes itself</td><td>Pending, Active and last sign-in update every 15 seconds while the tab is open. A person who accepts an invite moves to Active without a reload.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Notification secret</td><td>notification-api had no internal secret, so the new-person SMS failed with “Unauthorized internal request #SMS”. It now has the same secret as sms-api. Today’s notification log shows 83 successful sends and no server errors.</td><td class="status"><span class="pill p-server">Server step applied</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Sign-up and onboarding</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Update</th><th>What changed</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>No tax for now</td><td>The Stripe tax call failed because the test account has no head-office address, and the page blamed the customer’s address. The quote now returns the plan price with $0 tax. Setting <span class="mono">SIGNUP_TAX=stripe</span> brings tax back.</td><td class="status"><span class="pill p-server">Server step applied</span></td></tr>
+        <tr><td>Human check on the last step</td><td>The payment step has its own check and the final call spends a fresh token, which fixed “Captcha token is required”. You confirmed sign-up working after this.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Number step</td><td>When no local number is in stock it offers toll-free ones. See the stock problem below.</td><td class="status"><span class="pill p-issue">Problem found</span></td></tr>
+        <tr><td>Plans by section</td><td>The plan step has Business phone, Sell, Support and AI agents tabs with a one-line description, and opens on the section of the chosen plan.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>Success messages</td><td>Account created, number active, seats bought. A step change used to clear the message before it showed. The finish screen now says “Your company is ready” and that you can log in.</td><td class="status"><span class="pill p-check">Live, needs your click-through</span></td></tr>
+        <tr><td>Pricing page when signed in</td><td>It used to send signed-in people to the dashboard. It now opens for everyone, with no microphone pop-up.</td><td class="status"><span class="pill p-live">Live</span></td></tr>
+        <tr><td>New company databases</td><td>Every new company’s database came up without six call-history columns, so Analytics failed with “Unknown column ‘vm_target_extension’”. Six existing databases were topped up (46 changes, none failed) and a migration now adds the columns to every new one. Proved on a scratch database.</td><td class="status"><span class="pill p-server">Server step applied</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Server steps you ran</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Script</th><th>Purpose</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">apply-licensing.sh</td><td>Licensing service and routes. Last run 3 Nov 07:55 UTC added the card choice and saved-card choice. Smoke check passed.</td><td class="status"><span class="pill p-server">Applied</span></td></tr>
+        <tr><td class="mono">apply-signup-no-tax.sh</td><td>Sign-up quote without Stripe Tax.</td><td class="status"><span class="pill p-server">Applied</span></td></tr>
+        <tr><td class="mono">apply-licensing-add-member.sh</td><td>Add people on Licensing seats, one plan per person (version 2).</td><td class="status"><span class="pill p-server">Applied</span></td></tr>
+        <tr><td class="mono">apply-notification-internal-auth.sh</td><td>Secret for notification-api.</td><td class="status"><span class="pill p-server">Applied</span></td></tr>
+        <tr><td class="mono">top-up-old-tenant-schema.py</td><td>Six company databases brought to the current schema.</td><td class="status"><span class="pill p-server">Applied</span></td></tr>
+        <tr><td class="mono">apply-tenant-call-history-columns.sh</td><td>Migration for new company databases.</td><td class="status"><span class="pill p-server">Applied</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Problems found today</h2>
+    <div class="issues">
+      <div class="issue">
+        <span class="sev high">High</span>
+        <h3>There are no numbers left to sell</h3>
+        <p>The stock check returns nothing for local, toll-free and all types. The test sign-ups used the last ones, so the next company cannot finish the number step.</p>
+        <p class="do"><b>Needed:</b> buy and stock numbers from the carrier. Local numbers also have to be bought there.</p>
+      </div>
+      <div class="issue">
+        <span class="sev high">High</span>
+        <h3>The newest purchased number did not attach to the phone trunk</h3>
+        <p>The server log at 08:53 UTC says it failed to bind 18447243534 with a 422 error, and that the number will not receive inbound calls.</p>
+        <p class="do"><b>Needed:</b> find why the trunk refused it, then bind it. I have not looked into this yet.</p>
+      </div>
+      <div class="issue">
+        <span class="sev high">High</span>
+        <h3>The master sign-in code is active in production</h3>
+        <p>The log shows “[MASTER_OTP] bypass used” for several sign-ins this morning, on the production environment. That skips the e-mail code.</p>
+        <p class="do"><b>Needed:</b> confirm it is deliberate for testing, and switch it off before real customers use the site.</p>
+      </div>
+      <div class="issue">
+        <span class="sev med">Medium</span>
+        <h3>The sign-in details e-mail at the end of onboarding did not send</h3>
+        <p>The finish screen said it could not e-mail the sign-in details and offered Resend. Not investigated.</p>
+      </div>
+      <div class="issue">
+        <span class="sev med">Medium</span>
+        <h3>Seat features log a collation error</h3>
+        <p>Each check logs “Illegal mix of collations” and falls back to the company plan, so features that come from add-ons are not worked out. The feature is in report-only mode, so nothing is switched off by it.</p>
+      </div>
+      <div class="issue">
+        <span class="sev med">Medium</span>
+        <h3>Tax is off until Stripe has a head-office address</h3>
+        <p>Set the address in the Stripe test account’s tax settings, then switch tax back on before real money is taken.</p>
+      </div>
+      <div class="issue">
+        <span class="sev low">Low</span>
+        <h3>Old build files stay on disk</h3>
+        <p>The deploy only adds files, so retired code sits unused next to the live files. Harmless, but worth a tidy-up.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Not built</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Item</th><th>Note</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Paying with a card that is not saved</td><td>A card is saved on the company first, then charged. A one-off unsaved card needs a larger change on the server and Stripe.</td><td class="status"><span class="pill p-off">Not built</span></td></tr>
+        <tr><td>Cost centre reports by e-mail</td><td>The reports download as CSV. Nothing sends them.</td><td class="status"><span class="pill p-off">Not built</span></td></tr>
+        <tr><td>Call blocking during expiry</td><td>The expiry lifecycle does not block calls yet.</td><td class="status"><span class="pill p-off">Not built</span></td></tr>
+        <tr><td>Full audit of every flow</td><td>Sign-up, Add people and the Billing purchases are covered. The rest of the app has not been walked through for missing messages.</td><td class="status"><span class="pill p-off">Partly done</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Click-through checklist</h2>
+    <p class="lede">Hard-refresh first (Ctrl+Shift+R). Each step says what you should see.</p>
+    <ol class="steps">
+      <li><b>Pay an add-on by card.</b><span>Billing › Add-ons › Buy. Choose Card, pick a saved card from the list, confirm. The purchase goes through and the navbar wallet does not change.</span></li>
+      <li><b>Pay with a short wallet.</b><span>Choose Wallet credits with too little balance, press Add credits, add funds. You return to the same dialog with your entries, and the balance is updated.</span></li>
+      <li><b>Add two people on different plans.</b><span>People › Add people. Pick a plan for each, review, pay, confirm. Both appear as Pending and get an invite e-mail.</span></li>
+      <li><b>Add a person with a password.</b><span>Choose Set a password for each person. The person is Active at once and no e-mail is sent.</span></li>
+      <li><b>Save a draft.</b><span>Type a person, press Save draft, cancel, open Add people again. The banner offers Continue it.</span></li>
+      <li><b>Accept an invite.</b><span>Open the e-mail link in another browser and set a password. Within about 15 seconds the People list moves the person to Active without a reload.</span></li>
+      <li><b>Cost Centres.</b><span>Create a centre, split a licence type 60/40, open Reports and click through the four reports. The charts and tables agree, and Download CSV works.</span></li>
+      <li><b>Each role.</b><span>Sign in as a Location Admin, Group Admin and Agent. Each sees only their own Billing tabs and no prices.</span></li>
+      <li><b>Sign up a new company.</b><span>Needs a number in stock first. Expect the success toasts and a finish screen that says the company is ready and you can log in.</span></li>
+    </ol>
+  </section>
+
+  <footer>Prepared from the live server, the staging branch and the deploy logs on 3 Nov 2026. Items marked for your click-through were built and tested in code, and not used on a live account from here.</footer>
+</div>
+</body>
+</html>
