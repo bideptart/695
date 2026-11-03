@@ -78,8 +78,13 @@ const fromInternationalChoice = (
 
 /* The switch does not read this yet, and saying otherwise would be telling an
    admin a fraud control is protecting them when it is not. */
-const INTERNATIONAL_NOT_ACTIVE_NOTE =
-  "Not active yet. This is recorded on this person's record, and it is what the call switch will read — but the switch does not check it today, so it does not stop any call yet.";
+/* The call switch has read this answer on every outbound call since the
+   toll-fraud release (fs-xml-api dialplan_service.py, international_refusal):
+   "Not allowed" ends the call before it rings. This card said "not active yet"
+   after that went live, and on 3 Nov 2026 an agent set to "Not allowed" had
+   every call of an Indian lead list refused by the switch (caller ID +1). */
+const INTERNATIONAL_ACTIVE_NOTE =
+  "Enforced by the phone system itself. A person set to \"Not allowed\" cannot ring a number in another country than the number they call from (campaign calls included): the call ends before it rings.";
 
 interface DaySchedule {
   open: boolean;
@@ -1081,8 +1086,8 @@ const CommonSettingPermission: FC<any> = ({
           <SettingCard
             title="Calling other countries"
             description="Whether this person can phone numbers outside your own country. This is the control that decides how much a stolen password could cost you, because calls abroad are billed by the minute at rates the caller chooses."
-            enforced={false}
-            enforcementNote={INTERNATIONAL_NOT_ACTIVE_NOTE}
+            enforced
+            enforcementNote={INTERNATIONAL_ACTIVE_NOTE}
           >
             <SettingRow
               label="International calling"
@@ -1095,7 +1100,6 @@ const CommonSettingPermission: FC<any> = ({
                   ? 'Follows the company setting.'
                   : describePersonRule(internationalRule, companyInternationalRule)
               }
-              notActive
               control={
                 <div className="min-w-[240px]">
                   <CustomSelect
