@@ -4,13 +4,15 @@
    here charges the card: a credits charge is never moved to the card silently.
    The sample-data driver (preview) keeps its own Top up / Auto top-up buttons. */
 
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 import type { ChargeKind } from '@/lib/licensing/rules';
 import { formatCents } from '@/lib/licensing/rules';
 import { ADD_CREDITS_PATH, newKey, payState, payWords } from '@/lib/licensing/view';
-import { primaryCardOf, type PayWith } from '@/lib/licensing/pay-with';
+import { selectedCardOf, type PayWith } from '@/lib/licensing/pay-with';
+import AddCardModal from '../../billing/purchase/add-card-modal';
 import { rememberResume, type Resume } from '@/lib/return-after-payment';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -50,6 +52,8 @@ export const PayBox = ({
   what,
   payWith,
   onPayWith,
+  cardId,
+  onCardId,
   resume,
 }: {
   s: LicensingSnapshot;
@@ -62,13 +66,16 @@ export const PayBox = ({
   /* How the person chose to pay; with both, a "Pay with" choice is shown. */
   payWith?: PayWith;
   onPayWith?: (v: PayWith) => void;
+  /* Which saved card, when paying by card (its id); absent: the default card. */
+  cardId?: string | null;
+  onCardId?: (id: string) => void;
   /* What to remember before leaving for Add credits, so they come back to this step. */
   resume?: () => ResumeNote | null;
 }) => {
   const act = useAction(apply);
-  const navigate = useNavigate();
   const st = payState(s, kind, totalCents, payWith);
-  const card = primaryCardOf(s);
+  const card = selectedCardOf(s, cardId);
+  const [addingCard, setAddingCard] = useState(false);
   if (totalCents <= 0) return null;
   const w = s.wallet;
   const cardCents = st.pay.cardCents;
@@ -94,27 +101,40 @@ export const PayBox = ({
                 </span>
               </span>
             </label>
-            <label className={cn('flex items-start gap-2 rounded-lg border p-2.5 text-sm', card ? 'cursor-pointer' : 'cursor-not-allowed opacity-70', payWith === 'card' ? 'border-primary bg-blue-50/50 ring-1 ring-primary' : 'border-gray-200 bg-white')}>
-              <input type="radio" name={`pay-with-${kind}`} className="mt-1" checked={payWith === 'card'} disabled={!card} onChange={() => onPayWith('card')} />
+            <label className={cn('flex items-start gap-2 rounded-lg border p-2.5 text-sm', 'cursor-pointer', payWith === 'card' ? 'border-primary bg-blue-50/50 ring-1 ring-primary' : 'border-gray-200 bg-white')}>
+              <input type="radio" name={`pay-with-${kind}`} className="mt-1" checked={payWith === 'card'} disabled={!card && !s.cards.length} onChange={() => { if (!card) setAddingCard(true); else onPayWith('card'); }} />
               <span>
                 <b className="block text-gray-900">Card</b>
-                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4}${/^\d{2}\/\d{2}$/.test(card.expires) ? ` · expires ${card.expires}` : ''}` : s.cards.length ? 'No default card' : 'No card on file'}</span>
+                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4}${/^\d{2}\/\d{2}$/.test(card.expires) ? ` · expires ${card.expires}` : ''}` : 'No card saved: add one'}</span>
               </span>
             </label>
           </div>
+          {payWith === 'card' && card ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Card to charge"
+                className="h-9 min-w-[200px] flex-1 rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                value={card.id}
+                onChange={(e) => onCardId?.(e.target.value)}
+              >
+                {s.cards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.brand} •••• {c.last4}
+                    {c.primary ? ' · default' : ''}
+                    {/^\d{2}\/\d{2}$/.test(c.expires) ? ` · expires ${c.expires}` : ''}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" size="sm" variant="outline" onClick={() => setAddingCard(true)}>
+                Use another card
+              </Button>
+            </div>
+          ) : null}
           {!card ? (
             <p className="text-xs text-gray-600">
-              {s.cards.length ? 'None of your cards is set as the default, and only the default card is charged. Set one as the default, then come back.' : 'To pay by card, add one first.'}{' '}
-              <button
-                type="button"
-                className="font-semibold text-primary hover:underline"
-                onClick={() => {
-                  const note = resume?.();
-                  if (note) rememberResume(note);
-                  navigate(ADD_CREDITS_PATH);
-                }}
-              >
-                {s.cards.length ? 'Choose the default card' : 'Add a card'}
+              No card is saved yet.{' '}
+              <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setAddingCard(true)}>
+                Add a card
               </button>
             </p>
           ) : null}
@@ -164,6 +184,22 @@ export const PayBox = ({
         </Note>
       ) : null}
       {act.error ? <Note tone="bad">{act.error}</Note> : null}
+      {addingCard ? (
+        <AddCardModal
+          open
+          setOpen={setAddingCard}
+          inline
+          onAdded={() => {
+            /* A new card: read the cards again, pick it, and pay with it. */
+            void api.load().then((fresh) => {
+              apply({ ok: true, message: 'Card added.', snapshot: fresh });
+              const added = fresh.cards.find((c) => !s.cards.some((o) => o.id === c.id));
+              if (added) onCardId?.(added.id);
+              onPayWith?.('card');
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 };

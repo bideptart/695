@@ -36,7 +36,7 @@ import { httpApi } from '@/lib/licensing/http-api';
 import { mem } from '../../licensing/memory';
 import type { ActionResult, LicensingSnapshot } from '@/lib/licensing/types';
 import { newKey } from '@/lib/licensing/view';
-import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
+import { cardIdFor, defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 import PlanStep, { defaultPlanFor, planProblem, seatNeeds } from './plan-step';
 import ReviewStep, { reviewBlocked } from './review-step';
 import '@/components/mcm/people-kit/people-kit.css';
@@ -79,6 +79,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   const licensed = !!lic?.subscription;
   const [planPicks, setPlanPicks] = useState<string[]>(initialDraft?.planPicks ?? []);
   const [payWithPick, setPayWithPick] = useState<PayWith | null>(initialDraft?.payWith ?? null);
+  const [cardPick, setCardPick] = useState<string | null>(null);
   const payWith: PayWith = payWithPick ?? (lic ? defaultPayWith(lic, 'seat') : 'credits');
   const [placing, setPlacing] = useState(false);
   useEffect(() => {
@@ -378,7 +379,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
       let snap = lic;
       for (const r of seatNeeds(lic, picks).rows) {
         if (r.toBuy <= 0) continue;
-        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy, payWith });
+        const res = await httpApi.buySeats({ idempotencyKey: newKey(), planUuid: r.uuid, qty: r.toBuy, payWith, payCardId: cardIdFor(lic, payWith, cardPick) });
         if (!res.ok) {
           handleAlert({ text: res.message, type: 'error' });
           return;
@@ -663,6 +664,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
             picks={licPicks}
             payWith={payWith}
             onPayWith={setPayWithPick}
+            cardId={cardPick}
+            onCardId={setCardPick}
             resume={resumeNote}
           />
         ),

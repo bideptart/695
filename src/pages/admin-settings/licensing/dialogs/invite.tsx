@@ -8,7 +8,7 @@ import { formatCents, isSelfServe, quoteSeats } from '@/lib/licensing/rules';
 import type { Person } from '@/lib/licensing/types';
 import { ROLE_LABEL, canBuy, cycleOf, freeSeatsOf, mainPlan, newKey, parseInvitees, payState, planOf, policyOf } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
-import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
+import { cardIdFor, defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
@@ -32,6 +32,7 @@ const Invite = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingD
   const [locationId, setLocationId] = useState(d.locationId ?? (me && locations.some((l) => l.id === me.locationId) ? me.locationId : (locations[0]?.id ?? '')));
   const [groupId, setGroupId] = useState(d.groupId ?? '');
   const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'seat'));
+  const [cardId, setCardId] = useState<string | null>(null);
   const defaultPlan = s.plans.find((p) => p.uuid === s.subscription?.mainPlanUuid && isSelfServe(p, cycleOf(s)))?.uuid ?? null;
   const [planUuid, setPlanUuid] = useState<string | null>(d.planUuid ?? defaultPlan);
   const [salesFor, setSalesFor] = useState<string | null>(null);
@@ -62,7 +63,7 @@ const Invite = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingD
   const send = () => {
     if (!plan || personErr) return;
     void act.run(
-      () => api.invite({ idempotencyKey: newKey(), people: parsed.people, role, locationId, groupId: groupId || null, planUuid: plan.uuid, payWith }),
+      () => api.invite({ idempotencyKey: newKey(), people: parsed.people, role, locationId, groupId: groupId || null, planUuid: plan.uuid, payWith, payCardId: cardIdFor(s, payWith, cardId) }),
       close,
     );
   };
@@ -185,7 +186,7 @@ const Invite = ({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingD
                     Every person needs their own seat.
                     {buyQuote && s.showPrices ? ` Price for the rest of this cycle: ${formatCents(buyQuote.charge.totalCents)}.` : ''}
                   </Note>
-                  {buyQuote && s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={buyQuote.charge.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} resume={resume} /> : null}
+                  {buyQuote && s.showPrices ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={buyQuote.charge.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} cardId={cardId} onCardId={setCardId} resume={resume} /> : null}
                 </>
               ) : null}
               {noRoom ? (

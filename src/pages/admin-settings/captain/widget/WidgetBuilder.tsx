@@ -120,7 +120,7 @@ const WidgetBuilder = forwardRef<WidgetBuilderHandle, Props>(function WidgetBuil
   );
 
   const [draft, setDraft] = useState<DraftBundle>(() => deriveDraftState(resolveExistingConfig()));
-  const initialConfigOutput = useMemo(() => configOutputFor(resolveExistingConfig()), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialConfigOutput = useMemo(() => configOutputFor(resolveExistingConfig()), []);  
 
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['key']>('ai_builder');
   const [previewMode, setPreviewMode] = useState<(typeof PREVIEW_MODES)[number]['key']>('widget');

@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { addonUnitCents, planName } from '@/lib/licensing/scope';
 import { addonAvailability, cycleBounds, daysLeft, prorateCents, withTax } from '@/lib/licensing/rules';
 import { payState } from '@/lib/licensing/view';
-import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
+import { cardIdFor, defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 import { PayBox } from '../parts/pay-box';
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { Actions, DialogFrame, ErrorLine, Field, Note, fmtDay, inputCls, money, useRun } from '../parts-b/kit';
@@ -17,6 +17,7 @@ export default function BuyAddonDialog({ s, api, apply, dialog, close }: DialogP
   const d = (dialog.draft ?? {}) as { qty?: number; payWith?: PayWith };
   const [qty, setQty] = useState(d.qty ?? 1);
   const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'addon'));
+  const [cardId, setCardId] = useState<string | null>(null);
   const { busy, error, run } = useRun((r) => { apply(r); close(); });
   const item = s.addonCatalogue.find((a) => a.id === dialog.addonId);
   const sub = s.subscription;
@@ -41,7 +42,7 @@ export default function BuyAddonDialog({ s, api, apply, dialog, close }: DialogP
       title={held ? `Add more ${item.name}` : `Buy ${item.name}`}
       desc={item.description}
       close={close}
-      footer={<Actions close={close} busy={busy} label="Confirm purchase" disabled={blocked || !okQty || !!st?.blocked} onGo={() => run(() => api.buyAddon({ idempotencyKey: newKey(), addonId: item.id, qty: held + qty, payWith }))} />}
+      footer={<Actions close={close} busy={busy} label="Confirm purchase" disabled={blocked || !okQty || !!st?.blocked} onGo={() => run(() => api.buyAddon({ idempotencyKey: newKey(), addonId: item.id, qty: held + qty, payWith, payCardId: cardIdFor(s, payWith, cardId) }))} />}
     >
       {blocked && <Note tone="warn">{avail === 'contact_sales' ? 'This add-on is sold by Sales and cannot be bought here.' : `Not available with ${planName(s, sub.mainPlanUuid)}.`}</Note>}
       <Field label="How many to add" htmlFor="ba-qty" hint={`You hold ${held}. Up to ${room} more.`}>
@@ -56,7 +57,7 @@ export default function BuyAddonDialog({ s, api, apply, dialog, close }: DialogP
         </dl>
       )}
       {!blocked && s.showPrices && today.totalCents > 0 ? (
-        <PayBox s={s} api={api} apply={apply} kind="addon" totalCents={today.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'buy-addon', addonId: dialog.addonId, draft: { qty, payWith } } })} />
+        <PayBox s={s} api={api} apply={apply} kind="addon" totalCents={today.totalCents} what="prorated" payWith={payWith} onPayWith={setPayWith} cardId={cardId} onCardId={setCardId} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'buy-addon', addonId: dialog.addonId, draft: { qty, payWith } } })} />
       ) : null}
       <ErrorLine error={error} />
     </DialogFrame>
