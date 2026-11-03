@@ -10,7 +10,10 @@ import {
   CAMPAIGN_TABS_STORAGE_KEY,
   RUN_STATE_LABEL,
   TAB_STALE_MS,
+  AUTO_JOIN_ENABLED,
+  JOIN_BY_HAND_WHY,
   autoJoinDecision,
+  campaignRunningNotice,
   runningInboundForMember,
   campaignRunState,
   checkHeldRingRecord,
@@ -70,6 +73,10 @@ const ready = (over: Record<string, any> = {}) => ({
   ...over,
 });
 
+/* The automatic join is OFF (owner, 3 Nov 2026). Its gates are still tested
+   through this, so they hold if the switch is ever turned back on. */
+const dormant = (over: Record<string, any> = {}) => ready({ autoJoinEnabled: true, ...over });
+
 /* ── what state a campaign is in ─────────────────────────────────────────── */
 
 test('every campaign status an agent can be assigned to has a state and a word', () => {
@@ -121,7 +128,42 @@ test('merging the running list with the assigned list never doubles a campaign',
   assert.equal((merged[1] as any).name, 'wwwwwwwwww');
 });
 
-/* ── who auto-joins ──────────────────────────────────────────────────────── */
+/* ── nobody is joined automatically (owner, 3 Nov 2026) ─────────────────── */
+
+test('the automatic join is switched off', () => {
+  assert.equal(AUTO_JOIN_ENABLED, false);
+});
+
+test('a member on duty, idle, registered, with the microphone allowed, is NOT joined, whatever the dial method', () => {
+  for (const dialMethod of ['PREVIEW', 'PROGRESSIVE', 'PREDICTIVE', 'INBOUND']) {
+    const decision = autoJoinDecision(
+      ready({ campaign: campaign({ dialMethod }), isServerDialled: dialMethod === 'PROGRESSIVE' || dialMethod === 'PREDICTIVE' }),
+    );
+    assert.equal(decision.join, false, dialMethod);
+    assert.equal(decision.block, 'join_by_hand', dialMethod);
+    assert.equal(decision.why, JOIN_BY_HAND_WHY, dialMethod);
+  }
+});
+
+test('nothing is ever picked for an automatic join, so no dialer opens by itself', () => {
+  const rows = [campaign({ _id: 'a' }), campaign({ _id: 'b', dialMethod: 'INBOUND' }), campaign({ _id: 'c', dialMethod: 'PREDICTIVE' })];
+  const picked = pickAutoJoinCampaign(rows, (row: any) =>
+    autoJoinDecision(ready({ campaign: row, isServerDialled: row.dialMethod === 'PREDICTIVE' })),
+  );
+  assert.equal(picked, null);
+});
+
+test('a join the agent made is still theirs: already joined stays already joined', () => {
+  assert.equal(autoJoinDecision(ready({ joinedCampaignId: 'c1' })).block, 'already_joined');
+  assert.equal(autoJoinDecision(ready({ joinedCampaignId: 'other' })).block, 'other_campaign');
+});
+
+test('the running notice names the campaign and says Join', () => {
+  assert.equal(campaignRunningNotice('QA Preview'), 'QA Preview is running — Join to take its calls');
+  assert.equal(campaignRunningNotice(''), 'A campaign is running — Join to take its calls');
+});
+
+/* ── the dormant automatic-join gates (only if the switch is turned on) ─── */
 
 test('a member of a running server-dialled campaign, on duty and idle, is NOT joined by itself (16 Oct)', () => {
   const decision = autoJoinDecision(ready({ campaign: campaign({ dialMethod: 'PREDICTIVE' }), isServerDialled: true }));
@@ -146,44 +188,44 @@ test('a campaign that is not running is never auto-joined', () => {
   });
 });
 
-test('a preview campaign is joined too, and the sentence says records come when asked for', () => {
-  const decision = autoJoinDecision(ready({ isServerDialled: false }));
+test('dormant: a preview campaign would be joined, and the sentence says records come when asked for', () => {
+  const decision = autoJoinDecision(dormant({ isServerDialled: false }));
   assert.equal(decision.join, true);
   assert.equal(decision.block, 'ok');
   assert.match(decision.why, /take the next contact when you are ready/);
 });
 
 test('duty, not presence, decides: off duty and on break are both refused', () => {
-  assert.equal(autoJoinDecision(ready({ duty: 'off_duty' })).block, 'off_duty');
-  assert.equal(autoJoinDecision(ready({ duty: 'on_break' })).block, 'on_break');
-  assert.equal(autoJoinDecision(ready({ duty: '' })).block, 'duty_unknown');
-  assert.equal(autoJoinDecision(ready({ duty: null })).block, 'duty_unknown');
+  assert.equal(autoJoinDecision(dormant({ duty: 'off_duty' })).block, 'off_duty');
+  assert.equal(autoJoinDecision(dormant({ duty: 'on_break' })).block, 'on_break');
+  assert.equal(autoJoinDecision(dormant({ duty: '' })).block, 'duty_unknown');
+  assert.equal(autoJoinDecision(dormant({ duty: null })).block, 'duty_unknown');
 });
 
 test('nobody is auto-joined during a call or a wrap-up', () => {
-  const decision = autoJoinDecision(ready({ isBusy: true }));
+  const decision = autoJoinDecision(dormant({ isBusy: true }));
   assert.equal(decision.join, false);
   assert.equal(decision.block, 'busy');
 });
 
 test('a window that cannot take a call does not claim one', () => {
-  assert.equal(autoJoinDecision(ready({ isRegistered: false })).block, 'not_registered');
-  assert.equal(autoJoinDecision(ready({ hasSipContact: false })).block, 'not_registered');
-  assert.equal(autoJoinDecision(ready({ microphoneGranted: false })).block, 'no_microphone');
+  assert.equal(autoJoinDecision(dormant({ isRegistered: false })).block, 'not_registered');
+  assert.equal(autoJoinDecision(dormant({ hasSipContact: false })).block, 'not_registered');
+  assert.equal(autoJoinDecision(dormant({ microphoneGranted: false })).block, 'no_microphone');
 });
 
 test('an explicit Leave suppresses the auto-join until duty changes or Join is pressed', () => {
-  const decision = autoJoinDecision(ready({ leftByHand: true }));
+  const decision = autoJoinDecision(dormant({ leftByHand: true }));
   assert.equal(decision.join, false);
   assert.equal(decision.block, 'left_by_hand');
   assert.match(decision.why, /go off duty and back on/);
   /* Coming back on duty is modelled by clearing the mark, not by a special
      case in the rule. */
-  assert.equal(autoJoinDecision(ready({ leftByHand: false })).join, true);
+  assert.equal(autoJoinDecision(dormant({ leftByHand: false })).join, true);
 });
 
 test('a tab that does not own the ring never auto-claims it', () => {
-  const decision = autoJoinDecision(ready({ ownsRing: false }));
+  const decision = autoJoinDecision(dormant({ ownsRing: false }));
   assert.equal(decision.join, false);
   assert.equal(decision.block, 'ring_elsewhere');
 });
@@ -200,7 +242,7 @@ test('exactly one campaign is picked, in the order the server returned them', ()
     campaign({ _id: 'second' }),
   ];
   const picked = pickAutoJoinCampaign(rows, (row: any) =>
-    autoJoinDecision(ready({ campaign: row, isServerDialled: row.dialMethod !== 'PREVIEW' })),
+    autoJoinDecision(dormant({ campaign: row, isServerDialled: row.dialMethod !== 'PREVIEW' })),
   );
   assert.equal((picked?.campaign as any)?._id, 'first');
 });
@@ -208,7 +250,7 @@ test('exactly one campaign is picked, in the order the server returned them', ()
 test('nothing is picked when nothing qualifies', () => {
   const rows = [campaign({ _id: 'a' })];
   const picked = pickAutoJoinCampaign(rows, (row: any) =>
-    autoJoinDecision(ready({ campaign: row, duty: 'off_duty' })),
+    autoJoinDecision(dormant({ campaign: row, duty: 'off_duty' })),
   );
   assert.equal(picked, null);
 });
@@ -394,10 +436,12 @@ test('an empty record is empty, not a problem to fix', () => {
 test('a dropped record lets the very join it was blocking through', () => {
   /* The whole point: the guard reads the held campaign, so once the record is
      gone the decision is taken on the campaign in front of the agent. */
-  const blocked = autoJoinDecision(ready({ joinedCampaignId: 'a-deleted-campaign' }));
+  const blocked = autoJoinDecision(dormant({ joinedCampaignId: 'a-deleted-campaign' }));
   assert.equal(blocked.block, 'other_campaign');
-  const afterDrop = autoJoinDecision(ready({ joinedCampaignId: '' }));
+  const afterDrop = autoJoinDecision(dormant({ joinedCampaignId: '' }));
   assert.equal(afterDrop.join, true);
+  /* With the switch off (today) the dropped record leaves a Join button. */
+  assert.equal(autoJoinDecision(ready({ joinedCampaignId: '' })).block, 'join_by_hand');
 });
 
 /* ── one campaign, one place ─────────────────────────────────────────────── */
@@ -444,8 +488,9 @@ test('Progressive and Predictive are never joined automatically: the agent press
   }
   /* Someone who already joined by hand stays joined. */
   assert.equal(autoJoinDecision(ready({ isServerDialled: true, joinedCampaignId: 'c1' })).block, 'already_joined');
-  /* Preview still joins by itself. */
-  assert.equal(autoJoinDecision(ready({ isServerDialled: false })).join, true);
+  /* Preview no longer joins by itself either (3 Nov); it did while dormant. */
+  assert.equal(autoJoinDecision(ready({ isServerDialled: false })).join, false);
+  assert.equal(autoJoinDecision(dormant({ isServerDialled: false })).join, true);
 });
 
 test('running Inbound campaigns the person is on are added from the company list', () => {
@@ -469,9 +514,10 @@ test('pressing Start on the Campaigns pages never joins the person who pressed i
   assert.match(started.why, /Press Join/);
   /* Preview too: no campaign joins the person because they started it. */
   assert.equal(autoJoinDecision(ready({ startedByMe: true })).block, 'started_by_me');
-  /* Without the mark the normal rules are unchanged. */
-  assert.equal(autoJoinDecision(ready({ campaign: inbound })).join, true);
-  assert.equal(autoJoinDecision(ready({ campaign: inbound, startedByMe: false })).join, true);
+  /* Without the mark: a Join button today, the old rules when dormant. */
+  assert.equal(autoJoinDecision(ready({ campaign: inbound })).block, 'join_by_hand');
+  assert.equal(autoJoinDecision(dormant({ campaign: inbound })).join, true);
+  assert.equal(autoJoinDecision(dormant({ campaign: inbound, startedByMe: false })).join, true);
   /* Somebody already joined by hand stays joined. */
   assert.equal(autoJoinDecision(ready({ startedByMe: true, joinedCampaignId: 'c1' })).block, 'already_joined');
 });

@@ -12,6 +12,9 @@ import { getCallingRules } from '@/services/api';
 import { CONSENT_SETTING_NAME } from '@/lib/campaign-window';
 import { campaignModeSetting, inboundSessionSummary } from '@/lib/campaign-inbound-mode';
 import { pacingFeatures, pacingModeOf, pacingV2Summary } from '@/lib/campaign-pacing-v2';
+import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
+import { campaignRecordingByPolicy } from '@/lib/recording-policy';
+import { isServerDialed } from '@/lib/campaign-dial-mode';
 
 /**
  * Everything the person chose, in plain words, before the campaign is saved.
@@ -98,6 +101,21 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
      "0 calling". */
   const anyDayOpen = Object.values(hours).some((d: any) => d && d.open !== false);
   const recording = v?.settings?.recording?.automatic?.enabled;
+  /* The company's recording rule can record these calls whatever the switch
+     says (owner, 3 Nov 2026) - say so here too. */
+  const { data: companyDefaults } = useQuery({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+    staleTime: 5 * 60 * 1000,
+  });
+  const recordingByPolicy = campaignRecordingByPolicy(
+    (companyDefaults?.settings as any)?.recording,
+    String(dialMethod || '').trim().toUpperCase() === 'INBOUND'
+      ? 'inbound'
+      : isServerDialed(dialMethod)
+        ? 'server_dialled'
+        : 'preview',
+  );
   const wrapupWords: Record<string, string> = {
     OPTIONAL: 'optional',
     MANDATORY: 'required, no time limit',
@@ -278,7 +296,13 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
                 `Two windows have to be open before a lead is dialled: these working hours, in the campaign\u2019s own timezone, and the calling hours ${getCountryName(countryChoice.iso2) || 'the country being called'} allows, measured in that lead\u2019s own local time.`,
               ]),
           ...(isInbound ? [] : hoursComplianceLines),
-          recording ? 'Calls are recorded.' : 'Calls are not recorded.',
+          recordingByPolicy.forced
+            ? `Calls are recorded: ${recordingByPolicy.label.charAt(0).toLowerCase()}${recordingByPolicy.label.slice(1)}${recording ? '' : ' (this campaign\u2019s own switch is off)'}.`
+            : recording
+              ? 'Calls are recorded.'
+              : recordingByPolicy.mayRecord
+                ? `This campaign does not record its calls, but ${recordingByPolicy.label.charAt(0).toLowerCase()}${recordingByPolicy.label.slice(1)}.`
+                : 'Calls are not recorded.',
         ],
       },
       {

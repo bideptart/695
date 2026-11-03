@@ -784,6 +784,34 @@ def onnet_leg(dest, caller_id, caller_name, params):
     return "[^^:%s]loopback/%s/public" % (legvars, digits)
 
 
+# MCM_PREVIEW_RING_CAP_V1:FUNC (3 Nov 2026) - a campaign call may not "ring"
+# for ever on early media. leg_timeout only bounds the wait for the FIRST
+# 183/180/200: once the carrier sends early media the originate has succeeded
+# and nothing limits the ring any more, while the carrier hunts routes under
+# the same INVITE (seen: 7 x 183 over 3 minutes on one Preview call). The
+# bridge's own answer timer closes that gap for campaign calls only.
+def _mcm_ring_cap_seconds():
+    try:
+        return max(0, int(str(os.environ.get("MCM_CAMPAIGN_RING_CAP_SECONDS", "45")).strip() or "45"))
+    except (TypeError, ValueError):
+        return 45
+
+
+CAMPAIGN_RING_CAP_SECONDS = _mcm_ring_cap_seconds()
+
+
+def campaign_ring_cap_actions(params, onnet=None, transfer=False):
+    """bridge_answer_timeout for a campaign call the agent's browser placed."""
+    if onnet or transfer or CAMPAIGN_RING_CAP_SECONDS <= 0:
+        return []
+    campaign = str((params or {}).get("variable_sip_h_X-CampaignUuid") or "").strip()
+    if not campaign:
+        return []
+    return [{"application": "set",
+             "data": "bridge_answer_timeout=%d" % CAMPAIGN_RING_CAP_SECONDS}]
+# MCM_PREVIEW_RING_CAP_V1:FUNC_END
+
+
 def outbound_dialstring(provider, dest, caller_id):
     """Primary carrier leg, plus a failover leg when one is genuinely different.
 
@@ -4646,6 +4674,7 @@ def build_user_dialplan(params, user, domain, transfer=False):
     ] + (recording_actions(company_uuid, "outbound")
          if (should_record(outbound_recording_mode, "outbound")
              or should_record(coaching_recording_mode(domain_to_dbname(domain), caller_ext), "outbound")) else []) + (ondemand_actions(company_uuid, "self") if company_on_demand_enabled(domain_to_dbname(domain)) else []) + [
+    ] + campaign_ring_cap_actions(params, onnet, transfer) + [  # MCM_PREVIEW_RING_CAP_V1:BRIDGE
         {"application": "bridge", "data": onnet or outbound_dialstring(provider, dest, caller_id)},
     ]
     return build_internal_xml(context, (f"onnet-{dest}" if onnet else f"outbound-{dest}"), actions)

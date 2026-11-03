@@ -1886,6 +1886,10 @@ const MyCampaignListStandalone = () => {
               {activity.tone === 'idle' ? null : <i aria-hidden="true" />}
               {activity.headline}
             </span>
+          ) : !join.isJoined && myDutyNow !== 'break' && myDutyNow !== 'off' ? (
+            /* Nobody is joined automatically (owner, 3 Nov 2026): say what the
+               button does rather than describing calls that will not come. */
+            'Running — press Join to take its calls.'
           ) : (
             runningSentence(mode, myDutyNow)
           )}

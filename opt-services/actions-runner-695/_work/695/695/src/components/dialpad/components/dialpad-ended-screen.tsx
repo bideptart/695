@@ -56,6 +56,7 @@ import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
 import { isInsufficientInternationalCredit } from '../session-status';
 import DialpadCreditNotice from './dialpad-credit-notice';
+import { callerIdFromHeaders, refusedBeforeRinging, refusedCallMessage } from '@/lib/campaign-call-refused';
 import { errorText } from '@/lib/request-error-redaction';
 
 /* The prototype's do-not-call reasons, asked when the agent blocks a number. */
@@ -301,7 +302,22 @@ const DialpadEndedScreen = ({
   const campaignIdForNoAnswerFetch = String(
     campaignIdFromSession || session?.liveCallData?.forward_value || '',
   ).trim();
+  /* Refused by our own phone system before anything rang (3 Nov 2026: an
+     agent not allowed to call other countries, Indian leads, a +1 caller ID).
+     Not a no-answer: nothing was dialled and no attempt was counted, so the
+     "No answer. Next contact in 8s / Retry now" strip is not shown - it said
+     the customer did not pick up, and a retry can only be refused again. */
+  const isRefusedBeforeRinging = Boolean(
+    isCampaignCallFromSession && !isCreditRefusal && refusedBeforeRinging(session),
+  );
+  const refusedMessage = isRefusedBeforeRinging
+    ? refusedCallMessage({
+        dialled: session?.remoteNumber,
+        callerId: callerIdFromHeaders(session?.extraHeaders),
+      })
+    : null;
   const isOutgoingNoAnswerCampaignCall = Boolean(
+    !isRefusedBeforeRinging &&
     isCampaignCallFromSession &&
     String(session?.direction || '').toLowerCase() === 'outgoing' &&
     !session?.hasAnswered &&
@@ -968,6 +984,17 @@ const DialpadEndedScreen = ({
     return () => clearTimeout(timer);
   }, [moveOnAfterNoAnswer, noAnswerCountdown]);
 
+  /* The agent has started the wrap-up (picked an outcome or typed a note):
+     the no-answer strip stops counting, so the panel is not cleared under
+     them. Until 3 Nov 2026 the 10 s ran on regardless and the next lead
+     replaced the wrap-up before Done could be pressed (test case CA-PREP-10:
+     "let it ring out, choose an outcome, Done"). Done / Next contact move on. */
+  const wrapupStarted = Boolean(selectedDispositionId) || wrapupNote.trim().length > 0;
+  useEffect(() => {
+    if (!wrapupStarted) return;
+    setNoAnswerCountdown((value) => (value === null ? value : null));
+  }, [wrapupStarted]);
+
   const handleRetryNoAnswer = useCallback(() => {
     const sessionId = String(session?.id || '').trim();
     const target = String(session?.remoteNumber || '').trim();
@@ -1397,6 +1424,25 @@ const DialpadEndedScreen = ({
           </span>
           <span className="font-mono">{formatDialpadDuration(callDurationSeconds)}</span>
         </div>
+
+        {refusedMessage ? (
+          <div
+            role="alert"
+            className="mt-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-900"
+          >
+            <p className="font-semibold">{refusedMessage.title}</p>
+            <p className="mt-1">{refusedMessage.detail}</p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                className="rounded-lg bg-primary px-3 py-1 text-[11px] font-semibold text-white"
+                onClick={moveOnAfterNoAnswer}
+              >
+                Next contact
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {noAnswerCountdown !== null ? (
           <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">

@@ -1,4 +1,19 @@
 /**
+ * OWNER RULE, 3 Nov 2026 - NOBODY IS JOINED AUTOMATICALLY.
+ *
+ * "When admin starts the campaign it shows a Join option in Campaign
+ * workspace, but in the agent account there is no option - the campaign
+ * dialer opens directly without joining." Every agent, of every role, now
+ * sees a running campaign in Campaign workspace with a Join button and
+ * joins when they choose. `AUTO_JOIN_ENABLED` below is false, so
+ * `autoJoinDecision` never says `join: true` and neither the background
+ * joiner nor the workspace page joins anybody. Restoring a join the agent
+ * already made (the roster read on reload, the ring record, the inbound
+ * "Accept restores the join" path) is a different thing and still works.
+ *
+ * The history below is the 13 Sep design this replaces, kept because the
+ * gates it describes still run if the switch is ever turned back on.
+ *
  * Being assigned to a running campaign, and being on duty, is what makes an
  * agent available to it. There is no separate "join" step to wait for.
  *
@@ -206,9 +221,26 @@ export type AutoJoinInput = {
   startedByMe?: boolean;
   /** This tab is the elected owner of the ring. */
   ownsRing: boolean;
+  /** Tests only: run the dormant automatic-join gates. Absent means
+      AUTO_JOIN_ENABLED, which is false. */
+  autoJoinEnabled?: boolean;
 };
 
 const no = (block: AutoJoinBlock, why = ''): AutoJoinDecision => ({ join: false, block, why });
+
+/**
+ * Whether a running campaign may join somebody by itself. OFF (owner, 3 Nov
+ * 2026): every agent presses Join in Campaign workspace. Kept as one named
+ * switch so the gates below stay tested and can be put back in one line.
+ */
+export const AUTO_JOIN_ENABLED = false;
+
+/** The sentence a running campaign shows somebody who has not joined it. */
+export const JOIN_BY_HAND_WHY = "Press Join in Campaign workspace to take this campaign's calls.";
+
+/** The notice raised when a campaign this person is on starts running. */
+export const campaignRunningNotice = (name: unknown): string =>
+  `${String(name ?? '').trim() || 'A campaign'} is running — Join to take its calls`;
 
 /**
  * The order is deliberate: the reasons an agent can do something about come
@@ -251,6 +283,12 @@ export const autoJoinDecision = (input: AutoJoinInput): AutoJoinDecision => {
      chose to, and going off duty and back on is a fresh start. */
   if (input.startedByMe) {
     return no('started_by_me', 'You started this campaign from Campaigns. Press Join to take its calls.');
+  }
+
+  /* Owner, 3 Nov 2026: no campaign joins anybody by itself, whatever its
+     dial method and whoever the person is. */
+  if (!(input.autoJoinEnabled ?? AUTO_JOIN_ENABLED)) {
+    return no('join_by_hand', JOIN_BY_HAND_WHY);
   }
 
   if (input.isServerDialled) {
