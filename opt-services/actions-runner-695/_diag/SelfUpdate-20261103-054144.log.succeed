@@ -1,0 +1,18 @@
+[2026-11-03 05:41:44-4608] --------whoami--------
+ghrunner
+[2026-11-03 05:41:44-4638] --------whoami--------
+[2026-11-03 05:41:44-4659] Waiting for Runner.Listener (873357) to complete
+[2026-11-03 05:41:44-4675] Process 873357 still running
+[2026-11-03 05:41:46-4756] Process 873357 finished running
+[2026-11-03 05:41:46-4777] Sleep 1 more second to make sure process exited
+[2026-11-03 05:41:47-4859] move /opt/actions-runner-695/bin /opt/actions-runner-695/bin.2.338.0
+renamed '/opt/actions-runner-695/bin' -> '/opt/actions-runner-695/bin.2.338.0'
+[2026-11-03 05:41:47-4910] move /opt/actions-runner-695/externals /opt/actions-runner-695/externals.2.338.0
+renamed '/opt/actions-runner-695/externals' -> '/opt/actions-runner-695/externals.2.338.0'
+[2026-11-03 05:41:47-4965] Create junction bin folder
+[2026-11-03 05:41:47-5009] Create junction externals folder
+[2026-11-03 05:41:47-5098] Update runsvc.sh
+[2026-11-03 05:41:47-5138] Update succeed
+[2026-11-03 05:41:47-5178] update.finished file creation succeed
+[2026-11-03 05:41:47-5199] Rename /opt/actions-runner-695/_diag/SelfUpdate-20261103-054144.log to be /opt/actions-runner-695/_diag/SelfUpdate-20261103-054144.log.succeed
+renamed '/opt/actions-runner-695/_diag/SelfUpdate-20261103-054144.log' -> '/opt/actions-runner-695/_diag/SelfUpdate-20261103-054144.log.succeed'

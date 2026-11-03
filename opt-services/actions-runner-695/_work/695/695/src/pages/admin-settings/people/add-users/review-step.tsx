@@ -5,7 +5,8 @@
 import { formatCents } from '@/lib/licensing/rules';
 import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licensing/types';
 import { cycleOf, fmtDay, payState, planOf, ROLE_LABEL } from '@/lib/licensing/view';
-import { PayBox } from '../../licensing/parts/pay-box';
+import { PayBox, type ResumeNote } from '../../licensing/parts/pay-box';
+import type { PayWith } from '@/lib/licensing/pay-with';
 import { Chip, Note } from '../../licensing/parts/ui';
 import { seatNeeds, planProblem, type PlanPerson } from './plan-step';
 
@@ -13,18 +14,18 @@ export interface ReviewPerson extends PlanPerson {
   role: string;
 }
 
-export const reviewBlocked = (s: LicensingSnapshot, picks: string[]): string | null => {
+export const reviewBlocked = (s: LicensingSnapshot, picks: string[], payWith?: PayWith): string | null => {
   const needs = seatNeeds(s, picks);
   for (const r of needs.rows) {
     const why = planProblem(s, r.uuid, r.count);
     if (why) return why;
   }
   if (picks.some((p) => !p)) return 'Choose a plan for everyone.';
-  if (needs.totalCents > 0 && payState(s, 'seat', needs.totalCents).blocked) return 'The wallet does not have enough credit for the seats. Add credits to go on.';
+  if (needs.totalCents > 0 && payState(s, 'seat', needs.totalCents, payWith).blocked) return 'The wallet does not have enough credit for the seats. Add credits, or pay by card, to go on.';
   return null;
 };
 
-const ReviewStep = ({ s, api, apply, people, picks }: { s: LicensingSnapshot; api: LicensingApi; apply: (r: ActionResult) => void; people: ReviewPerson[]; picks: string[] }) => {
+const ReviewStep = ({ s, api, apply, people, picks, payWith, onPayWith, resume }: { s: LicensingSnapshot; api: LicensingApi; apply: (r: ActionResult) => void; people: ReviewPerson[]; picks: string[]; payWith: PayWith; onPayWith: (v: PayWith) => void; resume: () => ResumeNote | null }) => {
   const needs = seatNeeds(s, picks);
   const cycle = cycleOf(s);
   const renewal = s.subscription?.renewal;
@@ -38,7 +39,7 @@ const ReviewStep = ({ s, api, apply, people, picks }: { s: LicensingSnapshot; ap
     const free = needs.rows.find((r) => r.uuid === uuid)?.free ?? 0;
     return { plan: planOf(s, uuid), free: n < free };
   };
-  const why = reviewBlocked(s, picks);
+  const why = reviewBlocked(s, picks, payWith);
 
   return (
     <div className="space-y-4 p-1">
@@ -101,7 +102,7 @@ const ReviewStep = ({ s, api, apply, people, picks }: { s: LicensingSnapshot; ap
         ) : null}
       </dl>
 
-      {money && needs.totalCents > 0 ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={needs.totalCents} what="prorated" /> : <Note>Nothing is charged: every person takes a free seat.</Note>}
+      {money && needs.totalCents > 0 ? <PayBox s={s} api={api} apply={apply} kind="seat" totalCents={needs.totalCents} what="prorated" payWith={payWith} onPayWith={onPayWith} resume={resume} /> : <Note>Nothing is charged: every person takes a free seat.</Note>}
       {why ? <Note tone="warn">{why}</Note> : null}
     </div>
   );

@@ -369,12 +369,14 @@ function createLicensingService(deps) {
 
   /** Takes `amountCents` for a charge of `kind`, by the org's payer setting.
       Same key -> the first answer, never a second charge. */
-  async function collect(ctx, st, kind, amountCents, key, note) {
+  /* `payWith` is the person's own choice on the screen ("credits" or "card"); anything else, or nothing,
+     means the company's saved setting for this kind of charge. */
+  async function collect(ctx, st, kind, amountCents, key, note, payWith) {
     const orgId = st.org.id;
     if (amountCents <= 0) return { ok: true, payment: null };
     const prior = await store.findPaymentByKey(orgId, key);
     if (prior) return prior.status === "paid" ? { ok: true, payment: prior, duplicate: true } : fail(prior.failCode || "declined", prior.note);
-    const source = st.settings.pay[kind] || R.DEFAULT_PAY_POLICY[kind];
+    const source = payWith === "card" || payWith === "credits" ? payWith : st.settings.pay[kind] || R.DEFAULT_PAY_POLICY[kind];
     const card = primaryCard(st);
     let balance = await store.walletBalance(orgId);
 
@@ -551,7 +553,7 @@ function createLicensingService(deps) {
       if (!q) return fail("invalid", `${planName(plan)} cannot be bought here.`);
       const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, q.charge.subtotalCents, "seats");
       const note = `${need} × ${planName(plan)} seat${need === 1 ? "" : "s"}, prorated to ${st.sub.renewal}`;
-      const pay = await collect(ctx, st, "seat", charge.totalCents, key, note);
+      const pay = await collect(ctx, st, "seat", charge.totalCents, key, note, i.payWith);
       if (!pay.ok) return pay;
       payment = pay.payment;
       order = await store.insertOrder(st.org.id, { key, at: now(), kind: "seats", summary: `${note} (for invitations)`, amountCents: charge.totalCents, status: "completed", by: ctx.personId });
@@ -579,7 +581,7 @@ function createLicensingService(deps) {
 
   /* ------------------------------------------------------- plan change */
 
-  async function doPlanChange(ctx, st, seat, toPlanUuid, when, key, own) {
+  async function doPlanChange(ctx, st, seat, toPlanUuid, when, key, own, payWith) {
     const from = seatFromPlan(st, seat);
     const to = st.planBy.get(toPlanUuid);
     if (!to) return fail("invalid", "Choose the new plan.");
@@ -602,7 +604,7 @@ function createLicensingService(deps) {
     }
     const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, q.charge.subtotalCents, "plan_change");
     const note = `${who}: ${planName(to)}, ${q.note}`;
-    const pay = await collect(ctx, st, "plan_change", charge.totalCents, key, note);
+    const pay = await collect(ctx, st, "plan_change", charge.totalCents, key, note, payWith);
     if (!pay.ok) return pay;
     const order = await store.insertOrder(st.org.id, { key, at: now(), kind: "plan_change", summary: `${who}: ${planName(from)} to ${planName(to)}, today`, amountCents: charge.totalCents, status: "completed", by: ctx.personId });
     if (pay.payment) {
@@ -895,7 +897,7 @@ function createLicensingService(deps) {
       if (!q) return fail("invalid", `${planName(plan)} cannot be bought here.`);
       const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, q.charge.subtotalCents, "seats");
       const note = `${i.qty} × ${planName(plan)} seat${i.qty === 1 ? "" : "s"}, prorated to ${st.sub.renewal}`;
-      const pay = await collect(ctx, st, "seat", charge.totalCents, i.idempotencyKey, note);
+      const pay = await collect(ctx, st, "seat", charge.totalCents, i.idempotencyKey, note, i.payWith);
       if (!pay.ok) return pay;
       const order = await store.insertOrder(st.org.id, { key: i.idempotencyKey, at: now(), kind: "seats", summary: note, amountCents: charge.totalCents, status: "completed", by: ctx.personId });
       if (pay.payment) {
@@ -986,7 +988,7 @@ function createLicensingService(deps) {
     changePersonPlan: (ctx, i) => act(ctx, "changePersonPlan", { roles: OWNER, key: i && i.idempotencyKey }, async (st) => {
       const seat = st.seats.find((s) => s.id === i.seatId && s.status !== "revoked");
       if (!seat) return fail("invalid", "No such seat.");
-      return doPlanChange(ctx, st, seat, i.toPlanUuid, i.when, i.idempotencyKey, seat.personId === st.org.ownerPersonId);
+      return doPlanChange(ctx, st, seat, i.toPlanUuid, i.when, i.idempotencyKey, seat.personId === st.org.ownerPersonId, i.payWith);
     }),
 
     cancelScheduledChange: (ctx, seatId) => act(ctx, "cancelScheduledChange", { roles: OWNER }, async (st) => {
@@ -1012,7 +1014,7 @@ function createLicensingService(deps) {
         await activity(ctx, st.org.id, "Billing cycle change scheduled", `${st.sub.cycle} to ${i.cycle} on ${st.sub.renewal}.`);
         return { ok: true, message: `Billing switches to ${i.cycle === "YEARLY" ? "annual" : "monthly"} at the renewal on ${st.sub.renewal}. Nothing is charged today.` };
       }
-      return doPlanChange(ctx, st, seat, i.toPlanUuid, i.when, i.idempotencyKey, true);
+      return doPlanChange(ctx, st, seat, i.toPlanUuid, i.when, i.idempotencyKey, true, i.payWith);
     }),
 
     talkToSales: (ctx, planUuid, note) => act(ctx, "talkToSales", { roles: ADMINS }, async (st) => {
@@ -1072,7 +1074,7 @@ function createLicensingService(deps) {
       const sub = R.prorateCents(period * delta, days, left) + (row.setupFeeCents || 0) * delta;
       const charge = inTrial(st) ? R.withTax(0, 0) : await priced(st, sub, "addon");
       const note = `${delta} more × ${row.name} (${heldQty} to ${i.qty}), prorated to ${st.sub.renewal}`;
-      const pay = await collect(ctx, st, "addon", charge.totalCents, i.idempotencyKey, note);
+      const pay = await collect(ctx, st, "addon", charge.totalCents, i.idempotencyKey, note, i.payWith);
       if (!pay.ok) return pay;
       const order = await store.insertOrder(st.org.id, { key: i.idempotencyKey, at: now(), kind: "addon", summary: note, amountCents: charge.totalCents, status: "completed", by: ctx.personId });
       if (pay.payment) {

@@ -277,6 +277,8 @@ export interface LicensingSnapshot {
 export interface MoneyResult {
   /* Id that makes the call safe to repeat: the same key never charges twice. */
   idempotencyKey: string;
+  /* How the person chose to pay on the screen: the wallet or the card on file. Absent: the company's saved setting. */
+  payWith?: 'credits' | 'card';
 }
 
 export interface InviteInput extends MoneyResult {

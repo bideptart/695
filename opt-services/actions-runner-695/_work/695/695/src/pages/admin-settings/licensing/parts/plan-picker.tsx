@@ -27,12 +27,12 @@ export interface PlanPickerProps {
   compareTo?: PricingPlan | null;
   /* Show how many free seats of each plan there are (inviting). */
   showFree?: boolean;
-  /* Where "Know more" opens for a plan (a new tab). Absent: no link. */
-  knowMoreHref?: (uuid: string) => string;
+  /* "Know more" on a card: shows the plan's details in a pop-up. Absent: no link. */
+  onKnowMore?: (uuid: string) => void;
   name: string;
 }
 
-export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, markUuid, compareTo, showFree, knowMoreHref, name }: PlanPickerProps) => {
+export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, markUuid, compareTo, showFree, onKnowMore, name }: PlanPickerProps) => {
   const lines = useMemo(() => categoriesOf(s.plans), [s.plans]);
   const startLine = categoryOf(s.plans.find((p) => p.uuid === (value || currentUuid)) ?? null) ?? lines[0];
   const [line, setLine] = useState(startLine);
@@ -102,16 +102,18 @@ export const PlanPicker = ({ s, cycle, value, onChange, onSales, currentUuid, ma
                   Talk to sales
                 </Button>
               ) : null}
-              {knowMoreHref ? (
-                <a
-                  href={knowMoreHref(p.uuid)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="mt-auto pt-2 text-xs font-semibold text-primary hover:underline"
+              {onKnowMore ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onKnowMore(p.uuid);
+                  }}
+                  className="mt-auto pt-2 text-left text-xs font-semibold text-primary hover:underline"
                 >
-                  Know more about {p.plan_name} ↗
-                </a>
+                  Know more about {p.plan_name}
+                </button>
               ) : null}
             </>
           );

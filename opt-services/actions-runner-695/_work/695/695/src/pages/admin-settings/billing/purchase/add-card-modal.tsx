@@ -2,6 +2,8 @@ import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
+import { finishResume } from '@/lib/return-after-payment';
+import { useNavigate } from 'react-router-dom';
 import { addCard } from '@/services/api';
 import {
   CardCvcElement,
@@ -18,6 +20,7 @@ import { CloseIcon } from '@/assets/icons';
 
 const AddCardModal = ({ open, setOpen }: { open: any; setOpen: any }) => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const stripe: any = useStripe();
   const elements: any = useElements();
   const [error, setError] = useState(null);
@@ -32,6 +35,9 @@ const AddCardModal = ({ open, setOpen }: { open: any; setOpen: any }) => {
       queryClient.invalidateQueries({ queryKey: ['useGetSavedCards'], exact: false, type: 'all' });
       handleAlert({ text: data?.data?.message || 'Card added successfully.', type: 'success' });
       setOpen(false);
+      /* Came here from a dialog that wanted to pay by card: go back to it. */
+      const back = finishResume();
+      if (back) navigate(back);
     },
   });
 

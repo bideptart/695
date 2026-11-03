@@ -64,7 +64,8 @@ import {
 import usePeopleRows, { PERSON_STATE_LABEL, PersonRow } from '@/pages/directory/people-rows';
 import { isBuiltInRole, isOwnerRole, roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import RemovedPeople from '@/pages/directory/people-removed';
-import AddUsers from './add-users';
+import AddUsers, { type AddPeopleDraft } from './add-users';
+import { takeResume } from '@/lib/return-after-payment';
 import UpdateForwarding from './update-forwarding';
 import AssignCallerIdModal from './add-users/assign-caller-id-modal';
 import MultipleAssignNumber from './add-users/multiple-assign-number';
@@ -163,6 +164,15 @@ const PeopleScreen: FC = () => {
 
   /* Drawers and modals, exactly as the old Admin screen wired them. */
   const [drawerState, setDrawerState] = useState<any>({});
+  /* Back from adding credits or a card: Add people opens again with what was typed (lib/return-after-payment). */
+  const [addDraft, setAddDraft] = useState<AddPeopleDraft | null>(null);
+  useEffect(() => {
+    const back = takeResume('add-people');
+    if (!back) return;
+    setAddDraft(back.payload as AddPeopleDraft);
+    setDrawerState((prev: any) => ({ ...prev, addUser: true }));
+    handleAlert({ text: 'Payment set up. Carry on adding your people.', type: 'success' });
+  }, []);
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
@@ -1144,6 +1154,7 @@ const PeopleScreen: FC = () => {
             </div>
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-5 pt-3 pb-5">
               <AddUsers
+                initialDraft={addDraft}
                 setDrawerState={(val) => { setDrawerState((prev: any) => ({ ...prev, addUser: val })); if (!val) invalidateAll(); }}
                 onDirtyChange={setIsAddUserFormDirty}
               />

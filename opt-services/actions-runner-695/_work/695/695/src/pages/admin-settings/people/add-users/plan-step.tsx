@@ -13,6 +13,7 @@ import { canBuy, cycleOf, freeSeatsOf, planOf, policyOf } from '@/lib/licensing/
 import { Button } from '@/components/ui/button';
 import { PlanPicker } from '../../licensing/parts/plan-picker';
 import { Chip, Note, PillTabs } from '../../licensing/parts/ui';
+import { PlanDetailsDialog } from '../../licensing/parts/plan-details-dialog';
 
 export interface PlanPerson {
   name: string;
@@ -62,12 +63,12 @@ export const planProblem = (s: LicensingSnapshot, uuid: string, count: number): 
   return null;
 };
 
-const knowMore = (uuid: string) => `/pricing?planId=${encodeURIComponent(uuid)}`;
-
 const PlanStep = ({ s, people, picks, setPicks, onSales }: { s: LicensingSnapshot; people: PlanPerson[]; picks: string[]; setPicks: (p: string[]) => void; onSales: (uuid: string) => void }) => {
   const cycle = cycleOf(s);
   const [mode, setMode] = useState<'same' | 'each'>(people.length > 1 && new Set(picks).size > 1 ? 'each' : 'same');
   const [who, setWho] = useState('0');
+  /* "Know more": the plan's details open in a pop-up, so nothing typed is lost. */
+  const [details, setDetails] = useState<string | null>(null);
   const needs = useMemo(() => seatNeeds(s, picks), [s, picks]);
   const may = canBuy(s);
 
@@ -123,10 +124,10 @@ const PlanStep = ({ s, people, picks, setPicks, onSales }: { s: LicensingSnapsho
               </Button>
             ) : null}
           </div>
-          <PlanPicker s={s} cycle={cycle} value={current || null} onChange={(u) => setOne(Number(who), u)} onSales={onSales} showFree markUuid={s.subscription?.mainPlanUuid} knowMoreHref={knowMore} name={`add-plan-${who}`} />
+          <PlanPicker s={s} cycle={cycle} value={current || null} onChange={(u) => setOne(Number(who), u)} onSales={onSales} showFree markUuid={s.subscription?.mainPlanUuid} onKnowMore={setDetails} name={`add-plan-${who}`} />
         </div>
       ) : (
-        <PlanPicker s={s} cycle={cycle} value={picks[0] || null} onChange={setAll} onSales={onSales} showFree markUuid={s.subscription?.mainPlanUuid} knowMoreHref={knowMore} name="add-plan-all" />
+        <PlanPicker s={s} cycle={cycle} value={picks[0] || null} onChange={setAll} onSales={onSales} showFree markUuid={s.subscription?.mainPlanUuid} onKnowMore={setDetails} name="add-plan-all" />
       )}
 
       <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
@@ -149,6 +150,14 @@ const PlanStep = ({ s, people, picks, setPicks, onSales }: { s: LicensingSnapsho
           <span className="text-gray-600">Pick a plan above to see the seats it uses.</span>
         )}
       </div>
+      <PlanDetailsDialog
+        plan={planOf(s, details)}
+        cycle={cycle}
+        showPrices={s.showPrices}
+        open={details !== null}
+        onClose={() => setDetails(null)}
+        onChoose={(uuid) => (mode === 'each' && people.length > 1 ? setOne(Number(who), uuid) : setAll(uuid))}
+      />
       {needs.rows.map((r) => {
         const why = planProblem(s, r.uuid, r.count);
         return why ? (

@@ -140,6 +140,8 @@ import {
   type SignupDraftPrompt,
   type SignupDraftView,
 } from '@/lib/get-started-flow';
+import { categoriesOf, categoryName, categoryOf, plansIn } from '@/lib/licensing/view';
+import { PRODUCT_BLURB, type ProductLine } from '@/lib/pricing-cards';
 import './get-started.css';
 
 /* Set false to hide the Google button without deleting the code. */
@@ -393,6 +395,12 @@ const GetStarted = () => {
      sellable plan (choosePlan), and the note under the heading says so. */
   const plan: PlanRow | null = useMemo(() => choosePlan(plans as PlanRow[], planUuid, linkPath), [plans, planUuid, linkPath]);
   const path: StartPath = effectivePath(linkPath, plan);
+  /* The plans are shown one section at a time (Business phone, Sell, Support, AI agents), as
+     everywhere else, with the section of the chosen plan open first. */
+  const planLines = useMemo(() => categoriesOf(buyable as never), [buyable]);
+  const [pickedLine, setPickedLine] = useState<ProductLine | null>(null);
+  const openLine: ProductLine | null = pickedLine && planLines.includes(pickedLine) ? pickedLine : (categoryOf((plan as never) ?? null) ?? planLines[0] ?? null);
+  const plansOfLine = useMemo(() => (openLine ? (plansIn(buyable as never, openLine) as unknown as PlanRow[]) : buyable), [buyable, openLine]);
   const stepParam = stepFromParam(params.get('step'));
   const [step, setStepRaw] = useState<StartStep>(() => {
     if (storedNumberIncomplete) return 'creating';
@@ -1390,6 +1398,11 @@ const GetStarted = () => {
 
   const { mutateAsync: quote, isPending: quoting } = useMutation({ mutationFn: getTaxesAndFeesQuiet });
 
+  /* A step change clears the toasts (so an old error never sits on a new screen), which also
+     swallowed the success message of the step before it. Said just after the change instead. */
+  const sayAfterStep = (text: string) => {
+    window.setTimeout(() => handleAlert({ text, type: 'success' }), 450);
+  };
   const onSignedUp = ({ data }: any) => {
     const res = data?.data?.result || {};
     if (res?.stripe_message) {
@@ -1434,6 +1447,7 @@ const GetStarted = () => {
       paymentRef.current?.handle3DSPayment(res.payment_intent);
       return;
     }
+    sayAfterStep('Your account is created. We are setting up your workspace.');
     setStep('creating');
   };
   const onSignupError = (error: any) => {
@@ -1963,6 +1977,7 @@ const GetStarted = () => {
       setCredentialsSent(credentialsSentFromBuyResult(payload));
       setCredentialsResendError('');
       clearNumberIncompleteSignup();
+      sayAfterStep(`Your number ${String(pick?.number || '').trim() || ''} is ready. You are all set.`.replace('number  is', 'number is'));
       setStep('done');
     },
     onError: (error: any) => {
@@ -2764,8 +2779,19 @@ const GetStarted = () => {
           <form className="gs-card gs-wide" onSubmit={(e) => { e.preventDefault(); if (plan) setStep('payment'); }}>
             <h1>Choose your plan and seats</h1>
             <p className="gs-sub">Nothing is charged on this screen.</p>
+            {planLines.length > 1 ? (
+              <div role="tablist" aria-label="Plan sections" className="gs-tabs">
+                {planLines.map((l) => (
+                  <button key={l} type="button" role="tab" aria-selected={openLine === l} className={`gs-tab${openLine === l ? ' on' : ''}`} onClick={() => setPickedLine(l)}>
+                    {categoryName(l)}
+                    {plan && categoryOf(plan as never) === l ? <i className="gs-tab-dot" aria-label="Your choice is in this section" /> : null}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {openLine && PRODUCT_BLURB[openLine] ? <p className="gs-blurb">{PRODUCT_BLURB[openLine]}</p> : null}
             <div className="gs-plans">
-              {buyable.map((p) => (
+              {plansOfLine.map((p) => (
                 <button type="button" key={p.uuid} className={`gs-plan${plan?.uuid === p.uuid ? ' on' : ''}`} onClick={() => setPlanUuid(p.uuid)}>
                   <strong>{p.plan_name}</strong>
                   <span className="num">{money(seatPricePerMonth(p, cycle))}</span>

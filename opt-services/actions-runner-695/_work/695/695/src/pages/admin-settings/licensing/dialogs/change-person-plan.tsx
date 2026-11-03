@@ -27,6 +27,7 @@ import {
   policyOf,
 } from '@/lib/licensing/view';
 import { Button } from '@/components/ui/button';
+import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 
 import type { DialogProps, LicensingDialog } from '../tab-props';
 import { DialogShell, Rows } from '../parts/dialog-shell';
@@ -40,7 +41,9 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
   const seat = s.seats.find((x) => x.id === dialog.seatId) ?? null;
   const person = personOf(s, seat?.personId);
   const [toUuid, setToUuid] = useState<string | null>(null);
-  const [when, setWhen] = useState<ChangeWhen>('now');
+  const d = (dialog.draft ?? {}) as { when?: ChangeWhen; payWith?: PayWith };
+  const [when, setWhen] = useState<ChangeWhen>(d.when ?? 'now');
+  const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'plan_change'));
   const [salesFor, setSalesFor] = useState<string | null>(null);
   const act = useAction(apply);
   const cancel = useAction(apply);
@@ -63,7 +66,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
 
   const choose = quote && quote.whenOptions.length > 0;
   const total = quote?.charge.totalCents ?? 0;
-  const st = quote && total > 0 ? payState(s, 'plan_change', total) : null;
+  const st = quote && total > 0 ? payState(s, 'plan_change', total, payWith) : null;
   const diff = to && from ? featureDiff(from, to) : null;
   const lost = to
     ? addonsLostOnMove(seat.addonIds, (id) => {
@@ -86,7 +89,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
   const go = () => {
     if (!to || !quote || !usable) return;
     void act.run(
-      () => api.changePersonPlan({ idempotencyKey: newKey(), seatId: seat.id, toPlanUuid: to.uuid, when: quote.scheduled ? 'renewal' : 'now' }),
+      () => api.changePersonPlan({ idempotencyKey: newKey(), seatId: seat.id, toPlanUuid: to.uuid, when: quote.scheduled ? 'renewal' : 'now', payWith }),
       close,
     );
   };
@@ -188,7 +191,7 @@ const ChangePersonPlan = ({ s, api, apply, dialog, close }: DialogProps<Extract<
             </div>
           ) : null}
 
-          {s.showPrices && total > 0 ? <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what={s.settings.upgradeCharge === 'full_price' ? 'full price of the new plan' : 'price difference'} /> : null}
+          {s.showPrices && total > 0 ? <PayBox s={s} api={api} apply={apply} kind="plan_change" totalCents={total} what={s.settings.upgradeCharge === 'full_price' ? 'full price of the new plan' : 'price difference'} payWith={payWith} onPayWith={setPayWith} resume={() => ({ kind: 'licensing-dialog', path: window.location.pathname, payload: { type: 'change-person-plan', seatId: dialog.seatId, draft: { when, payWith } } })} /> : null}
           {quote.scheduled && s.showPrices ? <p className="text-xs text-gray-500">{quote.note}</p> : null}
 
           {diff ? (

@@ -18,6 +18,7 @@ import type { ActionResult, LicensingApi, LicensingSnapshot } from '@/lib/licens
 
 import DemoBar from './demo-bar';
 import { TAB_LOADERS, forgetOtherPeople, mem, prefetchBilling, type TabModule } from './memory';
+import { takeResume } from '@/lib/return-after-payment';
 import { BILLING_BASE, slugOf, tabOfSlug, tabSlugFromPath } from './slugs';
 import { licensingServerAnswers } from './listed';
 import { loadDriver, type Driver } from './driver';
@@ -140,6 +141,26 @@ export default function LicensingPage() {
   }, [driver, version]);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
+
+  /* Back from adding credits or a card: read the balance again and open the dialog that was open,
+     with what was typed (lib/return-after-payment). Once only. */
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!snap || !driver || resumed.current) return;
+    const back = takeResume('licensing-dialog');
+    if (!back) return;
+    resumed.current = true;
+    const reopen = () => setDialog(back.payload as LicensingDialog);
+    driver.api
+      .load()
+      .then((fresh) => {
+        mem.snap = fresh;
+        setSnap(fresh);
+        reopen();
+        toast.success('Payment set up. Carry on where you left off.');
+      })
+      .catch(reopen);
+  }, [snap, driver]);
   const api: LicensingApi | null = driver?.api ?? null;
 
   const apply = useCallback((r: ActionResult) => {

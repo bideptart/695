@@ -376,6 +376,15 @@ export const router = createBrowserRouter([
     id: 'forbidden',
   },
   {
+    /* The plans and prices are public, and a signed-in person opens them too (Add people's
+       "Know more" links here), so this route is not behind AuthRemover, which sends anyone
+       signed in to the dashboard. */
+    path: '/pricing',
+    element: <Pricing />,
+    id: 'pricing',
+    errorElement: <ErrorPage text="Error Occurred 😔" />,
+  },
+  {
     path: '/',
     element: (
       <AuthRemover>
@@ -393,11 +402,6 @@ export const router = createBrowserRouter([
         path: 'verify-access-token',
         element: <VerifyAccessToken />,
         id: 'verify-access-token',
-      },
-      {
-        path: 'pricing',
-        element: <Pricing />,
-        id: 'pricing',
       },
       {
         path: 'sign-up',

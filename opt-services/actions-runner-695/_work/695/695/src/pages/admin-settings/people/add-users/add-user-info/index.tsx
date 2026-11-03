@@ -865,9 +865,7 @@ const AddUserInfo = ({
 
             <div className="pad-field">
               <div className="flex items-center justify-between">
-                <Label>
-                  Phone <span className="pad-opt">(optional)</span>
-                </Label>
+                <Label required>Phone</Label>
                 <div className="flex items-start">
                   {phoneProblem(index) ? <ErrorTooltip text={phoneProblem(index)} /> : null}
                 </div>

@@ -34,7 +34,7 @@ export const countryName = (value?: string | null): string => {
    these dialogs is open its messages go bottom-right instead. */
 export const notify = (text: string, type: TypeOptions = 'success') => {
   toast.dismiss();
-  return toast(text, { type, position: 'bottom-right', transition: Slide });
+  return toast(text, { type, position: 'top-center', transition: Slide });
 };
 
 export type Entitlement = { total: number; used: number; remaining: number };

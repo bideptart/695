@@ -22,13 +22,16 @@ export interface TabProps {
   openDialog: (d: LicensingDialog) => void;
 }
 
+/* What a dialog had typed when the person left for Add credits, so it can be put back. */
+export type Draft = Record<string, unknown>;
+
 export type LicensingDialog =
-  | { type: 'invite' }
-  | { type: 'buy-seats'; planUuid?: string }
-  | { type: 'change-person-plan'; seatId: string }
-  | { type: 'change-own-plan'; planUuid: string; cycle: 'MONTHLY' | 'YEARLY' }
+  | { type: 'invite'; draft?: Draft }
+  | { type: 'buy-seats'; planUuid?: string; draft?: Draft }
+  | { type: 'change-person-plan'; seatId: string; draft?: Draft }
+  | { type: 'change-own-plan'; planUuid: string; cycle: 'MONTHLY' | 'YEARLY'; draft?: Draft }
   | { type: 'talk-to-sales'; planUuid: string }
-  | { type: 'buy-addon'; addonId: string }
+  | { type: 'buy-addon'; addonId: string; draft?: Draft }
   | { type: 'assign-addon'; addonId: string }
   | { type: 'see-people'; addonId: string }
   | { type: 'top-up'; amountCents?: number }
