@@ -167,6 +167,7 @@ const SmsDelivery = lazy(() => import('@/pages/admin-settings/templates/sms/deli
 const SmsScheduled = lazy(() => import('@/pages/admin-settings/templates/sms/scheduled'));
 const WhatsappBroadcast = lazy(() => import('@/pages/admin-settings/templates/whatsapp'));
 const Pricing = lazy(() => import('@/pages/pricing'));
+const StatusReport = lazy(() => import('@/pages/status-report'));
 const SignUp = lazy(() => import('@/pages/signup'));
 const SignUpPayment = lazy(() => import('@/pages/signup/payment'));
 const GetStarted = lazy(() => import('@/pages/get-started'));
@@ -374,6 +375,12 @@ export const router = createBrowserRouter([
     path: '/403',
     element: <ErrorPage text="Access Denied! You do not have permission to access this page. 😔" />,
     id: 'forbidden',
+  },
+  {
+    /* The Billing and Onboarding Status report, public like the pricing page. */
+    path: '/reports/billing-onboarding-status',
+    element: <StatusReport />,
+    id: 'status-report',
   },
   {
     /* The plans and prices are public, and a signed-in person opens them too (Add people's
