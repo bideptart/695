@@ -87,7 +87,7 @@ const PaymentScreen = forwardRef(
         loading: isLoading,
         label: payLabel,
       });
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+       
     }, [shouldShowSubmitButton, isDisabled, isLoading, payLabel]);
 
     /* Open on New Card when there is nothing saved to pick.

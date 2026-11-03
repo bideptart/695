@@ -1,3 +1,5 @@
+import { useUser } from '@/hooks/use-user';
+import { canSeeCompanyFunds } from '@/lib/funds-access';
 import { CircleFadingArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
@@ -11,7 +13,8 @@ interface UpgradeRequiredProps {
 const UpgradeRequired: React.FC<UpgradeRequiredProps> = ({ embedded = false }) => {
   const navigate = useNavigate();
   const { features } = useCompanyFeatures();
-  const hasBillingAccess = Boolean(features?.plan_features?.billing?.action?.view);
+  const { user } = useUser();
+  const hasBillingAccess = canSeeCompanyFunds(user?.user_info?.role, Boolean(features?.plan_features?.billing?.action?.view));
   return (
     <div
       className={`w-full flex flex-col items-center px-6 ${

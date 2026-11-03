@@ -34,6 +34,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getEnv } from '@/lib/utils';
 import { SESSION_ENDED_EVENT, endSessionHere } from '@/lib/session-end';
 import { formatMoney } from '@/lib/billing-money';
+import { canSeeCompanyFunds } from '@/lib/funds-access';
 import { toast } from 'react-toastify';
 import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch';
 
@@ -554,7 +555,7 @@ const Header = () => {
               className={`${isMobileMenuOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-3 border-t border-gray-200 pt-3 md:order-5 md:flex md:w-auto md:flex-nowrap md:justify-end md:border-t-0 md:pt-0`}
             >
               {/* Wallet / Add Funds */}
-              {features?.plan_features?.billing?.action?.view ? (
+              {canSeeCompanyFunds(user?.user_info?.role, Boolean(features?.plan_features?.billing?.action?.view)) ? (
                 <div className="flex shrink-0 items-center">
                   <CustomTooltip text={'Add Funds'} side="bottom">
                     <div
