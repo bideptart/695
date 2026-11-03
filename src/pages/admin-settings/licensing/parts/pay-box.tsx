@@ -98,13 +98,13 @@ export const PayBox = ({
               <input type="radio" name={`pay-with-${kind}`} className="mt-1" checked={payWith === 'card'} disabled={!card} onChange={() => onPayWith('card')} />
               <span>
                 <b className="block text-gray-900">Card</b>
-                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4}${/^\d{2}\/\d{2}$/.test(card.expires) ? ` · expires ${card.expires}` : ''}` : 'No card on file'}</span>
+                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4}${/^\d{2}\/\d{2}$/.test(card.expires) ? ` · expires ${card.expires}` : ''}` : s.cards.length ? 'No default card' : 'No card on file'}</span>
               </span>
             </label>
           </div>
           {!card ? (
             <p className="text-xs text-gray-600">
-              To pay by card, add one first.{' '}
+              {s.cards.length ? 'None of your cards is set as the default, and only the default card is charged. Set one as the default, then come back.' : 'To pay by card, add one first.'}{' '}
               <button
                 type="button"
                 className="font-semibold text-primary hover:underline"
@@ -114,7 +114,7 @@ export const PayBox = ({
                   navigate(ADD_CREDITS_PATH);
                 }}
               >
-                Add a card
+                {s.cards.length ? 'Choose the default card' : 'Add a card'}
               </button>
             </p>
           ) : null}

@@ -10,10 +10,10 @@ import { payState } from '@/lib/licensing/view';
 import { defaultPayWith, type PayWith } from '@/lib/licensing/pay-with';
 import { PayBox } from '../parts/pay-box';
 import type { DialogProps, LicensingDialog } from '../tab-props';
-import { Actions, DialogFrame, ErrorLine, Field, Note, fmtDay, inputCls, money, useIdempotencyKey, useRun } from '../parts-b/kit';
+import { Actions, DialogFrame, ErrorLine, Field, Note, fmtDay, inputCls, money, useRun } from '../parts-b/kit';
+import { newKey } from '@/lib/licensing/view';
 
 export default function BuyAddonDialog({ s, api, apply, dialog, close }: DialogProps<Extract<LicensingDialog, { type: 'buy-addon' }>>) {
-  const key = useIdempotencyKey();
   const d = (dialog.draft ?? {}) as { qty?: number; payWith?: PayWith };
   const [qty, setQty] = useState(d.qty ?? 1);
   const [payWith, setPayWith] = useState<PayWith>(d.payWith ?? defaultPayWith(s, 'addon'));
@@ -41,7 +41,7 @@ export default function BuyAddonDialog({ s, api, apply, dialog, close }: DialogP
       title={held ? `Add more ${item.name}` : `Buy ${item.name}`}
       desc={item.description}
       close={close}
-      footer={<Actions close={close} busy={busy} label="Confirm purchase" disabled={blocked || !okQty || !!st?.blocked} onGo={() => run(() => api.buyAddon({ idempotencyKey: key, addonId: item.id, qty: held + qty, payWith }))} />}
+      footer={<Actions close={close} busy={busy} label="Confirm purchase" disabled={blocked || !okQty || !!st?.blocked} onGo={() => run(() => api.buyAddon({ idempotencyKey: newKey(), addonId: item.id, qty: held + qty, payWith }))} />}
     >
       {blocked && <Note tone="warn">{avail === 'contact_sales' ? 'This add-on is sold by Sales and cannot be bought here.' : `Not available with ${planName(s, sub.mainPlanUuid)}.`}</Note>}
       <Field label="How many to add" htmlFor="ba-qty" hint={`You hold ${held}. Up to ${room} more.`}>
