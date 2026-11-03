@@ -47,6 +47,7 @@ import AddFaxLineDialog from './add-fax-line-dialog';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import AssignCallerIdModal from '@/pages/admin-settings/people/add-users/assign-caller-id-modal';
 import AddUsers from '@/pages/admin-settings/people/add-users';
+import { useAddPeopleResume } from '@/hooks/use-add-people-resume';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import {
@@ -468,6 +469,8 @@ const People = () => {
   const [changingRole, setChangingRole] = useState<PersonRow | null>(null);
   const [assigningCallerId, setAssigningCallerId] = useState<PersonRow | null>(null);
   const [inviting, setInviting] = useState(false);
+  /* Back from adding credits or a card: the invite dialog opens again with what was typed. */
+  const inviteDraft = useAddPeopleResume(() => setInviting(true));
   /* Whether the invite form holds anything typed, reported by the form itself,
      so closing the window by Escape or the backdrop cannot throw it away
      without asking first. */
@@ -1440,6 +1443,7 @@ const People = () => {
             </div>
             <div className="flex min-h-0 flex-1 flex-col px-6 pb-5 pt-3">
               <AddUsers
+                initialDraft={inviteDraft}
                 setDrawerState={() => {
                   setInviting(false);
                   setIsInviteDirty(false);

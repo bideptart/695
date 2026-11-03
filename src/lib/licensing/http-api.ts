@@ -155,7 +155,7 @@ export const httpApi: LicensingApi & SuperAdminApi = {
   setSeatStatus: (seatId, status) => act(`seats/${seatId}/status`, { status }),
   setPersonRole: (personId, role) => act(`people/${personId}/role`, { role }),
 
-  changePersonPlan: (i) => act(`seats/${i.seatId}/change-plan`, { toPlanUuid: i.toPlanUuid, when: i.when, idempotencyKey: i.idempotencyKey }),
+  changePersonPlan: (i) => act(`seats/${i.seatId}/change-plan`, { toPlanUuid: i.toPlanUuid, when: i.when, idempotencyKey: i.idempotencyKey, payWith: i.payWith }),
   cancelScheduledChange: (seatId) => act(`seats/${seatId}/cancel-scheduled`, {}),
   changeOwnPlan: (i) => act('own-plan', i),
   talkToSales: (planUuid, note) => act('sales-requests', { planUuid, note }),

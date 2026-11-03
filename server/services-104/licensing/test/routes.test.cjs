@@ -50,6 +50,9 @@ test("routes: snapshot, buy with Idempotency-Key header, repeat is not charged, 
     const short = await s.call("POST", "/api/licensing/seats/s-rita/change-plan", { toPlanUuid: "bp-pro", when: "now", idempotencyKey: key() });
     assert.equal(short.status, 402);
     assert.equal(short.body.code, "short_credits");
+    /* The person chose to pay by card on the screen: the wallet is empty, and the change still goes through on the card. */
+    const byCard = await s.call("POST", "/api/licensing/seats/s-rita/change-plan", { toPlanUuid: "bp-pro", when: "now", payWith: "card", idempotencyKey: key() });
+    assert.equal(byCard.status, 200, JSON.stringify(byCard.body));
     const agent = await s.call("POST", "/api/licensing/wallet/top-up", { amountCents: 5000, idempotencyKey: key() }, { "x-test-as": "agent" });
     assert.equal(agent.status, 403);
     const locSnap = await s.call("GET", "/api/licensing/snapshot", null, { "x-test-as": "loc" });

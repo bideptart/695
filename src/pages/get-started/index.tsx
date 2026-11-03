@@ -1538,6 +1538,7 @@ const GetStarted = () => {
   useEffect(() => {
     if (step === 'creating' && Number(status?.numbers) > 0) {
       clearNumberIncompleteSignup();
+      sayAfterStep('Your company is created and your number is active. Everything is done: you can log in now.');
       setStep('done');
     }
   }, [step, status?.numbers]);
@@ -1977,7 +1978,7 @@ const GetStarted = () => {
       setCredentialsSent(credentialsSentFromBuyResult(payload));
       setCredentialsResendError('');
       clearNumberIncompleteSignup();
-      sayAfterStep(`Your number ${String(pick?.number || '').trim() || ''} is ready. You are all set.`.replace('number  is', 'number is'));
+      sayAfterStep(`Your company is created and ${pick?.number ? `your number ${String(pick.number).trim()}` : 'your number'} is active. Everything is done: you can log in now.`);
       setStep('done');
     },
     onError: (error: any) => {
@@ -3011,8 +3012,8 @@ const GetStarted = () => {
                 <path d="M14 27l7 7 17-17" />
               </svg>
             </div>
-            <h1>You are on the phone network</h1>
-            <p className="gs-sub">Your main number is live. Calls to it reach you as soon as you log in.</p>
+            <h1>Your company is ready</h1>
+            <p className="gs-sub"><strong>Everything is set up. You can log in now.</strong> Your main number is live, and calls to it reach you as soon as you log in.</p>
             {mainNumber ? <div className="gs-main-number num">{prettyNumber(mainNumber) || mainNumber}</div> : null}
             <ul className="gs-progress">
               <li className="done"><span className="gs-progress-tick" aria-hidden="true"><Ic n="check" size={12} /></span> Account and sign-in created</li>

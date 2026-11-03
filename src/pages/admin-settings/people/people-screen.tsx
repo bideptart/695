@@ -64,8 +64,8 @@ import {
 import usePeopleRows, { PERSON_STATE_LABEL, PersonRow } from '@/pages/directory/people-rows';
 import { isBuiltInRole, isOwnerRole, roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import RemovedPeople from '@/pages/directory/people-removed';
-import AddUsers, { type AddPeopleDraft } from './add-users';
-import { takeResume } from '@/lib/return-after-payment';
+import AddUsers from './add-users';
+import { useAddPeopleResume } from '@/hooks/use-add-people-resume';
 import UpdateForwarding from './update-forwarding';
 import AssignCallerIdModal from './add-users/assign-caller-id-modal';
 import MultipleAssignNumber from './add-users/multiple-assign-number';
@@ -115,7 +115,9 @@ const TABS: Array<{ key: PersonTab; label: string }> = [
 
 /* The roster is asked for again once a minute, and straight after anything
    this screen changes. It used to ride the 2-second live clock. */
-const PEOPLE_REFRESH_MS = 60_000;
+/* A person who accepts an invite moves from Pending to Active on this screen by itself: it asks again
+   this often while the tab is open (the browser pauses it in a background tab). */
+const PEOPLE_REFRESH_MS = 15_000;
 const QUIET = { hideToastOnError: true } as const;
 
 /** Where Check access lives (Admin › People › Roles). */
@@ -164,15 +166,8 @@ const PeopleScreen: FC = () => {
 
   /* Drawers and modals, exactly as the old Admin screen wired them. */
   const [drawerState, setDrawerState] = useState<any>({});
-  /* Back from adding credits or a card: Add people opens again with what was typed (lib/return-after-payment). */
-  const [addDraft, setAddDraft] = useState<AddPeopleDraft | null>(null);
-  useEffect(() => {
-    const back = takeResume('add-people');
-    if (!back) return;
-    setAddDraft(back.payload as AddPeopleDraft);
-    setDrawerState((prev: any) => ({ ...prev, addUser: true }));
-    handleAlert({ text: 'Payment set up. Carry on adding your people.', type: 'success' });
-  }, []);
+  /* Back from adding credits or a card: Add people opens again with what was typed. */
+  const addDraft = useAddPeopleResume(() => setDrawerState((prev: any) => ({ ...prev, addUser: true })));
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
@@ -220,8 +215,9 @@ const PeopleScreen: FC = () => {
     queryFn: () =>
       fetchAllPages((params) => getUserList({ ...params, displayType: 'dropdown' }, QUIET), {}, { maxPages: PEOPLE_MAX_PAGES }),
     select: lastSignInMap,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
+    staleTime: 10 * 1000,
+    refetchInterval: PEOPLE_REFRESH_MS * 2,
+    refetchOnWindowFocus: true,
     retry: false,
   });
   const signInMap = lastSignIn.data ?? null;
@@ -240,7 +236,9 @@ const PeopleScreen: FC = () => {
   const { data: invitesData } = useQuery({
     queryKey: ['pendingInvites'],
     queryFn: pendingInvites,
-    staleTime: 60 * 1000,
+    staleTime: 10 * 1000,
+    refetchInterval: PEOPLE_REFRESH_MS,
+    refetchOnWindowFocus: true,
   });
   const invites = useMemo(() => pendingInviteMap(invitesData?.data?.data?.result?.pending), [invitesData]);
 

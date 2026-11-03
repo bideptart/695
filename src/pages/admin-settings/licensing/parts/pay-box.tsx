@@ -98,7 +98,7 @@ export const PayBox = ({
               <input type="radio" name={`pay-with-${kind}`} className="mt-1" checked={payWith === 'card'} disabled={!card} onChange={() => onPayWith('card')} />
               <span>
                 <b className="block text-gray-900">Card</b>
-                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4} · expires ${card.expires}` : 'No card on file'}</span>
+                <span className="text-xs text-gray-600">{card ? `${card.brand} •••• ${card.last4}${/^\d{2}\/\d{2}$/.test(card.expires) ? ` · expires ${card.expires}` : ''}` : 'No card on file'}</span>
               </span>
             </label>
           </div>

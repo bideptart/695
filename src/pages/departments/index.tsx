@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Icon } from '@/assets/icons/icon';
 import AddUsers from '../admin-settings/people/add-users';
+import { useAddPeopleResume } from '@/hooks/use-add-people-resume';
 import NewDepartment from '../admin-settings/phone-systems/departments/new-department';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -253,6 +254,8 @@ const Departments = () => {
     addUser: false,
     createDepartment: false,
   });
+  /* Back from adding credits or a card: Add Users opens again with what was typed. */
+  const addUsersDraft = useAddPeopleResume(() => setDrawerState({ addUser: true, createDepartment: false }));
 
   const { features } = useCompanyFeatures();
   const { user } = useUser();
@@ -531,7 +534,7 @@ const Departments = () => {
           responsiveWidth="96vw"
           responsiveBreakpoint={1024}
           handleClose={() => setDrawerState({ addUser: false })}
-          content={<AddUsers setDrawerState={setDrawerState} />}
+          content={<AddUsers initialDraft={addUsersDraft} setDrawerState={setDrawerState} />}
         />
       )}
       {drawerState.createDepartment && (
