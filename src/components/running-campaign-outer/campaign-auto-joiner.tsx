@@ -5,6 +5,8 @@ import { isServerDialed } from '@/lib/campaign-dial-mode';
 import {
   CAMPAIGN_TABS_STORAGE_KEY,
   autoJoinDecision,
+  campaignRunState,
+  campaignRunningNotice,
   clearCampaignStartedMarks,
   dropRingTab,
   electRingOwner,
@@ -31,7 +33,18 @@ import { statusKeepingDuty } from '@/lib/ring-contact-payload';
 import { getWorkableCampaigns, makeCallQueueAvailable } from '@/services/api';
 import { errorText } from '@/lib/request-error-redaction';
 
-/* The campaigns workspace (`/my-campaigns`) joins an assigned agent to a
+/* OWNER RULE, 3 Nov 2026: this no longer joins anybody. AUTO_JOIN_ENABLED
+   in lib/campaign-auto-join.ts is false, so the picker below never picks and
+   no dialer opens by itself. What it still does, on every signed-in page:
+   - says once per campaign, per tab session, "<campaign> is running - Join to
+     take its calls" when a campaign this person is on is running and they
+     have not joined it (the Join itself is on Campaign workspace);
+   - restores a join the agent made themselves (the ring record written by
+     their own Join moves to the window they are looking at; back on duty
+     re-sends it once the softphone is registered).
+
+   The 13 Sep design it replaced:
+   The campaigns workspace (`/my-campaigns`) joins an assigned agent to a
    running campaign by itself - but only while that page is open. An agent
    who signed in and went to the phone book, the inbox, or a report was never
    joined, and the dialer had an idle seat it had been told about and could
@@ -54,6 +67,7 @@ import { errorText } from '@/lib/request-error-redaction';
    when the agent opens the dialer and asks for the next contact. */
 
 const PAGE_OWNS_JOIN = '/my-campaigns';
+const RUNNING_NOTICE_STORAGE_KEY = 'mcm_campaign_running_noticed';
 
 const getRandomCallerId = (campaign: any) => {
   if (!Array.isArray(campaign?.callerId) || campaign.callerId.length === 0) return null;
@@ -172,6 +186,40 @@ const CampaignAutoJoiner = () => {
       cancelled = true;
     };
   }, [enabled, myDuty?.duty, tabsVersion]);
+
+  /* "<campaign> is running - Join to take its calls", once per campaign per
+     tab session. Runs on Campaign workspace too: the list is shared through
+     react-query, so it is read from the cache there without a request. */
+  useEffect(() => {
+    const rows = Array.isArray(campaignList) ? (campaignList as any[]) : [];
+    if (!rows.length) return;
+    let seen: string[] = [];
+    try {
+      seen = JSON.parse(sessionStorage.getItem(RUNNING_NOTICE_STORAGE_KEY) || '[]');
+      if (!Array.isArray(seen)) seen = [];
+    } catch {
+      seen = [];
+    }
+    const joined = String(joinedCampaignId || browserRing.campaignId || '').trim();
+    let changed = false;
+    rows.forEach((campaign: any) => {
+      const id = String(campaign?._id || '').trim();
+      if (!id || seen.includes(id)) return;
+      if (campaignRunState(campaign?.campaignStatus) !== 'running') return;
+      seen.push(id);
+      changed = true;
+      /* Nothing to say to somebody already on it, or to whoever just
+         pressed Start - the Campaigns page already told them. */
+      if (id === joined || wasCampaignStartedByMe(id)) return;
+      handleAlert({ type: 'info', text: campaignRunningNotice(campaign?.name) });
+    });
+    if (!changed) return;
+    try {
+      sessionStorage.setItem(RUNNING_NOTICE_STORAGE_KEY, JSON.stringify(seen.slice(-50)));
+    } catch {
+      /* A blocked store only means the notice may be said again. */
+    }
+  }, [campaignList, joinedCampaignId, browserRing.campaignId]);
 
   const attemptedRef = useRef<Set<string>>(new Set());
   const [pending, setPending] = useState(false);
