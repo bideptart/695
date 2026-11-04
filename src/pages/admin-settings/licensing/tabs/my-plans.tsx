@@ -203,12 +203,19 @@ const Overview = (p: TabProps) => {
         {scoped && !ownSeatPlan ? <p className="mt-3 text-sm text-gray-700">The highest plan anyone in {s.org.name} can have. Prices are visible to the Account Owner only.</p> : null}
         {ownSeatPlan ? <p className="mt-3 text-sm text-gray-700">The plan of your own seat. Prices are visible to the Account Owner only.</p> : null}
         {isAgent ? <p className="mt-3 text-sm text-gray-700">{[me?.name, myLoc, myGroup].filter(Boolean).join(' · ')}</p> : null}
+        {isAgent && mine?.scheduled ? (
+          <Note className="mt-3">
+            Your plan moves to {planName(s, mine.scheduled.toPlanUuid)} on {fmtDay(mine.scheduled.effective)}.
+          </Note>
+        ) : null}
         {isAgent ? (
-          <div className="mt-4 grid gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <Fact label="Assigned product" value="695" />
             <Fact label="Plan tier" value={plan.tier || plan.plan_name.split(' ').slice(-1)[0]} />
+            <Fact label="Your seat" value={!mine ? 'No seat yet' : mine.status === 'assigned' ? 'In use' : mine.status === 'invited' ? 'Invited' : mine.status === 'suspended' ? 'Suspended' : mine.status} />
             <Fact label="Assigned on" value={fmtDay(mine?.assignedAt)} />
             <Fact label="Renews" value={fmtDay(sub.renewal)} />
+            <Fact label="Your add-ons" value={mine?.addonIds.length ? mine.addonIds.map((id) => s.addonCatalogue.find((x) => x.id === id)?.name ?? id).join(', ') : 'None'} />
           </div>
         ) : (
           <div className="mt-4 grid gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
