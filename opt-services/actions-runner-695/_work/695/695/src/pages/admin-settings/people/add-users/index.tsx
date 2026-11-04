@@ -67,6 +67,8 @@ const addedMessage = (count: number, serverMessage?: string) => {
 const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDraft }) => {
   const { data: dataGetMyPlanDetails } = useGetMyPlanDetails();
   const { user: me, refetch: refetchUserApi } = useUser();
+  /* Whose draft this is: the signed-in person (the id sits on the user or on its user_info). */
+  const draftOwner = String((me as any)?.uuid || (me as any)?.user_info?.uuid || (me as any)?.id || 'me');
 
   const [isPaymentRequired, setIspaymentRequired] = useState<any>(false);
   const [orderSummary, setOrderSummary] = useState<any>(null);
@@ -210,7 +212,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   });
 
   const handleSuccess = (data: any) => {
-    clearDraft(String((me as any)?.uuid || (me as any)?.id || ''));
+    clearDraft(draftOwner);
+    clearDraft('me');
     paymentRef.current?.resetPaymentState();
     paymentData.current = null;
     setStatus('');
@@ -285,6 +288,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   /* Extension auto-fills itself the moment a card appears, so its presence
      says nothing about whether a person typed anything. Site and the four
      name/contact fields only ever hold a value once somebody put it there. */
+  /* Somebody has been typed in. The location fills itself in when the company has one, so it does not count here. */
+  const hasTypedPeople = (watchUsers || []).some((u: any) => Boolean(u?.first_name || u?.last_name || u?.email || u?.phone));
   const hasUnsavedInput =
     Boolean(watchSite?.value) ||
     (watchUsers || []).some(
@@ -615,15 +620,19 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   const resumeNote = () => ({ kind: 'add-people' as const, path: `${window.location.pathname}${window.location.search}`, payload: draftOf() });
 
   /* A saved draft: offered when Add people opens, and written by "Save draft". */
-  const uid = String((me as any)?.uuid || (me as any)?.id || '');
+  const uid = draftOwner;
   const [savedDraft, setSavedDraft] = useState<SavedDraft | null>(null);
   useEffect(() => {
-    if (!initialDraft && uid && !created) setSavedDraft(loadDraft(uid));
+    /* The signed-in person's own draft, or one saved before the person was known. */
+    if (!initialDraft && !created) setSavedDraft(loadDraft(uid) ?? loadDraft('me'));
      
   }, [uid]);
   const keepDraft = () => {
-    if (saveDraft(uid, draftOf())) notify('Draft saved. Open Add people any time to carry on.');
-    else handleAlert({ text: 'The draft could not be saved in this browser.', type: 'error' });
+    if (saveDraft(uid, draftOf())) {
+      notify('Draft saved. Open Add people any time to carry on where you stopped.');
+      /* Saved: close, so that reopening shows the Continue it banner. */
+      setDrawerState(false);
+    } else handleAlert({ text: 'The draft could not be saved in this browser.', type: 'error' });
   };
   const continueDraft = (d: AddPeopleDraft) => {
     formInstance.reset(d.form as any);
@@ -635,6 +644,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
   };
   const dropDraft = () => {
     clearDraft(uid);
+    clearDraft('me');
     setSavedDraft(null);
   };
   /* Steps 2 to 4 of the Licensing flow. */
@@ -885,7 +895,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
             {/* The fields scroll; the footer stays put under them, with the
                 cost line beside the button that commits to it. */}
             <div className="pad-scroll mcm-invite-scroll min-h-0 flex-1 overflow-y-auto">
-              {savedDraft && currentStep === 1 && !created && !hasUnsavedInput ? (
+              {savedDraft && currentStep === 1 && !created && !hasTypedPeople ? (
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-900" role="status">
                   <span>
                     <b>You have an unfinished draft</b> saved {new Date(savedDraft.savedAt).toLocaleString()}
@@ -922,7 +932,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange, initialDra
                   </button>
                 )}
                 <div className="pad-foot-btns">
-                  {hasUnsavedInput && !created ? (
+                  {hasTypedPeople && !created ? (
                     <button type="button" className="pk-btn" onClick={keepDraft} title="Keep what you have typed, to carry on later">
                       Save draft
                     </button>
