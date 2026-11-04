@@ -39,6 +39,7 @@ export const adminSettingArr = (
   IS_ADMIN: boolean,
   IS_ACCOUNT_ADMIN = false,
   companyFeatures: any = features,
+  IS_GROUP_ADMIN = false,
 ) =>
   [
     {
@@ -571,7 +572,8 @@ export const adminSettingArr = (
         ['Cost Centres', 'cost-centres'],
       ]
         .filter(([, tab]) =>
-          IS_ADMIN || IS_ACCOUNT_ADMIN ? true : ['my-plans', 'subscription', 'add-ons'].includes(tab),
+          /* An Agent's Subscription page said what My Plans already says, so an Agent has two tabs; a Group Admin keeps three. */
+          IS_ADMIN || IS_ACCOUNT_ADMIN ? true : (IS_GROUP_ADMIN ? ['my-plans', 'subscription', 'add-ons'] : ['my-plans', 'add-ons']).includes(tab),
         )
         .map(([title, tab]) => ({ title, path: tabPath(tab), icon: 'BillingPlanIcon' }))
         /* The two records that still live on the existing billing pages, where the
@@ -650,9 +652,10 @@ const Sidebar = () => {
   const { features, companyFeatures } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
+  const IS_GROUP_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'SUB-ADMIN';
   const settingsItems = useMemo(
-    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures),
-    [features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures],
+    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures, IS_GROUP_ADMIN),
+    [features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures, IS_GROUP_ADMIN],
   );
 
   /* Admin has ~35 screens; typing beats opening sections one by one. A section

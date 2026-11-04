@@ -32,12 +32,13 @@ const AdminHome = () => {
 
   const IS_ADMIN = user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user_info?.role || '').toUpperCase() === 'MANAGER';
+  const IS_GROUP_ADMIN = String(user_info?.role || '').toUpperCase() === 'SUB-ADMIN';
 
   /* Sections flattened into groups of links, honouring the same visibility
      rules the nav applies. A section with no reachable screens is dropped. */
   const groups: Group[] = useMemo(() => {
     if (!user_info) return [];
-    return adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures)
+    return adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures, IS_GROUP_ADMIN)
       .filter((section: any) => canShowItem(section, IS_ADMIN))
       .map((section: any) => {
         const entries: Entry[] =

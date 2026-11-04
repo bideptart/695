@@ -44,7 +44,7 @@ export type LicensingDialog =
    role without `showPrices`; the snapshot carries that flag. */
 export const LICENSING_TABS = [
   { id: 'my-plans', label: 'My Plans', roles: ['owner', 'location_admin', 'group_admin', 'agent'] },
-  { id: 'subscription', label: 'Subscription', roles: ['owner', 'location_admin', 'group_admin', 'agent'] },
+  { id: 'subscription', label: 'Subscription', roles: ['owner', 'location_admin', 'group_admin'] },
   { id: 'locations', label: 'Locations', roles: ['owner', 'location_admin', 'group_admin'] },
   { id: 'license-assignment', label: 'License Assignment', roles: ['owner', 'location_admin', 'group_admin'] },
   { id: 'add-ons', label: 'Add-ons', roles: ['owner', 'location_admin', 'group_admin', 'agent'] },

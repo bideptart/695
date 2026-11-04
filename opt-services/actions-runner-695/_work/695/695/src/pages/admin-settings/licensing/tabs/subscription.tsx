@@ -4,7 +4,7 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
 import { formatCents, seatPrice } from '@/lib/licensing/rules';
 import {
@@ -21,7 +21,6 @@ import {
   mainPlan,
   personOf,
   planName,
-  planOf,
   plansInUse,
   seatSummary,
   trialLine,
@@ -51,56 +50,6 @@ const status = (p: TabProps) =>
   p.s.subscription?.trial ? <Chip tone="acc">Free trial</Chip> : p.s.org.state === 'active' ? <Chip tone="ok">Active</Chip> : <Chip tone="warn">{p.s.org.state === 'hold' ? 'On hold' : p.s.org.state === 'restricted' ? 'Restricted' : p.s.org.state === 'suspended' ? 'Suspended' : p.s.org.state === 'closed' ? 'Closed' : 'Trial'}</Chip>;
 
 const per = (c: 'MONTHLY' | 'YEARLY') => (c === 'YEARLY' ? 'year' : 'month');
-
-/* ------------------------------------------------------------ an agent's own */
-
-const OwnOnly = (p: TabProps) => {
-  const { s } = p;
-  const mine = liveSeats(s).find((x) => x.personId === s.me.personId);
-  const plan = planOf(s, mine?.planUuid);
-  const sub = s.subscription;
-  if (!mine || !plan) {
-    return (
-      <Card title="Your plan">
-        <p className="text-sm text-gray-600">You do not hold a seat yet. Ask the Account Owner to give you one.</p>
-      </Card>
-    );
-  }
-  const held = mine.addonIds.map((id) => s.addonCatalogue.find((a) => a.id === id)?.name ?? id);
-  return (
-    <Card title="Your plan" right={status(p)}>
-      <h3 className="text-xl font-bold text-gray-900">{plan.plan_name}</h3>
-      <div className="mt-2 grid gap-3 text-sm sm:grid-cols-3">
-        <div>
-          <div className="text-gray-500">Your seat</div>
-          <b>{mine.status === 'assigned' ? 'In use' : mine.status}</b>
-        </div>
-        <div>
-          <div className="text-gray-500">Renews</div>
-          <b>{sub ? fmtDay(sub.renewal) : 'No renewal date'}</b>
-        </div>
-        <div>
-          <div className="text-gray-500">Your add-ons</div>
-          <b>{held.length ? held.join(', ') : 'None'}</b>
-        </div>
-      </div>
-      {mine.scheduled ? (
-        <Note className="mt-3">
-          Moves to {planName(s, mine.scheduled.toPlanUuid)} on {fmtDay(mine.scheduled.effective)}.
-        </Note>
-      ) : null}
-      <SectionLabel>Included in your plan</SectionLabel>
-      <ul className="mt-2 grid gap-x-8 gap-y-1.5 text-sm text-gray-700 md:grid-cols-2">
-        {featuresOf(plan).map((f) => (
-          <li key={f} className="flex gap-2">
-            <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />
-            <span>{f}</span>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-};
 
 /* ---------------------------------------------------------------- overview */
 
@@ -529,7 +478,6 @@ const Charges = (p: TabProps) => {
 };
 
 const Subscription = (p: TabProps) => {
-  if (p.s.me.role === 'agent') return <OwnOnly {...p} />;
   const sub = p.sub && subTabsFor(p.s.me.role).some((t) => t.id === p.sub) ? p.sub : 'overview';
   if (sub === 'plans') return <Plans {...p} />;
   if (sub === 'people') return <People {...p} />;
